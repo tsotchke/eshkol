@@ -46,15 +46,8 @@ stdlib harden:
   two different non-ASCII inputs could be hashed as the same truncated prefix.
   Reference vectors cover ASCII, multibyte and supplementary-plane inputs and
   keys (`tests/ffi/string_byte_length_test.esk`).
-- **Model files**: ESKM v1 is read and written through validated readers and
-  writers on both engines and published by same-directory rename. The ESKM v2
-  bounded transactional reader and atomic writer (v1.3.6-evolve, #722) are an
-  experiment that needs both a build option and a runtime opt-in; ordinary
-  builds read and write v1 only.
-- **Python FFI → Eshkol runtime**: `derivative` / `gradient`
-  `func_source` must be a lambda expression (no string literals,
-  balanced parens, no trailing code); `eval_file` path must not
-  contain NUL or exceed 4 KiB.
+- **Model files**: ESKM v1 is read and written through validated readers and writers on both engines and published by same-directory rename. The ESKM v2 bounded transactional reader and atomic writer (v1.3.6-evolve, #722) are an experiment that needs both a build option and a runtime opt-in. Ordinary builds read and write v1 only.
+- **Python FFI → Eshkol runtime**: The `derivative` and `gradient` `func_source` must be a lambda expression with balanced parens, no string literals, and no trailing code. The `eval_file` path must not contain NUL or exceed 4 KiB.
 
 ## Embedding Constraints
 
@@ -63,32 +56,11 @@ designed so the common multi-surface embedding case (Python bindings +
 in-process REPL JIT + compiled-to-binary user code) works correctly
 without ceremony:
 
-- **Symbol interning table** (`lib/core/symbol_intern.cpp`) —
-  process-global `g_interned_symbols` map. Canonical symbol char*
-  pointers live in dedicated malloc-backed blocks, NOT the main arena,
-  so `eq?` on symbol literals across modules holds even across arena
-  resets, REPL session recycles, and independent `EshkolContext`
-  instances. The backing blocks are intentionally never freed
-  (process-lifetime).
-- **Logic-var / predicate registry** (`lib/core/logic.cpp`) —
-  `g_var_names`, `g_pred_pool`, `g_pred_table` are shared across all
-  callers in the process. Call `eshkol_logic_registry_reset()` (exposed
-  to Scheme as part of `(reset-tests!)` in `core/testing.esk`) between
-  independent test batches to clear stale logic-var IDs and predicate
-  canonical pointers.
-- **AD tape** (`lib/core/runtime_autodiff.cpp`) — the reverse-mode tape
-  stack is **thread-local** so parallel workers keep isolated tapes.
-  The tape node storage itself lives in the main arena; if you reset
-  the arena, outstanding tape references go with it. Finalize gradient
-  computations before bulk-resetting the arena.
+- **Symbol interning table** (`lib/core/symbol_intern.cpp`) is a process-global `g_interned_symbols` map. Canonical symbol char* pointers reside in dedicated malloc-backed blocks rather than the main arena, so `eq?` on symbol literals across modules holds even across arena resets, REPL session recycles, and independent `EshkolContext` instances. The backing blocks are intentionally never freed for the process lifetime.
+- **Logic-var / predicate registry** (`lib/core/logic.cpp`): `g_var_names`, `g_pred_pool`, and `g_pred_table` are shared across all callers in the process. Call `eshkol_logic_registry_reset()` (exposed to Scheme as part of `(reset-tests!)` in `core/testing.esk`) between independent test batches to clear stale logic-var IDs and predicate canonical pointers.
+- **AD tape** (`lib/core/runtime_autodiff.cpp`): The reverse-mode tape stack is **thread-local** so parallel workers keep isolated tapes. The tape node storage itself lives in the main arena. If you reset the arena, outstanding tape references go with it. Finalise gradient computations before bulk-resetting the arena.
 
-Practical implication: dual-instance embedding is now safe. A Python
-process that imports `eshkol` and also spawns an in-process JIT REPL
-will observe consistent symbol identity and can reset logic state per
-test batch without cross-contamination. What is **not** safe: holding
-a direct pointer into the arena (e.g. a tensor data buffer) across an
-arena reset — the arena owns that lifetime, and per-instance embedders
-need to coordinate resets.
+The practical implication is that dual-instance embedding is now safe. A Python process that imports `eshkol` and also spawns an in-process JIT REPL will observe consistent symbol identity and can reset logic state per test batch without cross-contamination. What is **not** safe is holding a direct pointer into the arena (e.g. a tensor data buffer) across an arena reset. The arena owns that lifetime, and per-instance embedders need to coordinate resets.
 
 ## Known Risky Surfaces (use with care)
 
@@ -96,10 +68,10 @@ need to coordinate resets.
   `run-command-capture` — accept a full shell string. Prefer the
   `-argv` variants (`process-spawn-argv`, `run-argv`,
   `run-argv-capture`) for any command built from user input.
-- `sqlite-exec` — raw SQL. Prefer `sqlite-prepare` +
+- `sqlite-exec`: raw SQL. Prefer `sqlite-prepare` +
   `sqlite-bind-*` + `sqlite-step`, or use `sqlite-exec-safe` if the
   input is constrained.
-- `eshkol_eval` / `EshkolContext.eval` — evaluates arbitrary Eshkol
+- `eshkol_eval` / `EshkolContext.eval`: evaluates arbitrary Eshkol
   source. Do not pass attacker-controlled strings.
 
 ## Sanitizer / Fuzzing Coverage
@@ -120,14 +92,7 @@ need to coordinate resets.
   `.icc/lsan-suppressions.txt` does not already name and justify, plus a slope
   check on the one retention the suppressions do hide, so a per-form growth
   regression cannot hide behind a suppression rule.
-- Shipped artifacts are read as bytes for build-host paths (v1.3.5-evolve,
-  ADR-0021). A compiler records source locations, and recording the absolute
-  host path put the build machine's directory layout — home directory and user
-  name — inside the site WebAssembly module. Recorded paths are now normalized
-  at one place to a repository- or module-relative spelling, and
-  `scripts/check_artifact_paths.py` (a layer of `scripts/check_disclosure.py`,
-  and a ctest of its own) fails on any home-directory path in a shipped
-  artifact.
+- Shipped artefacts are read as bytes for build-host paths (v1.3.5-evolve, ADR-0021). A compiler records source locations, and recording the absolute host path put the build machine's directory layout (home directory and user name) inside the site WebAssembly module. Recorded paths are now normalised at one place to a repository- or module-relative spelling, and `scripts/check_artifact_paths.py` (a layer of `scripts/check_disclosure.py`, and a ctest of its own) fails on any home-directory path in a shipped artefact.
 - Closed-enum dispatch is compiler-enforced (v1.3.5-evolve, #500). A `switch`
   over a closed enum may not carry a `default:` clause, so adding a tag, an
   opcode, a heap subtype or a port flag cannot silently fall through to a

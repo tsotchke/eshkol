@@ -1,6 +1,6 @@
 <h1 id="eshkol-machine-learning-framework">Eshkol Machine Learning Framework</h1>
 <h2 id="technical-reference">Technical Reference</h2>
-<p><strong>Source:</strong> <code>lib/backend/tensor_codegen.cpp</code> (2,012-line dispatcher) plus the thirteen <code>tensor_*_codegen.cpp</code> per-domain modules (23,389 lines combined) introduced by the v1.2 split <strong>Implementation level:</strong> Compiler-level builtins via LLVM IR codegen <strong>Tensor representation:</strong> Homogeneous <code>double</code> arrays stored as <code>int64</code> bitpatterns (8 bytes per element) <strong>Acceleration:</strong> SIMD vectorization (ARM NEON / x86 SSE/AVX), Apple Accelerate (cBLAS/AMX), Metal GPU</p>
+<p><strong>Source:</strong> <code>lib/backend/tensor_codegen.cpp</code> (2,012-line dispatcher) plus the thirteen <code>tensor_*_codegen.cpp</code> per-domain modules (23,389 lines combined) introduced by the v1.2 split <strong>Implementation level:</strong> Compiler-level builtins via LLVM IR codegen <strong>Tensor representation:</strong> Homogeneous <code>double</code> arrays stored as <code>int64</code> bitpatterns (8 bytes per element) <strong>Acceleration:</strong> SIMD vectorisation (ARM NEON / x86 SSE/AVX), Apple Accelerate (cBLAS/AMX), Metal GPU</p>
 <hr />
 <h2 id="table-of-contents">Table of Contents</h2>
 <ol type="1">
@@ -19,7 +19,7 @@
 </ol>
 <hr />
 <h2 id="1-introduction">1. Introduction</h2>
-<p>Eshkol provides a comprehensive machine learning framework consisting of 75+ compiler-level builtins spanning neural network layers, optimizers, loss functions, linear algebra decompositions, and data loading infrastructure. Unlike library-based ML frameworks where operations are interpreted or dispatched through a runtime, every ML primitive in Eshkol is lowered directly to LLVM IR during compilation. This eliminates interpreter overhead, enables aggressive LLVM optimization passes (constant folding, loop unrolling, vectorization), and produces native machine code that operates on the same tensor representation used by the rest of the language.</p>
+<p>Eshkol provides a machine learning framework consisting of 75+ compiler-level builtins spanning neural network layers, optimizers, loss functions, linear algebra decompositions, and data loading infrastructure. Unlike library-based ML frameworks where operations are interpreted or dispatched through a runtime, every ML primitive in Eshkol is lowered directly to LLVM IR during compilation. This eliminates interpreter overhead, enables aggressive LLVM optimisation passes (constant folding, loop unrolling, vectorisation), and produces native machine code that operates on the same tensor representation used by the rest of the language.</p>
 <p>As of v1.4.0-connection the framework also includes relaxation-based gradient estimation for discrete programs: <code>core.sblc.relax</code> (ADR-0017 item 5) provides an exact finite-logit oracle verified against native AD, Rao-Blackwellized REINFORCE with exact rational inner coins and variance-reduction confidence diagnostics, and depth-masked Gumbel-Softmax/Concrete grammar proposals with strict closed-term projection (projection errors refuse loudly rather than degrade silently). It is built on <code>core.sblc</code> and <code>core.ml.gradient_estimators</code>. Tensors of dtype <code>exact</code> (ADR-0058) carry exact rational elements through these paths.</p>
 <h3 id="codegen-architecture">Codegen Architecture</h3>
 <p>All ML builtins are implemented in <code>TensorCodegen</code>. Each operation follows a consistent pattern:</p>
@@ -151,10 +151,10 @@ x &lt;  0:  sigma(x) = exp(-|x|) / (1 + exp(-|x|))</code></pre>
 <p>All activations use <code>alloca</code>-based loop counters (not PHI nodes) to avoid conflicts with basic block creation in closure calls.</p>
 <hr />
 <h2 id="3-loss-functions">3. Loss Functions</h2>
-<p>14 loss functions covering regression, classification, metric learning, and specialized applications. Each returns a scalar tensor (1-element) representing the aggregated loss.</p>
+<p>14 loss functions covering regression, classification, metric learning, and specialised applications. Each returns a scalar tensor (1-element) representing the aggregated loss.</p>
 <h3 id="key-implementations-1">Key Implementations</h3>
 <p><strong>MSE Loss</strong> (<code>tensor_codegen.cpp</code>): <code>L = (1/N) * sum((y_hat - y)^2)</code>. Gradient: <code>2(y_hat - y)/N</code>. Sensitive to outliers, strong gradients far from optimum.</p>
-<p><strong>Cross-Entropy Loss</strong> (<code>tensor_loss_codegen.cpp</code>): <code>L = mean_rows(-sum(target * log(softmax(logits))))</code>. Targets may be exact-shape one-hot/probability rows or integral class-index tensors with the final class dimension removed. Probability rows must be finite, non-negative, and normalized; indices must be in range. Invalid target shape or values are rejected.</p>
+<p><strong>Cross-Entropy Loss</strong> (<code>tensor_loss_codegen.cpp</code>): <code>L = mean_rows(-sum(target * log(softmax(logits))))</code>. Targets may be exact-shape one-hot/probability rows or integral class-index tensors with the final class dimension removed. Probability rows must be finite, non-negative, and normalised, with indices in range. Invalid target shape or values are rejected.</p>
 <p><strong>BCE Loss</strong> (<code>tensor_codegen.cpp</code>): <code>L = -(1/N) * sum(y*log(p+eps) + (1-y)*log(1-p+eps))</code>. For binary classification with sigmoid output. Aliased as <code>binary-cross-entropy-loss</code>.</p>
 <p><strong>Huber Loss</strong> (<code>tensor_codegen.cpp</code>): Quadratic for |error| &lt;= delta, linear otherwise. Default delta=1.0. Combines MSE precision with MAE outlier robustness.</p>
 <pre class="scheme"><code>(mse-loss #(2.5 0.0 2.1) #(3.0 -0.5 2.0))
@@ -321,7 +321,7 @@ theta &lt;- theta - lr * m_hat / (sqrt(v_hat) + eps)</code></pre>
 </table>
 <hr />
 <h2 id="5-weight-initializers">5. Weight Initializers</h2>
-<p>Five initialization strategies based on fan-in/fan-out analysis. All mutate in-place.</p>
+<p>Five initialisation strategies based on fan-in/fan-out analysis. All mutate in-place.</p>
 <h3 id="formulas">Formulas</h3>
 <p><strong>Xavier Uniform</strong> (<code>tensor_codegen.cpp</code>): <code>U(-limit, limit)</code> where <code>limit = sqrt(6 / (fan_in + fan_out))</code>. Uses <code>drand48()</code> scaled to range. Glorot &amp; Bengio (2010).</p>
 <p><strong>Xavier Normal</strong> (<code>tensor_codegen.cpp</code>): <code>N(0, std^2)</code> where <code>std = sqrt(2 / (fan_in + fan_out))</code>.</p>
@@ -371,7 +371,7 @@ theta &lt;- theta - lr * m_hat / (sqrt(v_hat) + eps)</code></pre>
 (exponential-decay-lr 0.01 0.95 epoch)       ; 5% decay per epoch</code></pre>
 <hr />
 <h2 id="7-cnn-operations">7. CNN Operations</h2>
-<p>Three convolution operations, two pooling operations, and two normalization layers.</p>
+<p>Three convolution operations, two pooling operations, and two normalisation layers.</p>
 <h3 id="convolutions">Convolutions</h3>
 <p><strong>Conv1d</strong> (<code>tensor_codegen.cpp</code>): <code>(conv1d input kernel stride)</code>. Output: <code>L_out = floor((L_in - K) / stride) + 1</code>. Direct convolution.</p>
 <p><strong>Conv2d</strong> (<code>tensor_codegen.cpp</code>): <code>(conv2d input kernel stride)</code>. Kernel must be &gt;= 2D. <code>H_out = floor((H_in - K_h) / stride) + 1</code>. Runtime guard on rank.</p>
@@ -382,8 +382,8 @@ theta &lt;- theta - lr * m_hat / (sqrt(v_hat) + eps)</code></pre>
 <p><strong>Max Pool 2D</strong> (<code>tensor_codegen.cpp</code>): <code>(max-pool2d input kernel-size stride)</code>. Selects maximum within each window. Preserves strongest activations.</p>
 <p><strong>Avg Pool 2D</strong> (<code>tensor_codegen.cpp</code>): <code>(avg-pool2d input kernel-size stride)</code>. Mean within each window. Smoother downsampling.</p>
 <h3 id="normalization">Normalization</h3>
-<p><strong>Batch Norm</strong> (<code>tensor_codegen.cpp</code>): <code>(batch-norm input gamma beta epsilon [axis])</code>. <code>y = gamma * (x - mean) / sqrt(var + eps) + beta</code>. Normalizes across batch dimension. 5-argument form delegates to runtime for axis-aware normalization.</p>
-<p><strong>Layer Norm</strong> (<code>tensor_codegen.cpp</code>): <code>(layer-norm input gamma beta epsilon [axis])</code>. Same formula but normalizes across the feature dimension (per-sample). Standard for transformers. Independent of batch size.</p>
+<p><strong>Batch Norm</strong> (<code>tensor_codegen.cpp</code>): <code>(batch-norm input gamma beta epsilon [axis])</code>. <code>y = gamma * (x - mean) / sqrt(var + eps) + beta</code>. Normalises across batch dimension. 5-argument form delegates to runtime for axis-aware normalisation.</p>
+<p><strong>Layer Norm</strong> (<code>tensor_codegen.cpp</code>): <code>(layer-norm input gamma beta epsilon [axis])</code>. Same formula but normalises across the feature dimension (per-sample). Standard for transformers. Independent of batch size.</p>
 <hr />
 <h2 id="8-transformer-operations">8. Transformer Operations</h2>
 <p>Complete building blocks for encoder-decoder, decoder-only, and encoder-only architectures.</p>
@@ -403,7 +403,7 @@ theta &lt;- theta - lr * m_hat / (sqrt(v_hat) + eps)</code></pre>
 <p>Sinusoidal encodings from Vaswani et al. (2017): <code>PE(pos,2i) = sin(pos/10000^(2i/d))</code>, <code>PE(pos,2i+1) = cos(pos/10000^(2i/d))</code>. Returns <code>[max-len, d-model]</code> tensor added to input embeddings.</p>
 <h3 id="rotary-position-embedding-rope">Rotary Position Embedding (RoPE)</h3>
 <p><strong>Signature:</strong> <code>(rotary-embedding x seq-positions dim)</code> – <code>tensor_codegen.cpp</code></p>
-<p>Su et al. (2021). Encodes position through rotation of feature pairs. Standard in modern LLMs (LLaMA, Mistral) for superior length generalization.</p>
+<p>Su et al. (2021). Encodes position through rotation of feature pairs. Standard in modern LLMs (LLaMA, Mistral) for superior length generalisation.</p>
 <h3 id="masking">Masking</h3>
 <p><strong><code>(causal-mask seq-len)</code></strong> (<code>tensor_codegen.cpp</code>): Lower-triangular additive mask, upper triangle set to <code>-1e9</code>. For autoregressive decoders.</p>
 <p><strong><code>(padding-mask lengths max-len)</code></strong> (<code>tensor_codegen.cpp</code>): Creates mask from sequence lengths. Positions beyond actual length are masked.</p>
@@ -412,7 +412,7 @@ theta &lt;- theta - lr * m_hat / (sqrt(v_hat) + eps)</code></pre>
 <p>Position-wise FFN: <code>W2 * relu(W1 * x + b1) + b2</code>. Fused two-layer linear transform.</p>
 <h3 id="embedding">Embedding</h3>
 <p><strong>Signature:</strong> <code>(embedding indices weights)</code> – <code>tensor_codegen.cpp</code></p>
-<p>Lookup table: maps integer indices to dense vectors. Weight matrix must be 2D <code>[vocab-size, embed-dim]</code>; runtime guards validate the rank and every index (<code>0 &lt;= i &lt; vocab-size</code>), raising a catchable condition rather than reading outside the weight buffer.</p>
+<p>Lookup table maps integer indices to dense vectors. The weight matrix must be 2D <code>[vocab-size, embed-dim]</code>, and the runtime guards validate the rank and every index (<code>0 &lt;= i &lt; vocab-size</code>), raising a catchable condition rather than reading outside the weight buffer.</p>
 <p>The index operand is classified by its runtime value, so a tensor, a <code>#(...)</code> literal, any Scheme vector (however constructed) and a numeric list are all accepted and give identical results.</p>
 <pre class="scheme"><code>(define embed-weights (make-tensor (list 10000 256) 0.0))
 (xavier-uniform! embed-weights 10000 256)
@@ -471,11 +471,11 @@ theta &lt;- theta - lr * m_hat / (sqrt(v_hat) + eps)</code></pre>
       (loop))))</code></pre>
 <hr />
 <h2 id="10-linear-algebra">10. Linear Algebra</h2>
-<p>Seven matrix decomposition and solver operations for numerical linear algebra. These compile to LLVM IR loops over tensor element arrays — no LAPACK dependency required (though cBLAS dispatch is used for matmul via the cost model).</p>
+<p>Seven matrix decomposition and solver operations for numerical linear algebra. These compile to LLVM IR loops over tensor element arrays with no LAPACK dependency required, though cBLAS dispatch is used for matmul via the cost model.</p>
 <h3 id="decompositions">Decompositions</h3>
-<p><strong>LU Decomposition</strong> (<code>tensor_codegen.cpp</code>): <code>(tensor-lu A)</code>. Factorizes <code>A = P * L * U</code> via partial pivoting. Returns a list <code>(L U P)</code> where P is a permutation vector. O(n^3) for n x n matrix. Foundation for determinant and solve.</p>
-<p><strong>Cholesky Decomposition</strong> (<code>tensor_codegen.cpp</code>): <code>(tensor-cholesky A)</code>. Factorizes symmetric positive-definite <code>A = L * L^T</code>. Returns lower-triangular L. Half the cost of LU. Raises error if A is not positive-definite (diagonal element becomes non-positive during factorization).</p>
-<p><strong>QR Decomposition</strong> (<code>tensor_codegen.cpp</code>): <code>(tensor-qr A)</code>. Factorizes <code>A = Q * R</code> via modified Gram-Schmidt. Returns list <code>(Q R)</code>. Used for least-squares and eigenvalue algorithms.</p>
+<p><strong>LU Decomposition</strong> (<code>tensor_codegen.cpp</code>): <code>(tensor-lu A)</code>. Factorises <code>A = P * L * U</code> via partial pivoting. Returns a list <code>(L U P)</code> where P is a permutation vector. O(n^3) for n x n matrix. Foundation for determinant and solve.</p>
+<p><strong>Cholesky Decomposition</strong> (<code>tensor_codegen.cpp</code>): <code>(tensor-cholesky A)</code>. Factorises symmetric positive-definite <code>A = L * L^T</code>. Returns lower-triangular L. Half the cost of LU. Raises error if A is not positive-definite (diagonal element becomes non-positive during factorisation).</p>
+<p><strong>QR Decomposition</strong> (<code>tensor_codegen.cpp</code>): <code>(tensor-qr A)</code>. Factorises <code>A = Q * R</code> via modified Gram-Schmidt and returns list <code>(Q R)</code>, used for least-squares and eigenvalue algorithms.</p>
 <p><strong>SVD</strong> (<code>tensor_codegen.cpp</code>): <code>(tensor-svd A)</code>. Singular Value Decomposition <code>A = U * S * V^T</code>. Returns list <code>(U S V)</code> where S is a vector of singular values. Iterative algorithm with convergence threshold.</p>
 <h3 id="solvers">Solvers</h3>
 <p><strong>Linear Solve</strong> (<code>tensor_codegen.cpp</code>): <code>(tensor-solve A b)</code>. Solves <code>Ax = b</code> via LU decomposition with forward/backward substitution. Returns x.</p>
@@ -501,7 +501,7 @@ theta &lt;- theta - lr * m_hat / (sqrt(v_hat) + eps)</code></pre>
 <p>The codegen parses the spec string at compile time, extracts index dimensions from operand shapes, and generates nested loops with the correct contraction pattern. Supports up to rank-16 operands (matching the XLA backend limit).</p>
 <hr />
 <h2 id="12-training-loop-example">12. Training Loop Example</h2>
-<p>End-to-end two-layer network: initialization, forward pass, loss, gradient clipping, Adam update, and cosine-annealed learning rate with warmup.</p>
+<p>End-to-end two-layer network: initialisation, forward pass, loss, gradient clipping, Adam update, and cosine-annealed learning rate with warmup.</p>
 <pre class="scheme"><code>;; Two-layer classifier: 784 -&gt; 256 (GELU) -&gt; 10 (softmax)
 
 ;; Weights

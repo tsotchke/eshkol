@@ -1,24 +1,15 @@
 # Eshkol Feature Matrix
 
-**Current release:** `v1.4.0-connection` (2026-12-13) — RELEASE CANDIDATE. See
+**Current release:** `v1.4.1-connection` (2026-12-23) — PREPARED FOR PUBLICATION. See
 [RELEASE_NOTES.md](../RELEASE_NOTES.md) and [ROADMAP.md](../ROADMAP.md).
 
 **Status Key** (table cells): `Yes` = Production | `WIP` = In Progress | `Planned` = Planned | `No` = Not Planned | `Partial` = Partially supported
 
-This matrix lists every implemented and planned feature in the Eshkol ecosystem. Feature implementation status is recorded here; release verification is recorded separately, in the "Final verification" section of [RELEASE_NOTES.md](../RELEASE_NOTES.md), and is bound to the tagged commit.
+This matrix lists every implemented and planned feature in the Eshkol ecosystem. Feature implementation status is recorded here. Release verification is recorded separately in the "Final verification" section of [RELEASE_NOTES.md](../RELEASE_NOTES.md) and is bound to the tagged commit.
 
-**Language surface count (canonical):** the declared language surface is
-**1,840** constructs. The generated manifest records 1,144 builtins,
-122 special forms, 114 internal AST operations and 739 prelude records;
-the categories overlap, and the public count deduplicates names and excludes
-internal-only entries. See `tests/coverage/language_surface.json` and
-`scripts/language_coverage.py` for the exact inventory and counting rules.
+**Language surface count (canonical):** the declared language surface is **1,840** constructs. The generated manifest records 1,144 builtins (1,097 VM-table builtins), 122 special forms, 114 internal AST operations, and 880 prelude records. The categories overlap, and the public count deduplicates names and excludes internal-only entries. See `tests/coverage/language_surface.json` and `scripts/language_coverage.py` for the exact inventory and counting rules.
 
-The required coverage floor is 1,702 entries at 100%, with zero execution
-deficit permitted (`tests/coverage/execution_deficit.json` records 1,702/1,702
-execution-backed constructs with 0 uncovered). Exported data bindings are
-verified via runtime binding-read observation; a function name appearing in
-source or IR earns no invocation credit.
+The required coverage floor is 1,840 entries at 100%, with zero execution deficit permitted (`tests/coverage/coverage_policy.json`). Exported data bindings are verified via runtime binding-read observation. A function name appearing in source or IR earns no invocation credit.
 
 `scripts/check_surface_counts.py` checks the declared counts in these docs
 against the machine sources. Release verification remains bound to its tagged
@@ -101,6 +92,9 @@ commit and is recorded separately in [RELEASE_NOTES.md](../RELEASE_NOTES.md).
 | Complex numbers | Yes | `make-rectangular`, `make-polar` | Type tag 7 |
 | `exact?`, `inexact?` | Yes | Exactness predicates | Runtime tags |
 | `exact->inexact`, `inexact->exact` | Yes | Exactness conversion | Type conversion |
+| **Zero-LLVM HIR & Executable MIR (since v1.4.1)** |
+| `Eshkol-Core` Sequent/DiLL/2LTT HIR (`ADR-0066`) | Yes | Polarized quantitative sequent IR (`0/1/ω`), cohesive `♭`, Danos–Regnier proof-net verifier (`--hir-verify`, `--hir-lower-ll`, `--hir-lower-eskb`) | `inc/eshkol/hir/`, `lib/hir/` (4,210 lines) |
+| Executable MIR (`ADR-0067`) | Yes | Backend-independent executable MIR with zero-LLVM C11/VM lowering (`-DESHKOL_ENABLE_LLVM=OFF`) | `lib/mir/` (2,786 lines) |
 | **Type Predicates** |
 | `number?`, `integer?`, `real?` | Yes | Numeric predicates | Runtime tags |
 | `string?`, `char?`, `boolean?` | Yes | Primitive predicates | Runtime tags |
@@ -276,7 +270,8 @@ commit and is recorded separately in [RELEASE_NOTES.md](../RELEASE_NOTES.md).
 | Macro system | Yes | Hygienic macros | `define-syntax` |
 | HoTT type checker | Yes | Bidirectional | Gradual typing |
 | HoTT identity types, univalence, HITs | Yes | Cubical kernel (ADR-0043): path types, transp/hcomp, Glue, circle, suspension, truncations | `(hott ...)`, `(hott-eval ...)`; JIT, AOT, VM |
-| LLVM IR generation | Yes | LLVM 18-24 (one major pinned per build, 21 by default) | 38 codegen modules; `lib/backend/llvm_codegen.cpp` is 49,003 lines |
+| LLVM IR generation | Yes | LLVM 18-24 (one major pinned per build, 21 by default) | 61 `*codegen*.cpp` modules (114,699 lines); `lib/backend/llvm_codegen.cpp` is 1,096 lines |
+| Executable MIR & ISO C11 AOT (`ADR-0067`) | Yes | Zero-LLVM portable build (`-DESHKOL_ENABLE_LLVM=OFF`) + `eshkol-run --emit-mir`/`--emit-c11` | `lib/mir/` (4,888 lines), `eshkol-portable --compile-c11` |
 | Native code emission | Yes | x86-64, ARM64 | Object files |
 | Executable linking | Yes | System linker | Standalone binaries |
 | **Optimizations** |
@@ -414,10 +409,7 @@ resource that cannot be accounted for is refused rather than silently leaked.
 
 ## Mathematics Programme & Formal Proofs (v1.4.0-connection)
 
-Eshkol states mathematics the way a mathematician states it — a site, a sheaf,
-a topos, a ring — and decides each claim exactly, by enumeration and exact
-linear algebra, never by sampling. A reader's guide is in
-[docs/guide/MATHEMATICS.md](guide/MATHEMATICS.md).
+Eshkol states mathematics the way a mathematician states it (a site, a sheaf, a topos, a ring) and decides each claim exactly, by enumeration and exact linear algebra, never by sampling. A reader's guide is in [docs/guide/MATHEMATICS.md](guide/MATHEMATICS.md).
 
 | Area | Status | Modules | Notes |
 |------|--------|---------|-------|
@@ -589,6 +581,10 @@ every claim about the distribution is decided rather than estimated.
 | `eshkol-repl` | Yes | Interactive shell | JIT-based with stdlib |
 | `eshkol-pkg` | Yes | Package manager | Registry support |
 | `eshkol-lsp` | Yes | Language server | IDE integration |
+| `eshkol-portable` (`ADR-0067`) | Yes | LLVM-free C11 AOT & MIR runner | Built with `-DESHKOL_ENABLE_LLVM=OFF` |
+| `eshkol-mcp` (`v3.1.0`) | Yes | Zero-dependency MCP server | 34 tools, 8 resources, 6 prompts (`tools/mcp/`, [ESHKOL_MCP.md](guide/ESHKOL_MCP.md)) |
+| Introspective CLI docs (`--doc`/`--spec`) | Yes | Offline language self-documentation | Embedded pack generated from `language_surface.json` |
+| Packaged Embedding SDK (`Eshkol::ffi`) | Yes | Downstream C/C++ CMake consumption | `find_package(Eshkol REQUIRED)` + `EshkolFfiLink.cmake` (since v1.4.1) |
 | **Development Tools** |
 | Syntax highlighter | Yes | Editor support | VS Code extension |
 | LSP server | Yes | IDE integration | Diagnostics, completion |
@@ -601,7 +597,7 @@ every claim about the distribution is decided rather than estimated.
 | Type System Guide | Yes | HoTT types | Dependent types |
 | Examples | Yes | Demo programs | Neural networks, physics, ML |
 | **Testing** |
-| Unit tests | Yes | Component tests | 2,941 `.esk` test files (1,667 CTests) |
+| Unit tests | Yes | Component tests | 2,941+ `.esk` test files (<!-- release-record:ctest -->CTest **1,936/1,936**<!-- /release-record -->) |
 | Integration tests | Yes | End-to-end | Full programs |
 | AD verification | Yes | Numerical validation | Gradient checking |
 | Benchmark suite | Yes | Performance tracking | GPU + CPU benchmarks |
@@ -633,7 +629,7 @@ every claim about the distribution is decided rather than estimated.
 | Early stopping | Yes | Production | Via user code |
 | **Model Operations** |
 | Save/load weights | Yes | v1.2 | Via file I/O; `model_io_test` PASS (`ctest -R model_io_test`) — corrected 2026-08-25 from `WIP`, conformity audit item d4 |
-| Model serialization | Yes | v1.2 | Native `.eshkol-model` serialiser (`lib/core/model_io.cpp`, 971 lines) |
+| Model serialization | Yes | v1.2 | Native `.eshkol-model` serialiser (`lib/core/model_io.cpp`, 977 lines) |
 | ONNX export | Yes | v1.2 | `lib/core/onnx_export.c` (209 lines); `tests/v1_2_edge_cases/onnx_export_test.esk` |
 | **Datasets** |
 | In-memory datasets | Yes | Production | Lists/tensors |
@@ -839,8 +835,8 @@ every claim about the distribution is decided rather than estimated.
 
 > This section is a historical snapshot and may lag; see the canonical,
 > continuously-updated [ROADMAP.md](../ROADMAP.md) for current status. The
-> v1.1-accelerate through v1.3.6-evolve releases are available
-> (`v1.4.0-connection`, RELEASE CANDIDATE 2026-12-11). See
+> v1.1-accelerate through v1.4.0-connection releases are shipped
+> (`v1.4.1-connection`, PREPARED FOR PUBLICATION 2026-12-23). See
 > ROADMAP.md's "Development workstreams" section for the six workstreams
 > (W1-W6, including distributed computing as a first-class W6 track) every
 > release from v1.3.5 forward draws from.
@@ -853,25 +849,16 @@ every claim about the distribution is decided rather than estimated.
 - **Exact Arithmetic**: Bignums, rationals, full numeric tower
 - **Consciousness Engine**: Logic, inference, workspace (22 builtins)
 - **Signal Processing**: FFT, filters, window functions
-- **Optimizers**: Adam, L-BFGS, conjugate gradient in stdlib
+- **Optimisers**: Adam, L-BFGS, conjugate gradient in stdlib
 - **R7RS Extensions**: call/cc, dynamic-wind, bytevectors, let-syntax
 
 ### v1.2-scale (May 2026) — SHIPPED
 
 - **Data I/O**: Image/audio I/O, typed buffers, streams, DataFrame, plotting
-- **Model Deployment**: `.eshkol-model` serialization (ESKB-extended binary format)
+- **Model Deployment**: `.eshkol-model` serialisation (ESKB-extended binary format)
 - **Python Bindings**: Stable C FFI + pybind11, NumPy zero-copy interop
 
-Not part of the actual v1.2 ship (still ahead, on the W6/W3 ladder — see
-ROADMAP.md): Vulkan Compute, model quantization, and distributed training
-(AllReduce/MPI/gRPC). An earlier revision of this table listed those as
-shipped in v1.2; they were not. **ONNX export is an exception, re-verified
-2026-08-25 by direct execution** (see the "Not Yet Production" note below):
-`onnx-export-tensor` is a real wired builtin producing valid ONNX files
-that pass `onnx.checker.check_model` with bit-exact round-trip, 9/9 on the
-Python validator — it did ship, and stays `Yes | v1.2` below. Only the
-StableHLO export path (a different, MLIR-dependent capability) remains
-gated on the locked interop-first sequence.
+Not part of the actual v1.2 ship (still ahead, on the W6/W3 ladder — see ROADMAP.md): Vulkan Compute, model quantisation, and distributed training (AllReduce/MPI/gRPC). An earlier revision of this table listed those as shipped in v1.2. They were not. **ONNX export is an exception, re-verified 2026-08-25 by direct execution** (see the "Not Yet Production" note below): `onnx-export-tensor` is a real wired builtin producing valid ONNX files that pass `onnx.checker.check_model` with bit-exact round-trip, 9/9 on the Python validator. It did ship, and stays `Yes | v1.2` below. Only the StableHLO export path (a different, MLIR-dependent capability) remains gated on the locked interop-first sequence.
 
 ### v1.3-evolve (Jul 2026) — SHIPPED as v1.3.0-evolve through v1.3.4-evolve
 
@@ -894,12 +881,7 @@ gated on the locked interop-first sequence.
 > claimed as shipped. See also the paragraph immediately below, which #464
 > independently added making the same point.
 
-Advanced type-theory items (refinement types, effect types, higher-rank
-types, row polymorphism) did not ship in the v1.3 line; they are staged at
-v1.9.0-types, where refinement types are implemented with a built-in decision
-procedure (ADR-0044). PGO remains a build-time scaffold (workload selection is
-the open gap); whole-program optimization and polyhedral loop optimization
-are not yet scheduled to a specific release.
+Advanced type-theory items (refinement types, effect types, higher-rank types, and row polymorphism) did not ship in the v1.3 line. They are staged at v1.9.0-types, where refinement types are implemented with a built-in decision procedure (ADR-0044). PGO remains a build-time scaffold, with workload selection as the open gap. Whole-program optimisation and polyhedral loop optimisation are not yet scheduled to a specific release.
 
 ### v1.3.5-evolve — the consolidation release — SHIPPED
 
@@ -915,7 +897,7 @@ are not yet scheduled to a specific release.
 - Runtime and documentation wave on the v1.3.5 base; see
   [ROADMAP.md](../ROADMAP.md) for the shipped item list
 
-### v1.4.0-connection — the systems profile — RELEASE CANDIDATE (2026-12-11)
+### v1.4.0-connection — the systems profile — SHIPPED (2026-12-16)
 
 - **Connection & systems track**: TCP/UDP/TLS sockets, Unix domain sockets,
   HTTP/1.1 client and server on the portable event loop, WebSocket,
@@ -973,10 +955,10 @@ are not yet scheduled to a specific release.
 
 ### v1.9.0 (per ADR-0004/ADR-0007, ADR-0000 Stage 12)
 
-- **Refinement types (ADR-0044)**: `(Refine T phi)` with verification conditions from contracts, branches, arithmetic and index bounds, decided by a built-in procedure (Omega test, exact simplex, congruence closure, DPLL(T)) with an optional z3 backend; counterexamples in diagnostics; native and VM engines. See [refinement types](reference/language/refinement-types.md).
+- **Refinement types (ADR-0044)**: `(Refine T phi)` with verification conditions from contracts, branches, arithmetic and index bounds, decided by a built-in procedure (Omega test, exact simplex, congruence closure, DPLL(T)) with an optional z3 backend. Counterexamples appear in diagnostics. It is implemented in both the native and VM engines. See [refinement types](reference/language/refinement-types.md).
 - **Advanced Types (BUILD ITEM, moved from v1.3-evolve, ADR-0004)**: effect types, higher-rank types, row polymorphism — `NominalTypeId`/`TypeRef`/`EffectRowRef` do not exist yet; tracked as ADR-0000 Stage 12
 - **Row polymorphism, higher-rank types, session types (ADR-0046)**: extensible records with principal row types and width subtyping (`core.records`), predicative arbitrary-rank polymorphism checked bidirectionally, binary session types with duality and exactly-once endpoints over local channels and TCP (`core.sessions`); compile-time errors on JIT, AOT and the bytecode VM — see [structural-types.md](reference/language/structural-types.md)
-- **Whole-Program Optimization + polyhedral loop optimization (BUILD ITEM, moved from v1.3-evolve, ADR-0007)**: no closed-world root analysis, no LTO/ThinLTO exists yet
+- **Whole-Program Optimisation + polyhedral loop optimisation (BUILD ITEM, moved from v1.3-evolve, ADR-0007)**: no closed-world root analysis, no LTO/ThinLTO exists yet
 
 ### v2.0-starlight (target: Q4 2028)
 
@@ -994,7 +976,7 @@ are not yet scheduled to a specific release.
 
 ## Production Readiness
 
-### Production-Ready (v1.4.0-connection)
+### Production-Ready (v1.4.1-connection)
 
 - Core language (122 special forms, 1,144 builtins — 1,840-construct canonical surface, see "Language surface count" below)
 - Automatic differentiation (3 modes)
@@ -1026,6 +1008,12 @@ are not yet scheduled to a specific release.
   (v1.4.0-connection)
 - Exact-rational tensors, including across the NumPy boundary (ADR-0058)
 
+- OALR Object Memory ABI v2 default (32-byte / 16-byte-aligned headers, ADR-0012 Stages 0–6, since v1.4.1)
+- Packaged C/C++ Embedding SDK (`Eshkol::ffi` + `Eshkol::eshkol`, since v1.4.1)
+- Executable MIR & zero-LLVM ISO C11 AOT (`-DESHKOL_ENABLE_LLVM=OFF`, ADR-0067, since v1.4.1)
+- Introspective offline CLI & REPL documentation (`--describe`, `--doc`, `--spec`, since v1.4.1)
+- Eshkol MCP server v3.1.0 (34 tools, 8 resources, 6 prompts, `tools/mcp/`)
+
 ### Beta Quality
 
 - FFI (works but callback registration planned)
@@ -1037,29 +1025,13 @@ are not yet scheduled to a specific release.
 - Distributed computing beyond the v1.4.0-connection socket collectives:
   multi-host tiers remain W6 work staged at v1.5.0 and later; see ROADMAP.md
 - Consciousness Engine v2 (CE-12) and the Eshkol OS track (K1-K6) —
-  post-v1.4.0 work, not shipped in v1.4.0-connection
-- Standalone packaged Embedding SDK (`v1.4.1-ABI`)
+  post-v1.4.1 work
 - StableHLO export path specifically (requires MLIR; see "Beta Quality"
   above — separate from raw ONNX tensor export, which is production, see
   below)
-- Vulkan Compute
+- Vulkan Compute (Linux production via `libvulkan.so.1`; Windows/MoltenVK loader bindings planned)
 
-(**Re-verified 2026-08-25 during rebase onto #464 (docs/conformity-audit-resolution
-vs docs/v135-refresh):** the two PRs disagreed here — #464's merged text put
-"ONNX/StableHLO export" in this list as "ships post-training-win, no scheduled
-date"; this branch's own conformity-audit resolution (item d4) had instead removed
-ONNX specifically, keeping only StableHLO. Re-checked by direct execution
-rather than trusting either prior claim: `eshkol-run -r
-tests/v1_2_edge_cases/onnx_export_test.esk` → 7/7 PASS, and the deeper
-Python validator `tests/v1_2_edge_cases/onnx_export_test.py` (which calls
-the real `onnx` package's `onnx.checker.check_model` and verifies bit-exact
-value round-trip for 1D/2D/3D tensors) → **9/9 PASS**, both against a
-from-source build at this branch's tip. `onnx-export-tensor` is a real,
-wired native builtin (`lib/core/system_builtins.c:5028`), not a stub.
-Conclusion: raw ONNX tensor export is production (kept as "Yes | v1.2" in
-Model Operations below, `model_io_test` also PASS); only the *StableHLO*
-export path — a different, MLIR-dependent capability — remains genuinely
-not-yet-production, and is listed above accordingly.)
+(**Re-verified 2026-08-25 during rebase onto #464 (docs/conformity-audit-resolution vs docs/v135-refresh):** the two PRs disagreed here. #464's merged text put "ONNX/StableHLO export" in this list as "ships post-training-win, no scheduled date". This branch's own conformity-audit resolution (item d4) had instead removed ONNX specifically, keeping only StableHLO. Re-checked by direct execution rather than trusting either prior claim: `eshkol-run -r tests/v1_2_edge_cases/onnx_export_test.esk` → 7/7 PASS, and the deeper Python validator `tests/v1_2_edge_cases/onnx_export_test.py` (which calls the real `onnx` package's `onnx.checker.check_model` and verifies bit-exact value round-trip for 1D/2D/3D tensors) → **9/9 PASS**, both against a from-source build at this branch's tip. `onnx-export-tensor` is a real, wired native builtin (`lib/core/system_builtins_net_data.c` and `lib/core/onnx_export.c`), not a stub. Conclusion: raw ONNX tensor export is production (kept as "Yes | v1.2" in Model Operations below, `model_io_test` also PASS). Only the *StableHLO* export path, a different, MLIR-dependent capability, remains genuinely not-yet-production, and is listed above accordingly.)
 
 ---
 
@@ -1069,7 +1041,7 @@ not-yet-production, and is listed above accordingly.)
 |---------|--------|-------|
 | **Bytecode VM** |
 | 73-opcode core ISA | Yes | Register+stack architecture, computed-goto dispatch; `OP_COUNT = 73` in `lib/backend/vm_core.c`, the enum `vm_run.c`'s dispatch table indexes. Remeasured on the v1.4.0-connection cut: the long-closure, secondary-raise, popped-tail-call and coverage opcodes occupy 67-72, with `OP_LANGUAGE_COVERAGE_READ = 72` the highest. `lib/backend/eshkol_benchmark.c` declares its own narrower `OpCode` for benchmarking only, tracked as a separate cleanup item |
-| 1,095 VM-reachable builtins | Yes | Math, string, IO, complex, rational, bignum, dual, AD, tensor, logic, inference, workspace, hash, bytevector, parameter; `tests/coverage/language_surface.json` `counts.builtins_in_vm_table` — 1,095 on the v1.4.0-connection cut, dispatched through the native-call ID table in `lib/backend/vm_native.c`; remeasured on every cut from the generated manifest rather than restated by hand |
+| 1,097 VM-reachable builtins | Yes | Math, string, IO, complex, rational, bignum, dual, AD, tensor, logic, inference, workspace, hash, bytevector, parameter; `tests/coverage/language_surface.json` `counts.builtins_in_vm_table` — 1,097 on the v1.4.1-connection cut, dispatched through the native-call ID table in `lib/backend/vm_native.c`; remeasured on every cut from the generated manifest rather than restated by hand |
 | ESKB binary format | Yes | Section-based layout, LEB128 encoding, CRC32 checksums |
 | `-B` flag (bytecode emission) | Yes | `eshkol-run input.esk -B output.eskb` |
 | VM compiler integration | Yes | eshkol_vm.c linked into compiler build |
@@ -1127,11 +1099,7 @@ not-yet-production, and is listed above accordingly.)
 
 ## Known Limitations
 
-This is a short summary list; the full, actively-maintained catalogue of
-known issues and limitations (including engine-parity gaps, AD scope
-caveats, and the items filed by the 2026-08-25 conformity audit) lives in
-[docs/KNOWN_ISSUES.md](KNOWN_ISSUES.md) — corrected 2026-08-25, conformity
-audit item d12; numbering below also corrected (previously skipped item 2).
+This is a short summary list. The full, actively-maintained catalogue of known issues and limitations (including engine-parity gaps, AD scope caveats, and the items filed by the 2026-08-25 conformity audit) lives in [docs/KNOWN_ISSUES.md](KNOWN_ISSUES.md). This summary was corrected on 2026-08-25 (conformity audit item d12), and the numbering below was also corrected (it previously skipped item 2).
 
 1. **Single GPU dispatch** - One GPU at a time (multi-GPU not yet scheduled)
 2. **Small ecosystem** - Growing standard library, but not as extensive as Python/Julia
@@ -1144,7 +1112,7 @@ audit item d12; numbering below also corrected (previously skipped item 2).
 
 1. **Best-in-class AD** - Three modes (symbolic, forward, reverse) in one language
 2. **Zero manual derivatives** - Compute gradients of **any** Eshkol function automatically
-3. **Production compiler** - LLVM backend produces optimized native code
+3. **Production compiler** - LLVM backend produces optimised native code
 4. **Scientific focus** - Designed for numerical computing and physics simulation
 5. **Homoiconic** - Code is data, metaprogramming is natural
 6. **Memory safety** - OALR prevents leaks without GC pauses
@@ -1210,7 +1178,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for development guidelines.
 
 ---
 
-**Last Updated**: 2026-12-04
-**Document Version**: 1.4.0-connection
+**Last Updated**: 2027-01-01
+**Document Version**: 1.4.1-connection
 
 For detailed API documentation, see [API_REFERENCE.md](API_REFERENCE.md)

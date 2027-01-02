@@ -1,5 +1,5 @@
 <h1 id="tutorial-1-automatic-differentiation-and-machine-learning">Tutorial 1: Automatic Differentiation and Machine Learning</h1>
-<p>Learn to use Eshkol’s compiler-native automatic differentiation to build gradient-based machine learning from scratch. No libraries, no frameworks — the compiler itself computes derivatives.</p>
+<p>Learn to use Eshkol’s compiler-native automatic differentiation to build gradient-based machine learning from scratch. No libraries, no frameworks. The compiler itself computes derivatives.</p>
 <p><strong>Prerequisites:</strong> Eshkol installed (<code>brew install tsotchke/eshkol/eshkol</code> or from source).</p>
 <hr />
 <h2 id="part-1-your-first-derivative">Part 1: Your First Derivative</h2>
@@ -86,7 +86,7 @@
 <p>Available operators: <code>derivative</code>, <code>gradient</code>, <code>jacobian</code>, <code>hessian</code>, <code>divergence</code>, <code>curl</code>, <code>laplacian</code>, <code>directional-derivative</code>.</p>
 <hr />
 <h2 id="part-5-gradient-descent-from-scratch">Part 5: Gradient Descent from Scratch</h2>
-<p>Now let’s use autodiff to train a model. We’ll fit a linear function <code>y = w*x</code> to data by minimizing squared error.</p>
+<p>Now let’s use autodiff to train a model. We’ll fit a linear function <code>y = w*x</code> to data by minimising squared error.</p>
 <pre class="scheme"><code>;; Loss function: (w*x - y)^2
 (define (loss w x y)
   (let ((error (- (* w x) y)))
@@ -168,7 +168,7 @@
 <pre class="scheme"><code>(softplus #(0.0 1.0))   ;; =&gt; #(0.6931... 1.3132...)
 (gelu #(0.5))           ;; =&gt; #(0.3457...)
 (silu #(1.0))           ;; =&gt; #(0.7311...)   ; silu is swish with beta = 1</code></pre>
-<p>Several take an optional second argument — <code>softplus</code>’s beta, <code>leaky-relu</code>’s and <code>elu</code>’s and <code>celu</code>’s alpha, <code>swish</code>’s beta — and it applies to a number and to a tensor alike:</p>
+<p>Several take an optional second argument (<code>softplus</code>’s beta, <code>leaky-relu</code>’s and <code>elu</code>’s and <code>celu</code>’s alpha, <code>swish</code>’s beta) and it applies to a number and to a tensor alike:</p>
 <pre class="scheme"><code>(leaky-relu -2.0 0.1)   ;; =&gt; -0.2
 (elu -1.0 2.0)          ;; =&gt; -1.2642...
 (swish 1.0 2.0)         ;; =&gt; 0.8807...</code></pre>
@@ -227,9 +227,9 @@
 <hr />
 <h2 id="whats-next">What’s Next</h2>
 <ul>
-<li><strong>Tutorial 2: The Bytecode VM</strong> — compile to portable bytecode, inspect, run on any platform</li>
-<li><strong>Tutorial 3: Weight Matrix Transformer</strong> — compile Eshkol programs into neural network weight matrices</li>
-<li><strong>Tutorial 4: Consciousness Engine</strong> — logic programming, active inference, and global workspace theory</li>
+<li><strong>Tutorial 2: The Bytecode VM</strong>: compile to portable bytecode, inspect, run on any platform</li>
+<li><strong>Tutorial 3: Weight Matrix Transformer</strong>: compile Eshkol programs into neural network weight matrices</li>
+<li><strong>Tutorial 4: Consciousness Engine</strong>: logic programming, active inference, and global workspace theory</li>
 </ul>
 <hr />
 <p><em>All examples in this tutorial can be run with <code>eshkol-run file.esk -o out &amp;&amp; ./out</code> or pasted into the browser REPL at <a href="https://eshkol.ai">eshkol.ai</a>.</em></p>

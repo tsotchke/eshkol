@@ -105,6 +105,6 @@ functions, computes statistics, and outputs results.
 1. **fold-left** for reductions (sum, min, max, variance)
 2. **map** for transformations (grading, normalisation)
 3. **filter** for selection (passing students)
-4. **Exact arithmetic** — integer sums stay exact, `exact->inexact` for display
-5. **Higher-order composition** — small functions composed via map/fold
-6. **Multi-list map** — `(map * a b)` for element-wise products
+4. **Exact arithmetic**: integer sums stay exact, `exact->inexact` for display
+5. **Higher-order composition**: small functions composed via map/fold
+6. **Multi-list map**: `(map * a b)` for element-wise products

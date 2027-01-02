@@ -212,7 +212,7 @@ eshkol-run -r script.esk
 2. **S-expression parsing** - Build AST from source
 3. **HoTT type checking** - Infer types, emit warnings (or errors with `--strict-types`)
 4. **LLVM IR generation** - Translate AST to LLVM IR with tagged value encoding
-5. **LLVM optimization** - Apply optimization passes (controlled by `-O` level)
+5. **LLVM optimisation** - Apply optimisation passes (controlled by `-O` level)
 6. **Native code generation** - LLVM backend produces machine code
 7. **Linking** - Link with runtime, stdlib, and acceleration libraries (BLAS, GPU, XLA)
 8. **Executable creation** - Produce final standalone binary

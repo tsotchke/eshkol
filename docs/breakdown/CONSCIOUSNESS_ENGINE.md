@@ -6,9 +6,7 @@ runtime stack that ships as a set of compiler builtins under
 `lib/core/{logic,inference,workspace}.{h,cpp}` and is wired into LLVM
 codegen by `lib/backend/logic_workspace_codegen.cpp`.
 
-The text below is grounded in source. Every formula, struct field, and
-heap-subtype number is traceable to a specific line of the implementation;
-the source citations are inline as `lib/core/inference.cpp §<symbol>`.
+The text below is grounded in source. Every formula, struct field, and heap-subtype number is traceable to a specific line of the implementation, and the source citations are inline as `lib/core/inference.cpp §<symbol>`.
 
 ---
 
@@ -90,12 +88,7 @@ struct eshkol_tagged_value {
 };
 ```
 
-The five-field LLVM `StructType` `{i8, i8, i16, i32, i64}` exposes the
-data slot at field index **4** (not 3); this is the discipline that the
-codegen predicate functions use (`codegenLogicVarPred`,
-`codegenSubstPred`, `codegenKBPred`, `codegenFactPred`,
-`codegenFactorGraphPred`, `codegenWorkspacePred` —
-`lib/backend/llvm_codegen.cpp` lines 32223–32430).
+The five-field LLVM `StructType` `{i8, i8, i16, i32, i64}` exposes the data slot at field index **4** (not 3). This is the discipline that the codegen predicate functions use (`codegenLogicVarPred`, `codegenSubstPred`, `codegenKBPred`, `codegenFactPred`, `codegenFactorGraphPred`, `codegenWorkspacePred` in `lib/backend/llvm_codegen.cpp` lines 32223–32430).
 
 ### 2.2 New value-type tag
 
@@ -103,10 +96,7 @@ codegen predicate functions use (`codegenLogicVarPred`,
 |----------------------------|-------|---------------------------------|
 | `ESHKOL_VALUE_LOGIC_VAR`   | 10    | `inc/eshkol/eshkol.h` line 87   |
 
-Logic variables fit entirely in a single tagged value: the type byte is
-10 and `data.int_val` is the variable ID. There is no heap object for
-the variable itself; the name lives in a static intern pool managed by
-`eshkol_make_logic_var` (`lib/core/logic.cpp` lines 125–151).
+Logic variables fit entirely in a single tagged value. The type byte is 10 and `data.int_val` is the variable ID. There is no heap object for the variable itself. The name lives in a static intern pool managed by `eshkol_make_logic_var` (`lib/core/logic.cpp` lines 125–151).
 
 ### 2.3 New heap subtypes
 
@@ -186,11 +176,7 @@ operation code is then dispatched by
 `LogicWorkspaceCodegen` and the six predicates of which remain in
 `llvm_codegen.cpp`.
 
-This table is the authoritative inventory of consciousness-engine
-builtins. The leading tutorial doc and project memory cite "22
-builtins"; in fact the parser emits **24** dedicated op codes plus a
-further **3** that route through the name-dispatched `SystemCodegen`
-fallback (`fg-marginal`, `fg-entropy`, `kb-retract!`).
+This table is the authoritative inventory of consciousness-engine builtins. The leading tutorial doc and project memory cite "22 builtins". In fact the parser emits **24** dedicated op codes plus a further **3** that route through the name-dispatched `SystemCodegen` fallback (`fg-marginal`, `fg-entropy`, `kb-retract!`).
 
 ### 3.1 Logic and KB builtins
 
@@ -233,13 +219,7 @@ fallback (`fg-marginal`, `fg-entropy`, `kb-retract!`).
 
 ### 3.4 Auxiliary builtins (name-dispatched)
 
-`fg-marginal`, `fg-entropy`, and `kb-retract!` do not get dedicated AST
-operation codes; they reach codegen via the function-name fallback in
-`LLVMCodegen::codegenOperation`'s call-handling branch
-(`lib/backend/llvm_codegen.cpp` lines 12271–12273) which routes through
-`SystemCodegen` (`lib/backend/system_codegen.cpp` lines 1521–1523). The
-runtime implementations live in `lib/core/logic_builtins.cpp` lines
-21–162.
+`fg-marginal`, `fg-entropy`, and `kb-retract!` do not get dedicated AST operation codes. They reach codegen via the function-name fallback in `LLVMCodegen::codegenOperation`'s call-handling branch (`lib/backend/llvm_codegen.cpp` lines 12271–12273), which routes through `SystemCodegen` (`lib/backend/system_codegen.cpp` lines 1521–1523). The runtime implementations live in `lib/core/logic_builtins.cpp` lines 21–162.
 
 | Builtin       | Codegen method                | Runtime helper                | Returns                       |
 |---------------|-------------------------------|-------------------------------|-------------------------------|
@@ -253,14 +233,7 @@ runtime implementations live in `lib/core/logic_builtins.cpp` lines
 
 ### 4.1 Logic variables
 
-A logic variable is a parser primitive: when `tokenize` returns
-`TOKEN_SYMBOL` and the string starts with `?` and has length > 1
-(`lib/frontend/parser.cpp` lines 888–899), the AST node is rewritten to
-`ESHKOL_LOGIC_VAR_OP` with `logic_var_op.name` copied and
-`logic_var_op.var_id` initialised by the call
-`eshkol_make_logic_var(token.value.c_str())`. The leading `?` is the
-canonical R7RS-compatible cue — `?` is a valid identifier-start
-character under R7RS lexical rules, so no grammar change is required.
+A logic variable is a parser primitive. When `tokenize` returns `TOKEN_SYMBOL` and the string starts with `?` and has length > 1 (`lib/frontend/parser.cpp` lines 888–899), the AST node is rewritten to `ESHKOL_LOGIC_VAR_OP` with `logic_var_op.name` copied and `logic_var_op.var_id` initialised by the call `eshkol_make_logic_var(token.value.c_str())`. The leading `?` is the canonical R7RS-compatible cue. `?` is a valid identifier-start character under R7RS lexical rules, so no grammar change is required.
 
 The registry (`lib/core/logic.cpp` lines 21–151) provides
 deduplication: distinct textual occurrences of `?x` resolve to the same
@@ -277,10 +250,7 @@ Capacity is `LOGIC_VAR_MAX = 65536` (line 29) and per-name storage is
 fixed at 64 bytes (line 40) for a total of 4 MiB of static pool. Names
 longer than 63 characters are truncated (line 109).
 
-The companion function `eshkol_intern_predicate` (lines 76–105) maintains
-a second pool of 64 KiB / 1024 slots for fact-predicate canonical
-pointers; this is what makes pointer equality work in
-`eshkol_unify`'s structural case (see §4.6 below).
+The companion function `eshkol_intern_predicate` (lines 76–105) maintains a second pool of 64 KiB / 1024 slots for fact-predicate canonical pointers. This is what makes pointer equality work in `eshkol_unify`'s structural case (see §4.6 below).
 
 The runtime predicate `eshkol_is_logic_var(const eshkol_tagged_value_t*)`
 (lines 159–162) is the canonical type test:
@@ -319,25 +289,13 @@ SUBST_TERMS(s)   ≡ (eshkol_tagged_value_t*)((uint8_t*)s
                      + s->capacity * sizeof(uint64_t))
 ```
 
-Parallel arrays — rather than an array of `{id, term}` pairs — keep
+Parallel arrays (rather than an array of `{id, term}` pairs) keep
 the var-ID scan cache-dense: an `n`-binding lookup touches `8n` bytes
 of var IDs before any term load.
 
-`eshkol_make_substitution(arena, capacity)` (lines 207–211) defaults
-to capacity 8 when zero is requested. `eshkol_extend_subst`
-(lines 213–250) is the only mutator and is **copy-on-extend**: it
-allocates a fresh substitution with at least double the old capacity,
-`memcpy`s the existing bindings, appends the new
-`(var_id, term)` pair, and returns the new substitution. The old
-substitution is never modified; the arena reclaims it when reset. This
-discipline enables backtracking through failed unification branches
-without any undo bookkeeping.
+`eshkol_make_substitution(arena, capacity)` (lines 207–211) defaults to capacity 8 when zero is requested. `eshkol_extend_subst` (lines 213–250) is the only mutator and is **copy-on-extend**: it allocates a fresh substitution with at least double the old capacity, `memcpy`s the existing bindings, appends the new `(var_id, term)` pair, and returns the new substitution. The old substitution is never modified, and the arena reclaims it when reset. This discipline enables backtracking through failed unification branches without any undo bookkeeping.
 
-`eshkol_subst_lookup` (lines 252–263) is a linear scan over the var-ID
-array. For the substitution sizes typical of consciousness-engine
-workloads (single-digit to low-double-digit bindings per query branch)
-this is uniformly faster than a hash; predicate-indexed and hashed
-lookup are slated for v1.2.
+`eshkol_subst_lookup` (lines 252–263) is a linear scan over the var-ID array. For the substitution sizes typical of consciousness-engine workloads (single-digit to low-double-digit bindings per query branch) this is uniformly faster than a hash. Predicate-indexed and hashed lookup are slated for v1.2.
 
 ### 4.3 Walk
 
@@ -377,11 +335,7 @@ $$
 \end{cases}
 $$
 
-A depth limit of `OCCURS_CHECK_MAX_DEPTH = 1000` (line 342) caps the
-recursion. At the limit the check returns `false` rather than
-overflowing the stack — this is a soundness-vs-safety tradeoff the
-implementer explicitly chose; in practice, no production query has
-been observed to reach this depth.
+A depth limit of `OCCURS_CHECK_MAX_DEPTH = 1000` (line 342) caps the recursion. At the limit the check returns `false` rather than overflowing the stack. This is a soundness-vs-safety tradeoff the implementer explicitly chose. In practice, no production query has been observed to reach this depth.
 
 ### 4.5 Tagged-value equality for unification
 
@@ -401,10 +355,7 @@ static bool tagged_values_equal(const eshkol_tagged_value_t* a,
 }
 ```
 
-`eshkol_deep_equal` lives in `lib/core/runtime_deep_equal.cpp` and recurses through
-cons cells, strings (by content), bignums (by numeric value), tensors,
-and vectors; for everything else it falls back to bit-pattern equality
-of the tagged value.
+`eshkol_deep_equal` lives in `lib/core/runtime_deep_equal.cpp` and recurses through cons cells, strings (by content), bignums (by numeric value), tensors, and vectors. For everything else it falls back to bit-pattern equality of the tagged value.
 
 ### 4.6 Unification
 
@@ -446,12 +397,7 @@ performs a `strcmp` if either side has an un-interned predicate
 (observed in `kb-load` scenarios when predicates are reconstructed from
 on-disk serialisations).
 
-The substitution is threaded left-to-right through the argument list:
-binding $\{?x \mapsto \mathit{alice}\}$ that emerges from arg 0 is
-visible to the recursive call on arg 1. Failure on any argument
-discards every binding accumulated so far simply by returning `NULL` —
-the caller continues to hold the original `σ`, and arena allocations
-made on the failed branch are recovered by the next arena reset.
+The substitution is threaded left-to-right through the argument list: binding $\{?x \mapsto \mathit{alice}\}$ that emerges from arg 0 is visible to the recursive call on arg 1. Failure on any argument discards every binding accumulated so far simply by returning `NULL`, and the caller continues to hold the original `σ`, with arena allocations made on the failed branch recovered by the next arena reset.
 
 #### 4.6.1 Worked example
 
@@ -489,11 +435,7 @@ with the macro `FACT_ARGS(f)` recovering the trailing argument array
 (line 68). `eshkol_make_fact` (lines 466–480) arena-allocates the fact
 with header subtype 13 and `memcpy`s the caller's argument array.
 
-The `eshkol_make_fact_tagged` wrapper (lines 703–735) is what
-codegen actually calls; it interns the predicate string before
-constructing the fact, so two facts whose Scheme-level predicate
-symbol prints the same will compare equal under
-`f1.predicate == f2.predicate`.
+The `eshkol_make_fact_tagged` wrapper (lines 703–735) is what codegen actually calls. It interns the predicate string before constructing the fact, so two facts whose Scheme-level predicate symbol prints the same will compare equal under `f1.predicate == f2.predicate`.
 
 ### 4.8 Knowledge base
 
@@ -511,11 +453,7 @@ Initial capacity is `KB_INITIAL_CAPACITY = 16` (`lib/core/logic.cpp`
 line 484). `eshkol_kb_assert` (lines 505–521) appends a fact pointer
 and doubles the array (via fresh arena allocation + `memcpy`) when full.
 
-`eshkol_kb_retract_tagged` (`lib/core/logic_builtins.cpp` lines
-124–162) removes a fact by **pointer identity**: it scans the array,
-finds the matching pointer, and shifts the tail down by one. There is
-no structural-equality fallback — the caller must retain the fact
-pointer that was originally asserted.
+`eshkol_kb_retract_tagged` (`lib/core/logic_builtins.cpp` lines 124–162) removes a fact by **pointer identity**: it scans the array, finds the matching pointer, and shifts the tail down by one. There is no structural-equality fallback, so the caller must retain the fact pointer that was originally asserted.
 
 ### 4.9 KB query
 
@@ -594,14 +532,7 @@ struct eshkol_factor_graph {
 };
 ```
 
-Construction is `eshkol_make_factor_graph` (`lib/core/inference.cpp`
-lines 149–194). Beliefs are initialised uniformly in log-space to
-$\log(1/d_v)$ where $d_v$ is the variable's state-space size
-(lines 175–181); `safe_dim` (line 177) coerces a zero dimension to 1 to
-avoid `log(0)`. Message arrays are deferred: `msg_fv` and `msg_vf` are
-`NULL` until the first call to `eshkol_fg_infer`, at which point
-`allocate_messages` (lines 253–293) populates them. The `observed` bool
-array stays `NULL` until the first `fg-observe!` call.
+Construction is `eshkol_make_factor_graph` (`lib/core/inference.cpp` lines 149–194). Beliefs are initialised uniformly in log-space to $\log(1/d_v)$ where $d_v$ is the variable's state-space size (lines 175–181). `safe_dim` (line 177) coerces a zero dimension to 1 to avoid `log(0)`. Message arrays are deferred. `msg_fv` and `msg_vf` are `NULL` until the first call to `eshkol_fg_infer`, at which point `allocate_messages` (lines 253–293) populates them. The `observed` bool array stays `NULL` until the first `fg-observe!` call.
 
 ### 5.2 Factor
 
@@ -617,12 +548,7 @@ struct eshkol_factor {
 };
 ```
 
-Factor objects do not get their own heap subtype; they are
-arena-allocated raw via `arena_allocate_aligned`
-(`lib/core/inference.cpp` lines 128–137) and live as raw pointers
-inside the factor graph's `factors` array. Variable indices live
-inline after the struct, recovered by the macro `FACTOR_VAR_INDICES(f)`
-(line 46).
+Factor objects do not get their own heap subtype. They are arena-allocated raw via `arena_allocate_aligned` (`lib/core/inference.cpp` lines 128–137) and live as raw pointers inside the factor graph's `factors` array. Variable indices live inline after the struct, recovered by the macro `FACTOR_VAR_INDICES(f)` (line 46).
 
 The CPT is **flat, row-major, log-space**. For a factor over variables
 with state-space sizes $d_0, d_1, \dots, d_{n-1}$, the flat index of
@@ -645,9 +571,7 @@ for (int32_t k = (int32_t)f->num_vars - 1; k >= 0; k--) {
 
 ### 5.3 Log-space arithmetic
 
-All probabilities are stored as natural-log values; messages and CPTs
-that would underflow as raw probabilities remain in range. Three
-primitives (`lib/core/inference.cpp` lines 91–124):
+All probabilities are stored as natural-log values, and messages and CPTs that would underflow as raw probabilities remain in range. Three primitives (`lib/core/inference.cpp` lines 91–124):
 
 - `LOG_ZERO = -1e30` (line 91) is the sentinel for $\log 0$. It is
   chosen finite, rather than `-INFINITY`, so that arithmetic on it
@@ -719,8 +643,7 @@ Concretely:
    (lines 350–351).
 5. Log-normalise (line 355).
 
-This is the most expensive operation; its cost per call is
-$O(\prod_k d_k \cdot |\mathrm{ne}(f)|)$.
+This is the most expensive operation. Its cost per call is $O(\prod_k d_k \cdot |\mathrm{ne}(f)|)$.
 
 #### 5.4.3 Variable-to-factor message
 
@@ -747,10 +670,7 @@ $$
 b(x_v) \;=\; \sum_{f \in \mathrm{ne}(v)} m_{f \to v}(x_v),
 $$
 
-then log-normalised. Crucially, **observed variables are skipped**
-(line 452): their beliefs were clamped by `fg-observe!` and must not
-be overwritten by message-driven updates. This is the BP-equivalent of
-classical evidence-clamping in junction trees.
+The recomputed beliefs are then log-normalised. **Observed variables are skipped** (line 452): their beliefs were clamped by `fg-observe!` and must not be overwritten by message-driven updates. This is the BP-equivalent of classical evidence-clamping in junction trees.
 
 #### 5.4.5 Convergence
 
@@ -761,15 +681,9 @@ iteration. When `max_delta < tolerance` (default $10^{-6}$, see
 and returns. Otherwise, after `max_iterations` passes (default 20,
 line 763), it returns with whatever beliefs were last produced.
 
-For tree-structured factor graphs, this algorithm is exact and
-converges in $O(\mathrm{diameter})$ iterations. For graphs with cycles,
-the algorithm is "loopy BP" — convergence is not guaranteed in
-general, but in practice the messages stabilise on most well-posed
-models within a few dozen iterations.
+For tree-structured factor graphs, this algorithm is exact and converges in $O(\mathrm{diameter})$ iterations. For graphs with cycles, the algorithm is "loopy BP", where convergence is not guaranteed in general, but in practice the messages stabilise on most well-posed models within a few dozen iterations.
 
-The schedule is synchronous (flooding). Asynchronous and
-priority-scheduled variants (residual BP, tree-reweighted BP) would
-likely improve convergence on highly loopy graphs; they are deferred.
+The schedule is synchronous (flooding). Asynchronous and priority-scheduled variants (residual BP, tree-reweighted BP) would likely improve convergence on highly loopy graphs, and these are deferred.
 
 ### 5.5 Variational free energy
 
@@ -885,11 +799,7 @@ line 388 for AOT and VM agreement.
 
 ### 5.8 Online CPT learning with `fg-update-cpt!`
 
-`eshkol_fg_update_cpt_tagged` (`lib/core/inference.cpp` lines
-885–962) enables online model revision: the caller supplies a new
-tensor or vector of $|\mathrm{cpt}|$ log-probabilities, the function
-overwrites the factor's CPT element-by-element, and — critically —
-resets the message arrays:
+`eshkol_fg_update_cpt_tagged` (`lib/core/inference.cpp` lines 885–962) enables online model revision: the caller supplies a new tensor or vector of $|\mathrm{cpt}|$ log-probabilities, the function overwrites the factor's CPT element-by-element, and resets the message arrays:
 
 ```c
 fg->msg_fv = NULL;
@@ -901,12 +811,7 @@ fg->msg_vf = NULL;
 this reset, BP would resume from messages computed under the previous
 CPT and could converge to a wrong fixed point or oscillate.
 
-The function accepts the new CPT as either a homogeneous tensor
-(`#(…)`, the fast path) or a heterogeneous vector
-(`(vector …)`, the ergonomic path when building CPTs from computed
-per-element expressions — `extract_doubles_from_vector` handles the
-mixed `INT64`/`DOUBLE` element types and the exactness-flag masking,
-lines 65–87).
+The function accepts the new CPT as either a homogeneous tensor (`#(…)`, the fast path) or a heterogeneous vector (`(vector …)`, the ergonomic path when building CPTs from computed per-element expressions). `extract_doubles_from_vector` handles the mixed `INT64`/`DOUBLE` element types and the exactness-flag masking (lines 65–87).
 
 ### 5.9 Marginal extraction (`fg-marginal`) and entropy (`fg-entropy`)
 
@@ -985,22 +890,13 @@ struct eshkol_workspace {
 };
 ```
 
-The trailing module array is recovered by the macro `WS_MODULES(ws)`
-at offset `sizeof(eshkol_workspace_t)` from the struct base. The
-content buffer is allocated separately via `arena_allocate_aligned`
-(`lib/core/workspace.cpp` lines 44–46) and pointer-stored into
-`content` — it is *not* inline.
+The trailing module array is recovered by the macro `WS_MODULES(ws)` at offset `sizeof(eshkol_workspace_t)` from the struct base. The content buffer is allocated separately via `arena_allocate_aligned` (`lib/core/workspace.cpp` lines 44–46) and pointer-stored into `content`. It is *not* inline.
 
-Construction (`eshkol_make_workspace`, lines 26–49) zeros the content
-buffer; the workspace begins each life with a quiescent shared state.
+Construction (`eshkol_make_workspace`, lines 26–49) zeros the content buffer, and the workspace begins each life with a quiescent shared state.
 
 ### 6.2 Module registration
 
-`eshkol_ws_register` (`lib/core/workspace.cpp` lines 51–70) appends a
-module. It arena-allocates a fresh copy of the name string (lines
-60–64) and stores the caller's `process_fn` tagged value verbatim.
-Modules can be registered up to `max_modules` (the static capacity set
-at construction); past that the call is a no-op (line 54).
+`eshkol_ws_register` (`lib/core/workspace.cpp` lines 51–70) appends a module. It arena-allocates a fresh copy of the name string (lines 60–64) and stores the caller's `process_fn` tagged value verbatim. Modules can be registered up to `max_modules`, the static capacity set at construction. Past that the call is a no-op (line 54).
 
 The Scheme protocol for a module is:
 
@@ -1060,32 +956,20 @@ and performs the softmax competition. The implementation:
    \sigma(z_i) \;=\; \frac{\exp(z_i - \max_j z_j)}{\sum_k \exp(z_k - \max_j z_j)}.
    $$
 
-   The implicit temperature is $T = 1.0$; clients control the
-   effective temperature by scaling the salience values their closures
-   return.
+   The implicit temperature is $T = 1.0$. Clients control the effective temperature by scaling the salience values their closures return.
 
 3. **Winner selection** (lines 271–282). The module with the largest
    normalised salience is the winner. Each module's `salience` field
    is updated with its normalised value, exposing the post-softmax
    distribution for downstream inspection.
 
-4. **Broadcast** (lines 284–293). The winner's proposal tensor is
-   copied into `ws->content`. The copy is performed element-by-element
-   through the same `union { int64_t; double; }` cast used for content
-   wrapping; the post-copy `ws->content` then contains genuine
-   doubles. If the proposal tensor is shorter than `ws->dim`, only the
-   available elements are copied; if longer, the tail is dropped
-   (line 287).
+4. **Broadcast** (lines 284–293). The winner's proposal tensor is copied into `ws->content`. The copy is performed element-by-element through the same `union { int64_t; double; }` cast used for content wrapping. The post-copy `ws->content` then contains genuine doubles. If the proposal tensor is shorter than `ws->dim`, only the available elements are copied. If longer, the tail is dropped (line 287).
 
 5. **Step counter** `ws->step_count` is incremented (line 295).
 
 ### 6.4 Codegen-emitted closure loop
 
-`LogicWorkspaceCodegen::codegenWSStep` (`lib/backend/logic_workspace_codegen.cpp`
-lines 536–661) is the LLVM IR side. It must live in IR rather than C
-because Eshkol closures cannot be called from plain C — they require
-the closure calling convention managed by `codegenClosureCall`. The
-emitted IR:
+`LogicWorkspaceCodegen::codegenWSStep` (`lib/backend/logic_workspace_codegen.cpp` lines 536–661) is the LLVM IR side. It must live in IR rather than C because Eshkol closures cannot be called from plain C. They require the closure calling convention managed by `codegenClosureCall`. The emitted IR:
 
 1. **Extracts** the workspace pointer from the tagged value
    (`ExtractValue` at field index 4, `IntToPtr`, lines 547–549).
@@ -1189,13 +1073,7 @@ arena_allocate_with_header  lib/core/runtime_object_alloc.cpp
                             subtype = HEAP_SUBTYPE_FACTOR_GRAPH, etc.
 ```
 
-The codegen layer's only contribution to performance is the
-`getOrDeclareRuntimeFunc` helper (lines 82–88), which memoises the
-LLVM `Function*` declaration of each runtime symbol, and the
-`allocaAndStore` / `loadResult` helpers (lines 96–110) that follow
-the bignum `alloca → store → call → load` pattern verbatim. There is
-no special calling convention — every runtime function is declared
-with `ExternalLinkage` and the platform default C ABI.
+The codegen layer's only contribution to performance is the `getOrDeclareRuntimeFunc` helper (lines 82–88), which memoises the LLVM `Function*` declaration of each runtime symbol, and the `allocaAndStore` / `loadResult` helpers (lines 96–110) that follow the bignum `alloca → store → call → load` pattern verbatim. There is no special calling convention. Every runtime function is declared with `ExternalLinkage` and the platform default C ABI.
 
 The six type-predicates (`logic-var?`, `substitution?`, `kb?`,
 `fact?`, `factor-graph?`, `workspace?`) are the only consciousness-
@@ -1244,16 +1122,9 @@ void* arena_allocate_with_header(arena_t* arena, size_t data_size,
                                   uint8_t subtype, uint8_t flags);
 ```
 
-This prepends the 8-byte object header and returns the data pointer
-(i.e., the pointer the caller will store in the tagged value's data
-field). The arena owns the memory; no `free()` is ever called on
-these objects. When the arena is reset (between test runs, between
-REPL forms, etc.), every object becomes invalid at once.
+This prepends the 8-byte object header and returns the data pointer (i.e., the pointer the caller will store in the tagged value's data field). The arena owns the memory, and no `free()` is ever called on these objects. When the arena is reset (between test runs, between REPL forms, etc.), every object becomes invalid at once.
 
-This discipline interacts with the substitution-as-immutable design
-(§4.2) and the BP message reset on `fg-update-cpt!` (§5.8) — in both
-cases, "stale" allocations are simply allowed to leak until the next
-arena reset, with no explicit lifetime management.
+This discipline interacts with the substitution-as-immutable design (§4.2) and the BP message reset on `fg-update-cpt!` (§5.8). In both cases, "stale" allocations are simply allowed to leak until the next arena reset, with no explicit lifetime management.
 
 ---
 
@@ -1374,9 +1245,7 @@ Hand-check the softmax: salience vector $[2.0, 1.0]$.
 - Winner: module A. Broadcast: `ws.content = #(1.0 0.0)`.
 - `ws.step_count = 1`.
 
-After the call, `(modules[0].salience, modules[1].salience) ≈
-(0.7311, 0.2689)` — exposed for inspection but not directly readable
-from Scheme (no accessor exists in v1.1).
+After the call, `(modules[0].salience, modules[1].salience) ≈ (0.7311, 0.2689)`. These values are exposed for inspection but not directly readable from Scheme (no accessor exists in v1.1).
 
 ---
 
@@ -1384,19 +1253,12 @@ from Scheme (no accessor exists in v1.1).
 
 ### 9.1 Logic engine
 
-- **Variable interning:** $O(n)$ on the variable count for the
-  first-time `eshkol_make_logic_var(name)` (linear scan against the
-  registry); $O(1)$ for the subsequent name pool write under
-  compare-exchange. With 65536-slot capacity and 64-byte slots, the
-  registry occupies 4 MiB of static memory.
+- **Variable interning:** $O(n)$ on the variable count for the first-time `eshkol_make_logic_var(name)` (linear scan against the registry). $O(1)$ for the subsequent name pool write under compare-exchange. With 65536-slot capacity and 64-byte slots, the registry occupies 4 MiB of static memory.
 - **Substitution lookup:** $O(k)$ linear scan over $k$ bindings.
 - **Substitution extend:** $O(k)$ for the copy plus an arena
   allocation; capacity doubling amortises the work over multiple
   extends.
-- **Unification:** $O(n \cdot m)$ in the worst case for terms of total
-  size $n$ over a substitution with $m$ bindings; in practice
-  dominated by the term traversal, since $m$ is small (single-digit
-  bindings per branch).
+- **Unification:** $O(n \cdot m)$ in the worst case for terms of total size $n$ over a substitution with $m$ bindings. In practice this is dominated by the term traversal, since $m$ is small (single-digit bindings per branch).
 - **Occurs check:** $O(n)$ in the term size, with `OCCURS_CHECK_MAX_DEPTH = 1000`
   imposing a hard cap.
 - **`kb-query`:** $O(N \cdot k \cdot u)$ where $N = |\mathrm{kb}|$,
@@ -1448,16 +1310,13 @@ from Scheme (no accessor exists in v1.1).
   tensor itself is not retained beyond the broadcast.
 - BP messages are **owned** by the factor graph; `fg-update-cpt!`
   nulls the pointers to force reallocation but does not free.
-- The KB stores **pointers** to facts and shares them across queries;
-  `kb-retract!` removes a pointer but does not free the fact (the
-  arena does, in bulk, at reset).
+- The KB stores **pointers** to facts and shares them across queries. `kb-retract!` removes a pointer but does not free the fact, which the arena does in bulk at reset.
 
 ---
 
 ## 10. Limitations and deferred work
 
-The implementation flags several limitations either in source
-comments or in the project memory; this section enumerates them.
+The implementation flags several limitations either in source comments or in the project memory, and this section enumerates them.
 
 ### 10.1 Deferred features
 
@@ -1513,13 +1372,7 @@ but are outside the scope of this document.
 
 ### 10.4 Test isolation caveat
 
-`eshkol_logic_registry_reset` (`lib/core/logic.cpp` lines 62–74) is
-the only mechanism for clearing the global variable-name and
-predicate-intern pools between test runs. Without calling
-`(reset-tests!)` between batches, var IDs and predicate canonical
-pointers from a previous run will persist and can produce stale
-unification hits or false-positive `eq?` matches across test
-boundaries — a bug pattern documented in audit #194.
+`eshkol_logic_registry_reset` (`lib/core/logic.cpp` lines 62–74) is the only mechanism for clearing the global variable-name and predicate-intern pools between test runs. Without calling `(reset-tests!)` between batches, var IDs and predicate canonical pointers from a previous run will persist and can produce stale unification hits or false-positive `eq?` matches across test boundaries. This bug pattern is documented in audit #194.
 
 ---
 

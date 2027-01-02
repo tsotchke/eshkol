@@ -26,7 +26,7 @@ The dispatch entry point is `eshkol_matmul_f64` (`blas_backend.cpp`):
 - **Small to massive** (17 to 1B elements): cBLAS via Apple Accelerate (AMX) or
   OpenBLAS. Accelerate sustains 1100+ GFLOPS on M-series. (`blas_backend.cpp`)
 - **Super-massive** (>= 1B elements, ~31600x31600+): GPU vs BLAS cost model
-  comparison. GPU lazily initialized on first encounter. (`blas_backend.cpp`)
+  comparison. GPU lazily initialised on first encounter. (`blas_backend.cpp`)
 
 Backend selection cascades via `[[fallthrough]]` (`blas_backend.cpp`):
 if the chosen backend fails, execution falls through to the next-best option.
@@ -49,14 +49,7 @@ actionable errors via `eshkol_error()` (`gpu_memory_stub.cpp`).
 
 ### WebGPU (browser)
 
-WebGPU is part of the same `eshkol_gpu_*` and `eshkol_matmul_dispatch` seam as
-Metal and CUDA. Generated code calls the same symbols on every target; in the
-browser they are provided by `web/eshkol-webgpu.js`, which both WASM loaders
-(`web/eshkol-repl.js`, `site/static/eshkol-runtime.js`) install as env imports.
-Emscripten builds, including the browser bytecode VM, link
-`gpu_memory_webgpu.cpp`, whose bridge imports `EshkolWebGPU.attachVm()` connects
-to the same backend object, so there is one set of kernels and one dispatch
-policy (see "The browser VM" below and ADR-0029).
+WebGPU is part of the same `eshkol_gpu_*` and `eshkol_matmul_dispatch` seam as Metal and CUDA. Generated code calls the same symbols on every target, and in the browser those symbols are provided by `web/eshkol-webgpu.js`, which both WASM loaders (`web/eshkol-repl.js`, `site/static/eshkol-runtime.js`) install as env imports. Emscripten builds, including the browser bytecode VM, link `gpu_memory_webgpu.cpp`, whose bridge imports `EshkolWebGPU.attachVm()` connects to the same backend object, so there is one set of kernels and one dispatch policy (see "The browser VM" below and ADR-0029).
 
 WebGPU readback is asynchronous and Eshkol code is synchronous. The loaders
 bridge the two with JSPI: the GPU imports are `WebAssembly.Suspending` and the
@@ -67,7 +60,7 @@ blocks on the GPU at exactly one point, the buffer readback.
 binary64 arithmetic carried out on the integer bit pattern (`vec2<u32>`), the
 WGSL counterpart of `metal_softfloat.h`. Integer arithmetic cannot be
 reassociated by a shader compiler, so the result does not depend on the
-driver's floating-point optimizations. Operands are uploaded as raw f64 bits.
+driver's floating-point optimisations. Operands are uploaded as raw f64 bits.
 
 | Tier | WebGPU kernels | Result |
 |---|---|---|
@@ -83,20 +76,9 @@ refused tier does not report an active fast opt-in.
 whose f64 is also emulated) and `eshkol_gpu_supports_f64()` reports 0 (no
 hardware f64).
 
-**Operations.** sf64 kernels cover matmul, elementwise add/sub/mul/div/neg/abs/
-relu/reciprocal, and sum/prod/min/max/mean reductions. Transcendental
-elementwise ops (exp, log, sin, cos, tanh, sigmoid, sqrt), batched matmul,
-transpose, softmax, normalization and backward kernels have no sf64 kernel;
-the dispatch refuses them and runs the CPU path.
+**Operations.** The sf64 kernels cover matmul, elementwise add/sub/mul/div/neg/abs/relu/reciprocal, and sum/prod/min/max/mean reductions. Transcendental elementwise ops (exp, log, sin, cos, tanh, sigmoid, sqrt), batched matmul, transpose, softmax, normalisation and backward kernels have no sf64 kernel. The dispatch refuses them and runs the CPU path.
 
-**Fallback is explicit.** When `navigator.gpu`, an adapter, a device or JSPI
-is missing, `initWebGPU()` resolves to `{ ok: false, reason }` and
-`eshkol_gpu_get_backend()` reports `ESHKOL_GPU_NONE`; the program runs on the
-CPU with identical results. With a device present, every call the GPU does not
-serve increments `backend.fallbackCount` and records the reason in
-`backend.diagnostics`; every call it does serve increments
-`backend.dispatchCount` and sets `backend.lastPath` (for example
-`webgpu:gemm_sf64`).
+**Fallback is explicit.** When `navigator.gpu`, an adapter, a device or JSPI is missing, `initWebGPU()` resolves to `{ ok: false, reason }` and `eshkol_gpu_get_backend()` reports `ESHKOL_GPU_NONE`. The program runs on the CPU with identical results. With a device present, every call the GPU does not serve increments `backend.fallbackCount` and records the reason in `backend.diagnostics`. Every call it does serve increments `backend.dispatchCount` and sets `backend.lastPath` (for example `webgpu:gemm_sf64`).
 
 `python3 scripts/run_webgpu_wasm_fallback_test.py` compiles the actual Emscripten
 C backend and verifies no-device matmul refusal, its CPU matmul fallback, and
@@ -107,19 +89,9 @@ A backend can be attached to multiple browser VMs. Each compute call retains
 the initiating VM's memory through asynchronous readback, so concurrent calls
 write to their own destination. Dispatch counters, history and diagnostics
 describe the shared backend across those calls. Inexact tensor division has
-IEEE 754 zero-divisor behavior on both CPU fallback and sf64 GPU dispatch.
+IEEE 754 zero-divisor behaviour on both CPU fallback and sf64 GPU dispatch.
 
-**Correctness gate.** `scripts/lib/webgpu_diff_runner.mjs` drives Chrome
-(Playwright, `channel: 'chrome'`) and compares every kernel with the CPU
-reference over data in a real `WebAssembly.Memory`: matmul shapes that are not
-multiples of the tile, each elementwise op on random values, on uniformly
-random f64 bit patterns and on an edge-value matrix, and each reduction. The
-exact tier must match bit for bit (reductions within `GPU_GATE_TOL`, default
-`1e-9`), a run with zero GPU dispatches fails, and `--corrupt=<kernel>`
-(gemm, elem, reduce, round, sticky) proves the gate goes red on a corrupted kernel.
-`tests/webgpu/webgpu_live_test.mjs` checks device limits, dispatch tiling and
-JSPI suspension in Chrome; `tests/webgpu/webgpu_regressions_test.mjs` checks the
-tier and fallback contracts without a browser.
+**Correctness gate.** `scripts/lib/webgpu_diff_runner.mjs` drives Chrome (Playwright, `channel: 'chrome'`) and compares every kernel with the CPU reference over data in a real `WebAssembly.Memory`. The tests cover matmul shapes that are not multiples of the tile, each elementwise op on random values, on uniformly random f64 bit patterns and on an edge-value matrix, and each reduction. The exact tier must match bit for bit (reductions within `GPU_GATE_TOL`, default `1e-9`), a run with zero GPU dispatches fails, and `--corrupt=<kernel>` (gemm, elem, reduce, round, sticky) proves the gate goes red on a corrupted kernel. `tests/webgpu/webgpu_live_test.mjs` checks device limits, dispatch tiling and JSPI suspension in Chrome, and `tests/webgpu/webgpu_regressions_test.mjs` checks the tier and fallback contracts without a browser.
 
 ### The browser VM
 
@@ -134,12 +106,7 @@ device. The VM is built with native wasm exceptions
 across the JavaScript `invoke_*` frames Emscripten otherwise uses for
 `setjmp`/`longjmp`.
 
-On the GPU in the VM: `matmul`, `tensor-add`/`-sub`/`-mul`/`-div` on
-same-shape operands, and full `tensor-sum`/`-mean`/`-max`/`-min`. Softmax,
-transpose, axis reductions and normalisation have no WebGPU kernel; when the
-dispatch selects them they run on the CPU and are counted in `fallbackCount`
-with a reason in `diagnostics`. `tests/webgpu/webgpu_vm_test.mjs` gates this
-path in Chrome against an unattached run of the same bundle.
+On the GPU in the VM, the covered operations are `matmul`, `tensor-add`/`-sub`/`-mul`/`-div` on same-shape operands, and the full `tensor-sum`/`-mean`/`-max`/`-min` reductions. Softmax, transpose, axis reductions and normalisation have no WebGPU kernel. When the dispatch selects them, they run on the CPU and are counted in `fallbackCount` with a reason in `diagnostics`. `tests/webgpu/webgpu_vm_test.mjs` gates this path in Chrome against an unattached run of the same bundle.
 
 ### Enabling WebGPU in a page
 
@@ -164,9 +131,7 @@ module is instantiated:
 ```
 
 - WebGPU needs a secure context (`https:` or `http://localhost`).
-- `threshold` is the element count at which the GPU is used (default 100000,
-  the native default); `precision` is `exact` (default), `high`, or `fast`
-  (with `gateTolerance`).
+- `threshold` is the element count at which the GPU is used (default 100000, the native default). `precision` is `exact` (default), `high`, or `fast` (with `gateTolerance`).
 - After a run, `runtime.webgpuBackend` exposes `dispatchCount`,
   `fallbackCount`, `lastPath` and `diagnostics`.
 - Browser callbacks obtained from a WASM function table enter through
@@ -228,11 +193,7 @@ so throughput scales linearly until `efficiency_scale` elements are reached.
 
 ### Backend Selection (`blas_backend.cpp`)
 
-`select_best_backend` compares estimated costs and selects the minimum. Given
-the above parameters, the GPU path is only selected when output elements exceed
-~1 billion (`g_gpu_matmul_threshold`, `blas_backend.cpp`). The SIMD-to-BLAS
-threshold is 64 elements (`blas_backend.cpp`) -- cBLAS overhead (~5us) is
-negligible versus its 100x advantage over naive SIMD.
+`select_best_backend` compares estimated costs and selects the minimum. Given the above parameters, the GPU path is only selected when output elements exceed ~1 billion (`g_gpu_matmul_threshold`, `blas_backend.cpp`). The SIMD-to-BLAS threshold is 64 elements (`blas_backend.cpp`), and cBLAS overhead (~5us) is negligible versus its 100x advantage over naive SIMD.
 
 ---
 
@@ -282,26 +243,20 @@ Exact f64 GEMM via Chinese Remainder Theorem. 49 pairwise coprime moduli
 (`gpu_memory.mm:138`) decompose f64 elements into residues, perform f32 GEMM per
 residue pair, then reconstruct via CRT. Constants are precomputed using
 `__int128` for exact arithmetic (`gpu_memory.mm:188`). Adaptive N selection
-(`gpu_memory.mm:260`) minimizes moduli count based on actual input magnitudes.
+(`gpu_memory.mm:260`) minimises moduli count based on actual input magnitudes.
 
-The default exact tier (`ESHKOL_SF64_KERNEL=ozaki`, constant N=16 moduli) does the
-per-modulus residue split and the double-double CRT reconstruction on the CPU —
-`O(num_moduli · N^2)` host passes that download every per-modulus `W_l` plane and
-dominate wall time.
+The default exact tier (`ESHKOL_SF64_KERNEL=ozaki`, constant N=16 moduli) does the per-modulus residue split and the double-double CRT reconstruction on the CPU. That costs `O(num_moduli · N^2)` host passes, which download every per-modulus `W_l` plane and dominate wall time.
 
 ### Ozaki-II reduced-precision FAST tier (opt-in, fully-GPU)
 
-`ESHKOL_SF64_KERNEL=ozaki-fast` (or `ESHKOL_OZAKI_FAST=1`) selects a
-reduced-precision LINEAR-CRT tier built on **near-peak MPS f32 GEMMs**, with the
-residue split and CRT reconstruction fully on the GPU. It is a port of a measured
-standalone prototype. The **default path is unchanged** — the tier is opt-in.
+`ESHKOL_SF64_KERNEL=ozaki-fast` (or `ESHKOL_OZAKI_FAST=1`) selects a reduced-precision LINEAR-CRT tier built on **near-peak MPS f32 GEMMs**, with the residue split and CRT reconstruction fully on the GPU. It is a port of a measured standalone prototype. The **default path is unchanged** and the tier is opt-in.
 
 The pipeline (host does only: upload A,B once; one O(N^2) exponent pass; download C):
 
 1. **Cap-limited prime-power moduli.** `ESHKOL_OZAKI_FAST_MODULI` (default 11,
    clamped to `[2,16]`) is the accuracy knob. The moduli are the largest
    pairwise-coprime prime powers `≤ cap`, where `cap` is chosen from K so that
-   `K·(p/2)² < 2²⁴`. Under that bound a **single MPS f32 GEMM of centered residues
+   `K·(p/2)² < 2²⁴`. Under that bound a **single MPS f32 GEMM of centred residues
    is integer-exact** (the prototype verified this to f64) — so each modulus is one
    MPS GEMM at the GPU's ~20 TF f32 ceiling, no K-tiling. This is the entire
    performance story vs the exact tier's custom modular kernel.
@@ -314,8 +269,7 @@ The pipeline (host does only: upload A,B once; one O(N^2) exponent pass; downloa
    df32 (double-single) reduced mod 1 each step, then `Cs/P = frac(S) − round`,
    `C = frac·P·2^(e_i+f_j−2E)`, output as a df32 pair the host widens to f64.
 
-All moduli run in **one command buffer with a single CPU-GPU sync** (per-modulus
-`waitUntilCompleted` starves the GPU under CPU load — a prototype finding).
+All moduli run in **one command buffer with a single CPU-GPU sync** because a per-modulus `waitUntilCompleted` starves the GPU under CPU load, which was a prototype finding.
 
 **df32 is the accuracy ceiling of this tier.** Metal has no f64, so reconstruction
 is df32 (~48-bit → ~1e-11 floor). Two load-bearing constraints (verified on hardware):
@@ -337,11 +291,7 @@ integer / fractional / pi-e / wide-magnitude, K up to 4096)
 | 14                        | ~6e-11 (df32 floor)| ~1e-11        |
 | 16 (exact tier, `ozaki`)  | bit-exact          | exact f64     |
 
-The cancellation-heavy pi/e regime is binding: its near-zero-mean products amplify
-both the `2^-E` truncation and the df32 reconstruction floor. Accuracy is NOT
-monotone in moduli count — beyond ~12 the df32 accumulator grows and the pi/e floor
-rises again; ~14 is the practical df32 floor (~1e-11). Well-conditioned data
-(fractional, wide-magnitude) reaches ~1e-11..1e-13 at far fewer moduli.
+The cancellation-heavy pi/e regime is binding. Its near-zero-mean products amplify both the `2^-E` truncation and the df32 reconstruction floor. Accuracy is NOT monotone in moduli count. Beyond ~12 the df32 accumulator grows and the pi/e floor rises again. The practical df32 floor sits at ~14 moduli (~1e-11). Well-conditioned data (fractional, wide-magnitude) reaches ~1e-11..1e-13 at far fewer moduli.
 
 #### Throughput (measured, M2 Ultra, internal GPU pipeline, best-of-5, `ESHKOL_OZAKI_PROFILE=1`)
 
@@ -360,10 +310,8 @@ measured in the same session and was NOT depressed (N=8192 = 1099 GF ≈ the cle
 - **N=8192: the fast tier beats clean AMX f64 dgemm — 1.26x at the default 11
   moduli (~2.4e-8), up to 1.32x at 10 moduli (~1e-8 on well-conditioned data).**
   This matches the prototype's ~1400 GF / ~1.3x-clean-AMX at ~1e-8.
-- **N=4096: a tie with AMX (~1.0x).** Smaller N is overhead-bound (MPS f32 is not
-  yet at its large-N ceiling and the host readback is a larger fraction) — the
-  prototype documented the same (N=4096 does not win; the crossover is N=8192).
-- **vs the exact Ozaki tier: 7.7x (N=4096) to ~9.7x (N=8192) faster** — the exact
+- **N=4096: a tie with AMX (~1.0x).** Smaller N is overhead-bound: MPS f32 is not yet at its large-N ceiling and the host readback is a larger fraction. The prototype documented the same, with N=4096 not winning and the crossover at N=8192.
+- **vs the exact Ozaki tier: 7.7x (N=4096) to ~9.7x (N=8192) faster**. The exact
   tier at N=8192 also falls to its serial path (16-modulus buffers exceed its 4 GB
   batch cap), so the e2e gap is largest there.
 
@@ -394,7 +342,7 @@ mantissa (52 bits, implicit leading 1). 128-bit intermediates use
 ### Core Operations
 
 **Addition** (`metal_softfloat.h`): 11 guard bits via left-shift. After
-magnitude add/subtract, normalize leading 1 to bit 62, extract 10 round bits
+magnitude add/subtract, normalise leading 1 to bit 62, extract 10 round bits
 (`& 0x3FF`), delegate to `sf64_round_pack()`.
 
 **Multiplication** (`metal_softfloat.h`): 64x64 -> 128 bit multiply via
@@ -417,12 +365,11 @@ bool round_up = (round_bits > 0x200u) ||
                 ((round_bits == 0x200u) && ((sig.y & 1u) != 0));
 ```
 
-The `0x3FF` mask is load-bearing -- the earlier `0x7FF` shifted the
-halfway point, causing systematic rounding errors.
+The `0x3FF` mask is load-bearing. The earlier `0x7FF` shifted the halfway point, causing systematic rounding errors.
 
 ### Performance
 
-`shr128_jam` (`metal_softfloat.h`) includes a hand-optimized 1-31 bit
+`shr128_jam` (`metal_softfloat.h`) includes a hand-optimised 1-31 bit
 fast path (direct 4-word shifts, no nested calls) for FMA exponent alignment.
 Each operation introduces at most 0.5 ULP error, matching hardware f64.
 
@@ -449,32 +396,15 @@ Both `cublasDgemm` (f64) and `cublasSgemm` (f32) are supported.
 
 ### INT8 Tensor-Core Ozaki f64 GEMM (opt-in, `gpu_memory_cuda.cpp`)
 
-An opt-in f64 matmul path recovers FP64-accurate `C = A*B` from the INT8 (IMMA)
-tensor cores, which run ~500x faster than the deliberately crippled native FP64
-pipeline on consumer/prosumer NVIDIA GPUs (GeForce Ampere f64 = 1/64 FP32).
-Enable with `ESHKOL_CUDA_F64_KERNEL=ozaki-int8`; the default f64 GPU matmul
-stays `cublasDgemm`.
+An opt-in f64 matmul path recovers FP64-accurate `C = A*B` from the INT8 (IMMA) tensor cores, which run ~500x faster than the deliberately crippled native FP64 pipeline on consumer/prosumer NVIDIA GPUs (GeForce Ampere f64 = 1/64 FP32). Enable with `ESHKOL_CUDA_F64_KERNEL=ozaki-int8`. The default f64 GPU matmul stays `cublasDgemm`.
 
 Scheme (Ootomo-Ozaki-Yokota, per-row/col scaled 7-bit integer slicing), for
 row-major `A` (MxK), `B` (KxN):
 
 1. Scale into `[-1,1]`: `r_i = max_k|A[i,k]|`, `c_j = max_k|B[k,j]|`.
-2. Slice `A/r` and `B/c` into `s = T+1` signed 7-bit int8 slices, base 128
-   (`|slice| <= 127`). A-slices are stored in natural layout, B-slices are
-   stored **transposed** so each pair GEMM issues as
-   `cublasGemmEx(OP_T, OP_N, CUDA_R_8I -> CUDA_R_32I, COMPUTE_32I)` on the fast
-   IMMA **TN** layout — mandatory on sm_86 (a 3.7x throughput cliff vs NN);
-   Blackwell (sm_120) is layout-indifferent, so TN is safe everywhere.
-3. `C[i,j] = r_i c_j * sum_{p+q<=T} 128^{-(p+q+2)} (A_p x B_q)[i,j]`. Each
-   `A_p x B_q` is one INT8->INT32 GEMM; the int32 accumulation is **exact** (no
-   rounding) — the only error source is dropping slice-pairs with `p+q > T`.
-4. **Diagonal-fused reconstruction**: all slice-pairs on a diagonal `d = p+q`
-   carry the same weight `128^-(d+2)`, so they accumulate into one int32 buffer
-   via `cublasGemmEx` `beta=1` (staying on the tensor path), then a single fused
-   FP64 kernel streams the diagonal buffers, applies the weight, and scales by
-   `r_i c_j`. Buffers are capped at `floor((2^31-1)/(K*127^2))` pairs so the
-   accumulation stays int32-exact at any N; the split/reconstruct kernels are in
-   `gpu_cuda_kernels.cu`.
+2. Slice `A/r` and `B/c` into `s = T+1` signed 7-bit int8 slices, base 128 (`|slice| <= 127`). A-slices are stored in natural layout, and B-slices are stored **transposed** so each pair GEMM issues as `cublasGemmEx(OP_T, OP_N, CUDA_R_8I -> CUDA_R_32I, COMPUTE_32I)` on the fast IMMA **TN** layout. This is mandatory on sm_86 (a 3.7x throughput cliff vs NN), and Blackwell (sm_120) is layout-indifferent, so TN is safe everywhere.
+3. `C[i,j] = r_i c_j * sum_{p+q<=T} 128^{-(p+q+2)} (A_p x B_q)[i,j]`. Each `A_p x B_q` is one INT8->INT32 GEMM. The int32 accumulation is **exact** (no rounding), and the only error source is dropping slice-pairs with `p+q > T`.
+4. **Diagonal-fused reconstruction**: All slice-pairs on a diagonal `d = p+q` carry the same weight `128^-(d+2)`, so they accumulate into one int32 buffer via `cublasGemmEx` `beta=1` (staying on the tensor path), then a single fused FP64 kernel streams the diagonal buffers, applies the weight, and scales by `r_i c_j`. Buffers are capped at `floor((2^31-1)/(K*127^2))` pairs so the accumulation stays int32-exact at any N, and the split/reconstruct kernels are in `gpu_cuda_kernels.cu`.
 
 The accuracy/throughput knob is `ESHKOL_OZAKI_CUDA_T` (default 6 = full f64
 ~1e-15, 28 GEMMs; T=4 ~1e-11, 15 GEMMs, ~2x faster). `#GEMMs = (T+1)(T+2)/2`;
@@ -483,8 +413,7 @@ out of range it falls back **loudly** to `cublasDgemm` (K-panel splitting is not
 implemented). Best throughput needs M, K, N multiples of 4; any `cublasGemmEx`
 `NOT_SUPPORTED` (e.g. unaligned dims) falls back quietly to `cublasDgemm`.
 
-Measured (normwise Frobenius error is the accuracy metric — a single near-zero
-output entry inflates per-element error meaninglessly):
+Measured (normwise Frobenius error is the accuracy metric, since a single near-zero output entry inflates per-element error meaninglessly):
 
 | GPU | f64-accurate INT8-Ozaki | native `cublasDgemm` | speedup |
 |-----|-------------------------|----------------------|---------|
@@ -504,11 +433,11 @@ All kernels use 256 threads/block with grid-stride loops, grid capped at 65535.
 
 - **Elementwise** (`gpu_cuda_kernels.cu:21`): 15 ops dispatched by int code.
 - **Reduce** (`gpu_cuda_kernels.cu:76`): Two-pass -- block reduction with
-  `__shfl_down_sync` warp shuffle + shared memory, then single-block finalize.
+  `__shfl_down_sync` warp shuffle + shared memory, then single-block finalise.
 - **Transpose** (`gpu_cuda_kernels.cu:186`): Tiled with `TILE_DIM=32`,
   `BLOCK_ROWS=8`, +1 shared memory padding to avoid bank conflicts.
-- **Softmax** (`gpu_cuda_kernels.cu:319`): Three-pass (max, exp+sum, normalize).
-- **Normalize** (`gpu_cuda_kernels.cu:364`): Layer normalization (mean, variance,
+- **Softmax** (`gpu_cuda_kernels.cu:319`): Three-pass (max, exp+sum, normalise).
+- **Normalize** (`gpu_cuda_kernels.cu:364`): Layer normalisation (mean, variance,
   scale+shift).
 
 ### Vulkan compute (`gpu_vulkan.c`)
@@ -519,36 +448,10 @@ On Linux the GPU dispatch also carries a Vulkan compute backend
 the Vulkan loader (`libvulkan.so.1`) at run time, so neither the build host nor
 the produced binaries depend on Vulkan being installed.
 
-- **Selection.** In a CUDA build, `eshkol_gpu_init()` tries CUDA first and opens
-  a Vulkan device when no CUDA device initialises. In a build without CUDA,
-  Vulkan is the device backend of `gpu_memory_stub.cpp`. Automatic selection
-  takes GPU-type devices only (discrete, then integrated, then virtual), so a
-  software implementation never replaces the CPU path by accident;
-  `ESHKOL_GPU_BACKEND=vulkan` also accepts CPU-type devices such as Mesa
-  lavapipe. A device needs a compute queue and `shaderFloat64`.
-- **Kernels.** GLSL compute shaders in `lib/backend/gpu/vulkan/`, embedded as
-  SPIR-V (`lib/backend/gpu/vulkan_spirv.h`, regenerated and checked by
-  `scripts/gen_vulkan_spirv.sh`): elementwise f64 (add, sub, mul, div, neg,
-  abs, relu, sqrt, reciprocal), full reductions (sum, prod, min, max, mean),
-  and matmul in f64 and f32. Every expression mirrors the CPU reference and
-  is compiled without contraction, so results are bit-identical to the CPU on
-  IEEE-754 devices. Reductions use a constant-shape chunk tree (256 elements per
-  invocation, partials of partials), so a sum is reproducible run to run and
-  across devices. GLSL.std.450 defines exp/log/sin/cos/tanh only for 16- and
-  32-bit floats; those f64 operations, sigmoid, axis reductions, softmax,
-  transpose, normalize and the backward kernels continue on the CPU with the
-  same buffers.
-- **Admission.** When a device opens, every kernel runs a bitwise probe
-  against the host (edge values including signed zeros, subnormals,
-  infinities and NaN, plus random data; a three-pass reduction; odd matmul
-  shapes). A kernel that differs is not used on that device and its calls take
-  the CPU path. The admitted set is reported by `eshkol_vk_status()` and by the
-  `GPU initialized: Vulkan compute (...)` log line.
-- **Memory.** Each buffer has a host-visible coherent staging allocation;
-  when the device has separate device-local memory a device-local twin holds
-  the kernel operands and command-buffer copies move data between them.
-  Wrapped host memory keeps `host_ptr` equal to the caller's pointer; every
-  operation reads its inputs from it and writes results back before returning.
+- **Selection.** In a CUDA build, `eshkol_gpu_init()` tries CUDA first and opens a Vulkan device when no CUDA device initialises. In a build without CUDA, Vulkan is the device backend of `gpu_memory_stub.cpp`. Automatic selection takes GPU-type devices only (discrete, then integrated, then virtual), so a software implementation never replaces the CPU path by accident. `ESHKOL_GPU_BACKEND=vulkan` also accepts CPU-type devices such as Mesa lavapipe. A device needs a compute queue and `shaderFloat64`.
+- **Kernels.** GLSL compute shaders in `lib/backend/gpu/vulkan/`, embedded as SPIR-V (`lib/backend/gpu/vulkan_spirv.h`, regenerated and checked by `scripts/gen_vulkan_spirv.sh`), cover elementwise f64 (add, sub, mul, div, neg, abs, relu, sqrt, reciprocal), full reductions (sum, prod, min, max, mean), and matmul in f64 and f32. Every expression mirrors the CPU reference and is compiled without contraction, so results are bit-identical to the CPU on IEEE-754 devices. Reductions use a constant-shape chunk tree (256 elements per invocation, partials of partials), so a sum is reproducible run to run and across devices. GLSL.std.450 defines exp/log/sin/cos/tanh only for 16- and 32-bit floats, and those f64 operations, sigmoid, axis reductions, softmax, transpose, normalise and the backward kernels continue on the CPU with the same buffers.
+- **Admission.** When a device opens, every kernel runs a bitwise probe against the host. The probe covers edge values (signed zeros, subnormals, infinities and NaN) plus random data, a three-pass reduction, and odd matmul shapes. A kernel that differs is not used on that device and its calls take the CPU path. The admitted set is reported by `eshkol_vk_status()` and by the `GPU initialized: Vulkan compute (...)` log line.
+- **Memory.** Each buffer has a host-visible coherent staging allocation. When the device has separate device-local memory, a device-local twin holds the kernel operands, and command-buffer copies move data between them. Wrapped host memory keeps `host_ptr` equal to the caller's pointer. Every operation reads its inputs from it and writes results back before returning.
 
 Details, verification commands and the Vulkan items still planned are in
 [docs/platform/VULKAN_COMPUTE.md](../platform/VULKAN_COMPUTE.md).
@@ -572,7 +475,7 @@ Details, verification commands and the Vulkan items still planned are in
 | Convert f64<->f32/df64 | `convert_*` pipelines | -- | -- | O(N) |
 
 **Precision tiers** (Metal, via `ESHKOL_GPU_PRECISION`): exact=SF64 (52-bit
-mantissa), high=DF64 (~100-bit), fast=f32 (23-bit). Specialized: FP24
+mantissa), high=DF64 (~100-bit), fast=f32 (23-bit). Specialised: FP24
 (truncated mantissa + int64 accum), FP53 (uint2 + 128-bit accum), Ozaki-II
 (exact via CRT).
 
@@ -586,9 +489,7 @@ Apple Silicon uses `MTLResourceStorageModeShared` (`gpu_memory.mm:636`) --
 unified CPU/GPU memory, no explicit transfers. Host pointers are wrapped via
 `newBufferWithBytesNoCopy:` for zero-copy access.
 
-A size-binned buffer pool (`gpu_memory.mm:611-653`) reuses `MTLBuffer` objects.
-Sizes are rounded to the next power of 2; each bucket holds up to 8 buffers
-(`POOL_MAX_PER_BUCKET`). Excess buffers are dropped (freed by ARC).
+A size-binned buffer pool (`gpu_memory.mm:611-653`) reuses `MTLBuffer` objects. Sizes are rounded to the next power of 2, and each bucket holds up to 8 buffers (`POOL_MAX_PER_BUCKET`). Excess buffers are dropped, freed by ARC.
 
 ### CUDA Memory Types (`gpu_memory_cuda.cpp`)
 
@@ -618,18 +519,7 @@ bit 0 prevents deallocation of externally-owned memory.
 
 ### CUDA architectures
 
-`ESHKOL_CUDA_ARCHITECTURES` (default `72;75;80;86;89;90;100;120;121`) is the portable list
-of GPU generations a CUDA build targets. Configure resolves it against the
-installed toolkit (`cmake/EshkolCudaArchitectures.cmake`): it asks
-`nvcc --list-gpu-arch` which architectures the compiler accepts and, when nvcc
-cannot answer, uses the documented range of the toolkit version. Entries the
-toolkit does not support are dropped with a status message. CUDA 13 compiles
-only for compute capability 7.5 and newer, so a CUDA 13 build targets
-`75;80;86;89;90;100;120;121`; CUDA 12 and older keep SM72 and drop unsupported newer generations. If none of the entries is
-supported, configure stops and says so. An explicit
-`-DCMAKE_CUDA_ARCHITECTURES=...` is used exactly as given and never filtered.
-The toolkit's supported set is recorded as `ESHKOL_CUDA_SUPPORTED_ARCHITECTURES`,
-and `scripts/verify_gpu_backend.py` checks the configured list against it.
+`ESHKOL_CUDA_ARCHITECTURES` (default `72;75;80;86;89;90;100;120;121`) is the portable list of GPU generations a CUDA build targets. Configure resolves it against the installed toolkit (`cmake/EshkolCudaArchitectures.cmake`). It asks `nvcc --list-gpu-arch` which architectures the compiler accepts and, when nvcc cannot answer, uses the documented range of the toolkit version. Entries the toolkit does not support are dropped with a status message. CUDA 13 compiles only for compute capability 7.5 and newer, so a CUDA 13 build targets `75;80;86;89;90;100;120;121`, while CUDA 12 and older keep SM72 and drop unsupported newer generations. If none of the entries is supported, configure stops and says so. An explicit `-DCMAKE_CUDA_ARCHITECTURES=...` is used exactly as given and never filtered. The toolkit's supported set is recorded as `ESHKOL_CUDA_SUPPORTED_ARCHITECTURES`, and `scripts/verify_gpu_backend.py` checks the configured list against it.
 
 ### Environment Variables
 
@@ -696,8 +586,7 @@ certification is a per-release manual attestation from a Metal/CUDA host.
 
 `tests/gpu/ozaki_certification_gate.sh` runs a deterministic `512x512` integer-valued f64 witness. It uses an independent sampled native-`i128` dot-product oracle with a proven bound below `2^58`, then converts oracle sums to correctly rounded f64. On the identical witness, Apple Accelerate must differ on at least one sample while constant-`N16` Metal exact Ozaki (`ozaki`) must match every sampled reference. The script exercises both default cached-JIT and AOT and requires real constant-`N16` Metal dispatch markers, explicitly rejecting CPU fallback. ICC oracle name is `ozaki-certification`. This is a correctness-only certification witness: no default-dispatch change and no performance claim.
 
-The default DGEMM tier is unchanged; both `ozaki` and `ozaki-fast` are opt-in.
-See section 3 (Ozaki-II CRT DGEMM) for the accuracy/throughput tables.
+The default DGEMM tier is unchanged, and both `ozaki` and `ozaki-fast` are opt-in. See section 3 (Ozaki-II CRT DGEMM) for the accuracy/throughput tables.
 
 **Diagnostic:** `ESHKOL_GPU_VERBOSE` enables dispatch logging to stderr.
 
@@ -795,10 +684,7 @@ high and low halves:
 struct sf128 { sf64 hi; sf64 lo; };   // 128-bit value
 ```
 
-The `uint128_t` struct (`metal_softfloat.h`) provides a 4-word
-representation (`w3..w0`, MSW first) used for multiplication output. These
-are not hardware-supported -- all 128-bit operations are synthesized from
-32-bit word arithmetic with explicit carry/borrow propagation.
+The `uint128_t` struct (`metal_softfloat.h`) provides a 4-word representation (`w3..w0`, MSW first) used for multiplication output. These are not hardware-supported. All 128-bit operations are synthesised from 32-bit word arithmetic with explicit carry/borrow propagation.
 
 ### Core Operations
 
@@ -807,34 +693,23 @@ guard bits by left-shifting both significands by 11, placing the implicit
 leading 1 at bit 63. After aligning exponents via `shr64_jam` (which
 preserves rounding information as a sticky bit), it adds or subtracts
 magnitudes. On same-sign overflow (carry out of bit 63), it shifts right by
-2 and sets bit 62. On subtraction, it normalizes via `clz64` to place the
+2 and sets bit 62. On subtraction, it normalises via `clz64` to place the
 leading 1 at bit 62. Finally, 10 round bits are extracted from the low 10
 bits (`& 0x3FF`), the significand is shifted right by 10, and `sf64_round_pack`
 produces the final result (`metal_softfloat.h`).
 
-**Multiplication** (`sf64_mul`, `metal_softfloat.h`): Both significands are
-shifted to have the leading 1 at bit 63. The 64x64-bit multiply is performed
-by `mul64x64` (`metal_softfloat.h`), which decomposes into 4 partial
-products using Metal's `mulhi()` intrinsic for the high 32-bit word of each
-32x32 product. Carries are propagated branchlessly via `select(0u, 1u, ...)`.
-The result is a 128-bit product in `uint128_t{w3,w2,w1,w0}`. The product's
-leading 1 is at bit 126 or 127; if bit 127 (overflow), the high word is
-shifted right by 1 and the exponent incremented. Bits w1|w0 contribute a
-sticky bit for correct rounding.
+**Multiplication** (`sf64_mul`, `metal_softfloat.h`): Both significands are shifted to have the leading 1 at bit 63. The 64x64-bit multiply is performed by `mul64x64` (`metal_softfloat.h`), which decomposes into 4 partial products using Metal's `mulhi()` intrinsic for the high 32-bit word of each 32x32 product. Carries are propagated branchlessly via `select(0u, 1u, ...)`. The result is a 128-bit product in `uint128_t{w3,w2,w1,w0}`. The product's leading 1 is at bit 126 or 127. If bit 127 (overflow), the high word is shifted right by 1 and the exponent incremented. Bits w1|w0 contribute a sticky bit for correct rounding.
 
 **Fused Multiply-Add** (`sf64_fma`, `metal_softfloat.h`): This is the
 critical inner-loop operation for matmul (C[i][j] += A[i][k] * B[k][j]).
 It computes a*b+c with a single rounding at the end, matching IEEE 754
 semantics. The implementation has two paths:
 
-1. **Fast path** (lines 707-747): When all three operands are normal
-   (exponent neither 0 nor 0x7FF), it extracts components directly without
-   any NaN/Inf/Zero/subnormal checks. This saves 13 branch evaluations per
-   FMA -- the hot path in matmul accumulation.
+1. **Fast path** (lines 707-747): When all three operands are normal (exponent neither 0 nor 0x7FF), it extracts components directly without any NaN/Inf/Zero/subnormal checks. This saves 13 branch evaluations per FMA, which is the hot path in matmul accumulation.
 
 2. **Slow path** (lines 716-747): Handles all special cases: NaN propagation
    via `sf64_propagate_nan3`, infinity arithmetic (inf*0=NaN, inf+(-inf)=NaN),
-   zero operands, and subnormal normalization via `clz64`-based shifting.
+   zero operands, and subnormal normalisation via `clz64`-based shifting.
 
 The product a*b is computed as a full 128-bit value. The addend c is widened
 to 128 bits by shifting its 53-bit significand to bit 126
@@ -842,17 +717,11 @@ to 128 bits by shifting its 53-bit significand to bit 126
 `shr128_jam`, the 128-bit addition or subtraction is performed with
 4-word carry propagation (`add128`/`sub128`, `metal_softfloat.h`).
 On subtraction with cancellation, `clz128` finds the new leading 1 and
-`shl128` normalizes. The sticky bit is computed from the low 64 bits
+`shl128` normalises. The sticky bit is computed from the low 64 bits
 (`R.lo.x | R.lo.y`), 10 round bits are extracted from `R.hi.y`, and
 `sf64_round_pack` produces the single-rounded result.
 
-**Division** (`sf64_div`, `metal_softfloat.h`): Uses 63-iteration long
-division. The dividend significand is placed at bit 62 (aligned); if the
-dividend is less than the divisor, it is shifted left by 1 and the exponent
-decremented. Each iteration compares the remainder against the divisor,
-subtracts if larger, and sets the corresponding quotient bit. After the loop,
-the remainder is preserved as a sticky bit for correct rounding. This gives
-exact results but is the most expensive SF64 operation at 63 serial iterations.
+**Division** (`sf64_div`, `metal_softfloat.h`): Uses 63-iteration long division. The dividend significand is placed at bit 62 (aligned), and if the dividend is less than the divisor, it is shifted left by 1 and the exponent decremented. Each iteration compares the remainder against the divisor, subtracts if larger, and sets the corresponding quotient bit. After the loop, the remainder is preserved as a sticky bit for correct rounding. The result is exact, but the 63 serial iterations make this the most expensive SF64 operation.
 
 ### Rounding: Round-to-Nearest-Even
 
@@ -879,7 +748,7 @@ point, causing systematic rounding errors in matmul accumulation.
 
 The `shr128_jam` function (`metal_softfloat.h`) is the hot path in FMA
 exponent alignment. For shifts of 1-31 bits (the common case when aligning
-operands with similar exponents), it uses a hand-optimized 4-word direct
+operands with similar exponents), it uses a hand-optimised 4-word direct
 shift (`metal_softfloat.h`):
 
 ```metal
@@ -951,7 +820,7 @@ which CMake auto-generates into `metal_sf64_embedded.inc` at build time.
 This `.inc` file is `#include`d as an NSString constant
 (`g_matmul_sf64_source`) in `gpu_memory.mm:733`.
 
-At initialization (`metal_init`, `gpu_memory.mm:736`), the full shader source
+At initialisation (`metal_init`, `gpu_memory.mm:736`), the full shader source
 is assembled by prepending kernel-specific `#define` directives to the
 embedded source. `build_shader_config_string()` (`gpu_memory.mm:657`)
 generates all configuration defines (tile sizes, thread counts, BK values)
@@ -962,9 +831,7 @@ NSString* config = build_shader_config_string();
 NSString* fullSource = [config stringByAppendingString:g_matmul_sf64_source];
 ```
 
-Compilation uses `MTLCompileOptions` with `fastMathEnabled = NO`
-(`gpu_memory.mm:901-902`) to ensure IEEE 754 compliance -- fast-math
-optimizations would break the bit-exact rounding behavior that SF64 relies on.
+Compilation uses `MTLCompileOptions` with `fastMathEnabled = NO` (`gpu_memory.mm:901-902`) to ensure IEEE 754 compliance, because fast-math optimisations would break the bit-exact rounding behaviour that SF64 relies on.
 
 The compiled library (`MTLLibrary`) contains all kernel functions. Individual
 pipelines are created by looking up each kernel by name and calling
@@ -1037,7 +904,7 @@ Where:
   capped at 4. Multiple threadgroups per compute unit hide memory latency.
 - **Arithmetic intensity**: `2 * BM * BN * BK / ((BM*BK + BK*BN) * elem_bytes)`.
   Higher values mean more compute per byte loaded.
-- **Tile area**: `sqrt(BM * BN)` favors larger output tiles that amortize
+- **Tile area**: `sqrt(BM * BN)` favours larger output tiles that amortise
   shared memory loads.
 - **BK amortization**: Linear in BK, because larger K-blocks mean fewer
   barrier synchronizations and loop iterations.
@@ -1173,14 +1040,14 @@ are then set to `nil` in order.
 
 ### Implementation Scope
 
-The CUDA backend (`lib/backend/gpu/gpu_memory_cuda.cpp`, 1,979 lines) is a
+The CUDA backend (`lib/backend/gpu/gpu_memory_cuda.cpp`, 1,989 lines) is a
 fully functional GPU acceleration path for NVIDIA hardware. Unlike the Metal
 backend which requires SF64 software emulation, CUDA provides native f64
 hardware, so no precision emulation is needed.
 
 ### What Is Fully Implemented
 
-**Initialization** (`gpu_memory_cuda.cpp`): Device enumeration via
+**Initialisation** (`gpu_memory_cuda.cpp`): Device enumeration via
 `cudaGetDeviceCount`, device 0 selection, CUDA stream creation, cuBLAS
 handle creation and stream binding. Thread-safe via `std::mutex` +
 double-check pattern in `eshkol_gpu_init` (`gpu_memory_cuda.cpp`).
@@ -1212,14 +1079,14 @@ cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
 This computes C^T = B^T * A^T in column-major, which is equivalent to
 C = A * B in row-major.
 
-**Custom kernels** (`gpu_cuda_kernels.cu`, 1,000 lines, launched via extern "C"
+**Custom kernels** (`gpu_cuda_kernels.cu`, 1,005 lines, launched via extern "C"
 declarations in `gpu_memory_cuda.cpp`):
 - Elementwise: 15 operations dispatched by integer op code, 256 threads/block
 - Reduce: Two-pass block reduction with `__shfl_down_sync` warp shuffle
 - Reduce axis: N-dimensional axis reduction
 - Transpose: Tiled with `TILE_DIM=32`, `BLOCK_ROWS=8`, shared memory +1 padding
-- Softmax: Three-pass (max, exp+sum, normalize)
-- Normalize: Layer normalization (mean, variance, scale+shift)
+- Softmax: Three-pass (max, exp+sum, normalise)
+- Normalize: Layer normalisation (mean, variance, scale+shift)
 
 **Full public API**: All `eshkol_gpu_*` functions
 (`gpu_memory_cuda.cpp`) are implemented: `init`, `shutdown`, `alloc`,
@@ -1254,25 +1121,16 @@ cuBLAS is the primary compute backend. The integration is minimal:
 3. `cublasDestroy` at shutdown (`gpu_memory_cuda.cpp`)
 
 Custom CUDA kernels handle all non-matmul operations (elementwise, reduce,
-transpose, softmax, normalize) because cuBLAS only provides BLAS-level
+transpose, softmax, normalise) because cuBLAS only provides BLAS-level
 routines.
 
 ### Runtime Backend Selection
 
 Metal and CUDA coexist via compile-time guards and runtime detection:
 
-- **Compile-time**: `ESHKOL_GPU_METAL_ENABLED` (macOS builds) and
-  `ESHKOL_GPU_CUDA_ENABLED` (Linux/Windows builds) are set by CMake.
-  `gpu_memory.mm` is compiled as Objective-C++ on macOS;
-  `gpu_memory_cuda.cpp` is compiled as standard C++ on Linux/Windows.
-  A stub file (`gpu_memory_stub.cpp`, 597 lines) provides no-op
-  implementations when neither backend is available.
+- **Compile-time**: `ESHKOL_GPU_METAL_ENABLED` (macOS builds) and `ESHKOL_GPU_CUDA_ENABLED` (Linux/Windows builds) are set by CMake. `gpu_memory.mm` is compiled as Objective-C++ on macOS, and `gpu_memory_cuda.cpp` is compiled as standard C++ on Linux/Windows. A stub file (`gpu_memory_stub.cpp`, 606 lines) provides no-op implementations when neither backend is available.
 
-- **Runtime**: `eshkol_gpu_init` (`gpu_memory_cuda.cpp`) tries CUDA
-  first (on builds with `ESHKOL_GPU_CUDA_AVAILABLE`). The Metal backend
-  (`gpu_memory.mm`) follows the same pattern. The first backend that
-  successfully initializes sets `g_active_backend`; subsequent API calls
-  dispatch to it. Only one backend is active at a time.
+- **Runtime**: `eshkol_gpu_init` (`gpu_memory_cuda.cpp`) tries CUDA first (on builds with `ESHKOL_GPU_CUDA_AVAILABLE`). The Metal backend (`gpu_memory.mm`) follows the same pattern. The first backend that successfully initialises sets `g_active_backend`, and subsequent API calls dispatch to it. Only one backend is active at a time.
 
 - **Backend query**: `eshkol_gpu_get_backend()` returns the active `EshkolGPUBackend`
   enum (`ESHKOL_GPU_NONE`, `ESHKOL_GPU_METAL`, `ESHKOL_GPU_CUDA`,
@@ -1285,22 +1143,7 @@ Metal and CUDA coexist via compile-time guards and runtime detection:
 
 Two separate things are gated, and it matters which one you're looking at:
 
-- **Compilation** (`.github/workflows/ci.yml`, the `linux-x64-cuda`,
-  `linux-arm64-cuda`, and `windows-x64-cuda` jobs): installs a pinned NVIDIA
-  CUDA toolkit, configures with both `ESHKOL_GPU_ENABLED=ON` and
-  `ESHKOL_REQUIRE_GPU_BACKEND=ON`, and runs `scripts/verify_gpu_backend.py`
-  before `scripts/run_gpu_tests.sh`. The verifier requires `nvcc`, CUDA runtime,
-  cuBLAS, and both real CUDA sources and rejects the CPU stub. NVIDIA does not
-  provide a native Windows ARM64 CUDA toolkit, so no such artifact is labeled
-  or shipped. CUDA 12 builds on newer GNU hosts must select a supported
-  compiler for the whole build (for example `CC=gcc-13 CXX=g++-13 cmake ...`);
-  overriding only `CMAKE_CUDA_HOST_COMPILER` can mix libstdc++ ABI and search
-  paths at final link time. These jobs run on GitHub-hosted runners, which have no GPU. The
-  real backend compiles, but at runtime `eshkol_gpu_init()` finds zero devices, so
-  the real `tests/gpu/*.esk` tests all execute their CPU fallback path (the
-  must-fail canary is excluded from the graded loop). These lanes
-  prove the GPU backend *builds*; they do not exercise a single GPU
-  kernel.
+- **Compilation** (`.github/workflows/ci.yml`, the `linux-x64-cuda`, `linux-arm64-cuda`, and `windows-x64-cuda` jobs) installs a pinned NVIDIA CUDA toolkit, configures with both `ESHKOL_GPU_ENABLED=ON` and `ESHKOL_REQUIRE_GPU_BACKEND=ON`, and runs `scripts/verify_gpu_backend.py` before `scripts/run_gpu_tests.sh`. The verifier requires `nvcc`, CUDA runtime, cuBLAS, and both real CUDA sources and rejects the CPU stub. NVIDIA does not provide a native Windows ARM64 CUDA toolkit, so no such artefact is labelled or shipped. CUDA 12 builds on newer GNU hosts must select a supported compiler for the whole build (for example `CC=gcc-13 CXX=g++-13 cmake ...`), and overriding only `CMAKE_CUDA_HOST_COMPILER` can mix libstdc++ ABI and search paths at final link time. These jobs run on GitHub-hosted runners, which have no GPU. The real backend compiles, but at runtime `eshkol_gpu_init()` finds zero devices, so the real `tests/gpu/*.esk` tests all execute their CPU fallback path (the must-fail canary is excluded from the graded loop). These lanes prove the GPU backend *builds* but do not exercise a single GPU kernel.
 
 - **Execution** (`.github/workflows/gpu-execution-gate.yml`,
   `tests/gpu/gpu_correctness_gate.sh`): builds Eshkol twice — once with
@@ -1330,14 +1173,7 @@ honest.
 
 - **Verdict contract.** The exit code is the verdict. A probe that produces no
   verdict at all is graded FAIL, not skipped.
-- **A must-fail canary.** `tests/gpu/gate_canary_must_fail.esk` asserts
-  something permanently false, and `scripts/run_gpu_tests.sh` forces the entire
-  run red if that probe exits 0, fails to compile, is missing, or exits
-  non-zero without emitting a `FAIL:` marker — checked before the ordinary
-  failure count, so a green canary cannot be outvoted by the passing tests
-  around it. Do not "repair" that file: a green canary does not mean the test
-  is healthy, it means the verdict pipeline is dead. The Windows judge applies the same inversion to
-  any `*_must_fail.esk`.
+- **A must-fail canary.** `tests/gpu/gate_canary_must_fail.esk` asserts something permanently false, and `scripts/run_gpu_tests.sh` forces the entire run red if that probe exits 0, fails to compile, is missing, or exits non-zero without emitting a `FAIL:` marker. This is checked before the ordinary failure count, so a green canary cannot be outvoted by the passing tests around it. Do not "repair" that file. A green canary does not mean the test is healthy, it means the verdict pipeline is dead. The Windows judge applies the same inversion to any `*_must_fail.esk`.
 - **A trace-contract self-test.** `gpu_correctness_gate.sh --self-test` runs
   with no build and no GPU, and asserts that a SKIP writes no trace directory,
   that a failure writes exactly one FAIL record, and that a PASS record does
@@ -1373,11 +1209,7 @@ The GPU run is invoked with dispatch forced on:
 ESHKOL_VERBOSE=1 ESHKOL_GPU_VERBOSE=1 ESHKOL_GPU_THRESHOLD=1 ESHKOL_SF64_KERNEL=legacy
 ```
 
-and the script then greps the captured stderr for a device-liveness line — a
-Metal announcement, a cuBLAS dispatch line, or an `sf64 dispatch/completed`
-line. **If the device never announces itself the run is a SKIP, not a PASS.**
-Building with GPU support and finding no device is exactly the situation this
-gate exists to distinguish from a real measurement.
+The script then greps the captured stderr for a device-liveness line, which is a Metal announcement, a cuBLAS dispatch line, or an `sf64 dispatch/completed` line. **If the device never announces itself the run is a SKIP, not a PASS.** Building with GPU support and finding no device is exactly the situation this gate exists to distinguish from a real measurement.
 
 ### The trace contract
 
@@ -1425,27 +1257,17 @@ both are deliberate:
 | `tests/gpu/gpu_correctness_gate.sh` | no GPU device | **SKIP**, exit 0, and no trace record |
 | `tests/ad/ad_vm_exactness_gate.sh` | no VM binary | **FAIL**, exit 1 |
 
-The GPU gate skips because most hosts genuinely have no GPU and a false PASS is
-the failure mode to avoid; the absence is recorded by writing nothing. The AD VM
-gate fails closed because "an absent VM binary is not evidence that the VM's AD is
-exact, and a gate that passes when its subject is missing is the shape this whole
-wave exists to remove" (ledger SW-51).
+The GPU gate skips because most hosts genuinely have no GPU and a false PASS is the failure mode to avoid. The absence is recorded by writing nothing. The AD VM gate fails closed because "an absent VM binary is not evidence that the VM's AD is exact, and a gate that passes when its subject is missing is the shape this whole wave exists to remove" (ledger SW-51).
 
 ### Reporting that the gate did not run
 
-`gpu-execution-gate.yml` carries a second job, `gpu-gate-visibility`, which runs on
-an ordinary hosted runner **on purpose**: its whole job is to report whether the
-real gate ran, so it must not depend on the hardware whose absence it reports. It
-emits a workflow warning and a status marker naming the gate job's result, whether
-any `gpu`-labelled self-hosted runner is registered, when the gate last succeeded
-(or that it never has), the commit and the timestamp. It never fails — visibility,
-never a false red.
+`gpu-execution-gate.yml` carries a second job, `gpu-gate-visibility`, which runs on an ordinary hosted runner **on purpose**. Its whole job is to report whether the real gate ran, so it must not depend on the hardware whose absence it reports. It emits a workflow warning and a status marker naming the gate job's result, whether any `gpu`-labelled self-hosted runner is registered, when the gate last succeeded (or that it never has), the commit, and the timestamp. It never fails because visibility is the point, not a false red.
 
 The `gpu` label carries a specific meaning in that workflow: a real, addressable
 GPU **device**, not merely a GPU toolchain. A runner labelled `gpu` without a
 device would let the job report success while measuring the CPU fallback.
 
-Artifacts: the gate job uploads `gpu-execution-gate-logs` (the four configure and
+Artefacts: the gate job uploads `gpu-execution-gate-logs` (the four configure and
 build logs for both trees) and the visibility job uploads `gpu-gate-status`.
 Triggers are `workflow_dispatch`, a daily schedule, and pushes to `master` touching
 `lib/backend/gpu/**`, `lib/backend/vm_gpu_dispatch.h`,

@@ -74,7 +74,7 @@ The OALR system provides **five ownership modes** for different memory managemen
 
 **Implementation:** [`lib/core/runtime_arena_core.cpp`](../../lib/core/runtime_arena_core.cpp) and its `runtime_arena_*` / `runtime_regions` / `runtime_*_alloc` siblings (4,259 lines total)
 
-Eshkol uses a **hybrid arena model**: a global arena (`__global_arena`) for the main thread, plus **per-thread arenas** (1 MB each, lazily allocated via `thread_local` storage) for parallel worker threads. The global arena grows automatically as needed; per-thread arenas provide contention-free allocation during parallel operations.
+Eshkol uses a **hybrid arena model** of a global arena (`__global_arena`) for the main thread plus **per-thread arenas** (1 MB each, lazily allocated via `thread_local` storage) for parallel worker threads. The global arena grows automatically as needed, and per-thread arenas provide contention-free allocation during parallel operations.
 
 ### Arena Structure
 
@@ -420,20 +420,9 @@ thread_local arena_t* __thread_local_arena;  // per-worker-thread, created via
                                               // arena_create_thread_local
 ```
 
-The global arena is created via `arena_create_threadsafe` (so its
-`thread_safe` flag is true and the mutex protects concurrent
-allocations). Per-thread arenas are created via plain `arena_create`
-(no mutex), because each is accessed exclusively by its owning
-thread.
+The global arena is created via `arena_create_threadsafe` so its `thread_safe` flag is true and the mutex protects concurrent allocations. Per-thread arenas are created via plain `arena_create` with no mutex because each is accessed exclusively by its owning thread.
 
-`get_global_arena()` returns `__global_arena`. `arena_get_thread_local()`
-returns `__thread_local_arena` when set, falling back to the global
-arena otherwise. The selection of which arena a particular allocation
-targets depends on the caller's context — in the parallel-primitives
-code path, the global arena is passed explicitly (so result-list
-marshaling happens in the caller's arena); inside a worker context,
-the LLVM-codegen path uses `arena_get_thread_local()` so any heap
-allocation from the closure body routes to the worker's TLS arena.
+`get_global_arena()` returns `__global_arena`. `arena_get_thread_local()` returns `__thread_local_arena` when set, falling back to the global arena otherwise. The selection of which arena a particular allocation targets depends on the caller's context. In the parallel-primitives code path, the global arena is passed explicitly so result-list marshalling happens in the caller's arena. Inside a worker context, the LLVM-codegen path uses `arena_get_thread_local()` so any heap allocation from the closure body routes to the worker's TLS arena.
 
 See "Per-Thread Arena Lifecycle" below for the lazy-init protocol,
 eager TLS warmup at worker startup, and the
@@ -545,7 +534,7 @@ uint8_t subtype = header->subtype;
 | Tensor | 8 bytes | 32 + 8n bytes | 8 bytes |
 | Closure | 8 bytes | 40 bytes | 8 bytes (20%) |
 
-**Header overhead:** Constant 8 bytes per object, amortized over object size.
+**Header overhead:** Constant 8 bytes per object, amortised over object size.
 
 ---
 
@@ -644,7 +633,7 @@ The header contains `{subtype: u8, flags: u8, ref_count: u16, size: u32}`. Each 
 | Factor Graph        | `HEAP_SUBTYPE_FACTOR_GRAPH` (16) | `arena_allocate_with_header`      |
 | Workspace           | `HEAP_SUBTYPE_WORKSPACE` (17)    | `arena_allocate_with_header`      |
 
-**Note:** Individual `eshkol_factor_t` structs do NOT get their own heap subtype. They are allocated with `arena_allocate_aligned` (no header) and stored as pointers inside the factor graph's `factors` array. Only the factor graph itself carries a header for type dispatch.
+**Note:** The individual `eshkol_factor_t` structs do NOT receive their own heap subtype. They are allocated via `arena_allocate_aligned` without a header and stored as pointers within the `factors` array of the factor graph. The factor graph itself is the sole entity which carries a header for type dispatch.
 
 #### Substitution Copy-on-Extend
 
@@ -655,9 +644,9 @@ Substitutions follow a **copy-on-extend** discipline. `eshkol_extend_subst` neve
 3. Appends the new binding.
 4. Returns the new substitution pointer.
 
-This means every call to `eshkol_extend_subst` produces a fresh arena allocation. The old substitution remains valid and unmodified, which is essential for backtracking during unification (failed unification branches don't corrupt the substitution passed in).
+This means every call to `eshkol_extend_subst` produces a fresh arena allocation. The old substitution remains valid and unmodified. This matters for backtracking during unification as failed unification branches do not corrupt the substitution passed in.
 
-The capacity growth strategy is: if the new binding fits within the existing capacity, reuse that capacity; otherwise double the capacity (minimum 8 slots).
+The capacity growth strategy operates as follows. If the new binding fits within the existing capacity, that capacity is reused. Otherwise, the capacity is doubled (minimum 8 slots).
 
 ```
 Substitution memory layout (variable-length):
@@ -670,7 +659,7 @@ Total data size = sizeof(eshkol_substitution_t) + capacity * (8 + 16) bytes
 
 #### Temporary Substitutions During Unification
 
-When `eshkol_unify` recurses (e.g., structural unification of facts), each recursive call may allocate intermediate substitutions via `eshkol_extend_subst`. If unification ultimately fails (returns NULL), all those intermediate substitutions remain allocated in the arena -- they are **not** freed. The arena's bump allocator has no per-object free; these temporaries persist until the arena is reset or destroyed.
+When `eshkol_unify` recurses, such as structural unification of facts, each recursive call may allocate intermediate substitutions via `eshkol_extend_subst`. If unification ultimately fails and returns NULL, all those intermediate substitutions remain allocated in the arena. They are **not** freed. The arena's bump allocator has no per-object free. These temporaries persist until the arena is reset or destroyed.
 
 For `kb_query`, which tries unification against every fact in the knowledge base, failed unification attempts accumulate dead substitutions in the arena. This is acceptable because:
 - The arena is typically reset after a query cycle completes.
@@ -685,7 +674,7 @@ For `kb_query`, which tries unification against every fact in the knowledge base
 2. If growth is needed, allocates a **new** `facts` pointer array (double the capacity) via `arena_allocate_aligned`, copies old pointers, and swings the KB's `facts` field to point to the new array. The old pointer array is abandoned in the arena (never freed).
 3. Stores the fact pointer at `facts[num_facts++]`.
 
-The fact itself is not copied -- the KB stores a pointer to the fact's existing arena location. This means mutating a fact after assertion would affect the KB's view of it (though the API does not expose fact mutation).
+The fact itself is not copied as the KB stores a pointer to the fact's existing arena location. This means mutating a fact after assertion would affect the KB's view of it (though the API does not expose fact mutation).
 
 Initial capacity is 16 (`KB_INITIAL_CAPACITY`), growing by 2x.
 
@@ -700,7 +689,7 @@ Memory: arena_allocate_aligned(arena, cpt_size * sizeof(double), 8)
 
 The CPT data is copied from the caller's input at creation time.
 
-`fg_update_cpt!` (`eshkol_fg_update_cpt_tagged`) **mutates the CPT in place**: it overwrites the factor's existing `cpt` array with values extracted from the new tensor argument, entry by entry. No new allocation occurs for the CPT itself during update.
+`fg_update_cpt!` (`eshkol_fg_update_cpt_tagged`) **mutates the CPT in place**: it overwrites the existing `cpt` array of the factor with values extracted from the new tensor argument, entry by entry. No new memory is allocated for the CPT itself during the update.
 
 After CPT mutation, the function **nulls out** the message arrays (`fg->msg_fv = NULL; fg->msg_vf = NULL`). This forces the next `fg-infer!` call to re-allocate fresh message storage (via `allocate_messages`), causing belief propagation to reconverge from scratch with the new CPT. The old message arrays remain allocated in the arena but are unreferenced.
 
@@ -715,7 +704,7 @@ For each factor f with num_vars variables connected to the factor graph:
     msg_vf[edge] = alloc_doubles(arena, var_dim)  // variable-to-factor message
 ```
 
-Messages are updated in-place during iteration (the BP loop overwrites `old_msg[s] = new_msg[s]`). Temporary per-iteration messages use `alloca` (stack allocation), not arena allocation, so BP iterations do not consume arena memory beyond the initial message allocation.
+Messages are updated in-place during iteration (the BP loop overwrites `old_msg[s] = new_msg[s]`). Temporary messages for each iteration use `alloca` for stack allocation rather than arena allocation. This lets BP iterations avoid consuming arena memory beyond the initial message allocation.
 
 #### Workspace Module Storage
 
@@ -725,11 +714,11 @@ Messages are updated in-place during iteration (the BP loop overwrites `old_msg[
 data_size = sizeof(eshkol_workspace_t) + max_modules * sizeof(eshkol_workspace_module_t)
 ```
 
-This is a bounded-capacity design: the maximum number of modules is set at creation time. The `content` buffer (a `double` array of dimension `dim`) is allocated separately via `arena_allocate_aligned`.
+This is a bounded-capacity design in which the maximum number of modules is set at creation time. The `content` buffer (a `double` array of dimension `dim`) is allocated separately via `arena_allocate_aligned`.
 
 Module registration (`ws-register!`) copies the module name into the arena via `arena_allocate_aligned(arena, name_len + 1, 1)` and stores the process function as a tagged value (a closure). The module struct is filled in-place within the pre-allocated array.
 
-The `ws-step!` finalization (`eshkol_ws_step_finalize`) uses stack-allocated arrays (max 16 modules) for salience scores and proposal pointers -- no arena allocation occurs during the step computation itself. The winning module's proposal tensor content is copied into the workspace's pre-allocated `content` buffer via element-wise conversion from int64 bit patterns to doubles.
+The `ws-step!` finalisation (`eshkol_ws_step_finalize`) uses stack-allocated arrays (max 16 modules) for salience scores and proposal pointers. No arena allocation occurs during the step computation itself. The winning module's proposal tensor content is copied into the workspace's pre-allocated `content` buffer via element-wise conversion from int64 bit patterns to doubles.
 
 ### 2. Parallel Arena Isolation
 
@@ -760,7 +749,7 @@ arena_t* get_thread_local_arena(void) {
 }
 ```
 
-Key design choice: per-thread arenas use `arena_create` (not `arena_create_threadsafe`), because each arena is only accessed by its owning thread. This avoids mutex overhead on every allocation within a worker.
+The key design choice involves per-thread arenas which use `arena_create` (not `arena_create_threadsafe`) because each arena is accessed only by its owning thread. This avoids mutex overhead on every allocation within a worker.
 
 The default configuration in `thread_pool.h` is:
 ```c
@@ -779,13 +768,13 @@ The current parallel primitives (`parallel-map`, `parallel-filter`, `parallel-fo
 
 1. **Task decomposition** happens on the main thread. The input Scheme list is converted to a `std::vector<eshkol_tagged_value_t>` (heap-allocated via the C++ allocator, not the arena).
 
-2. **Task structs** (`eshkol_parallel_map_task`) are allocated in a `std::vector` on the main thread's stack/heap. Each task contains decomposed i64 fields (closure pointer, item type, item data, result pointer) -- no tagged value structs cross the C/LLVM boundary.
+2. **Task structs** (`eshkol_parallel_map_task`) are allocated in a `std::vector` on the main thread's stack/heap. Each task contains decomposed i64 fields (closure pointer, item type, item data, result pointer). No tagged value structs cross the C/LLVM boundary.
 
 3. **Workers** execute LLVM-generated functions (`__parallel_map_worker`, etc.) that reconstruct tagged values in pure LLVM IR and call the closure dispatcher. The worker writes its result via a pointer to a pre-allocated result slot in the main thread's `results` vector.
 
-4. **Result marshaling** back to the main thread uses `vector_to_list(results, arena)`, which allocates cons cells in the **main thread's arena** (the global arena passed to the parallel function).
+4. **Result marshalling** back to the main thread uses `vector_to_list(results, arena)`, which allocates cons cells in the **main thread's arena** (the global arena passed to the parallel function).
 
-This means the per-thread arenas (`tls_arena`) are available but currently go unused by the built-in parallel primitives. They exist for user-level parallel code that might need arena allocation within worker tasks (e.g., closures that create heap objects during parallel-map). Any heap objects created by closures during parallel execution would be allocated in the global arena (passed through the LLVM codegen), not in thread-local arenas.
+This means the per-thread arenas (`tls_arena`) are available but currently go unused by the built-in parallel primitives. They exist for user-level parallel code that might need arena allocation within worker tasks, such as closures that create heap objects during parallel-map. Any heap objects created by closures during parallel execution would be allocated in the global arena passed through the LLVM codegen, not in thread-local arenas.
 
 #### What Happens When an Arena Is Exhausted
 
@@ -799,7 +788,7 @@ new_block->next = arena->current_block;
 arena->current_block = new_block;
 ```
 
-Blocks form a singly-linked list. The new block becomes the current block; old blocks remain linked for later cleanup. If `malloc` fails, the allocation returns `nullptr`. There is no built-in overflow signal or exception -- callers must check for NULL returns.
+Blocks form a singly-linked list. The new block becomes the current block, and old blocks remain linked for later cleanup. If `malloc` fails, the allocation returns `nullptr`. There is no built-in overflow signal or exception, so callers must check for NULL returns.
 
 For thread-local arenas, `arena_reset` is available via `thread_pool_reset_thread_arena()`. Reset frees all blocks except the original one and resets `used` to 0, effectively recycling the arena's memory for the next task.
 
@@ -808,9 +797,9 @@ For thread-local arenas, `arena_reset` is available via `thread_pool_reset_threa
 The parallel primitives provide the following guarantees:
 
 - **No data races on results**: each task writes to its own dedicated result slot (`results[i]`). Slots are pre-allocated in a contiguous vector before task submission.
-- **Future-based synchronization**: `future_get(futures[i])` blocks until task `i` completes, ensuring all results are visible before the main thread reads them.
-- **Small list optimization**: lists with fewer than 4 elements bypass the thread pool entirely and execute sequentially on the main thread.
-- **No arena synchronization**: the global arena is thread-safe (created via `arena_create_threadsafe` with a `pthread_mutex_t`), so concurrent allocations from closures are serialized. However, the parallel primitives themselves minimize contention by performing arena allocation only during result marshaling on the main thread.
+- **Future-based synchronisation**: `future_get(futures[i])` blocks until task `i` completes, ensuring all results are visible before the main thread reads them.
+- **Small list optimisation**: lists with fewer than 4 elements bypass the thread pool entirely and execute sequentially on the main thread.
+- **No arena synchronisation**: the global arena is thread-safe (created via `arena_create_threadsafe` with a `pthread_mutex_t`), so concurrent allocations from closures are serialised. However, the parallel primitives minimise contention by performing arena allocation only during result marshalling on the main thread.
 
 #### AD Tape Isolation
 
@@ -850,7 +839,7 @@ Arena tensor updated in-place
 
 #### MTLBuffer Allocation Strategy
 
-Metal buffers use **`MTLResourceStorageModeShared`** (unified memory) as the primary allocation mode. On Apple Silicon, shared mode means both CPU and GPU access the same physical memory -- no explicit DMA transfers are needed.
+Metal buffers use **`MTLResourceStorageModeShared`** (unified memory) as the primary allocation mode. On Apple Silicon, shared mode means both CPU and GPU access the same physical memory. No explicit DMA transfers are needed.
 
 The `eshkol_gpu_wrap_host` function attempts zero-copy wrapping first:
 
@@ -903,7 +892,7 @@ The pool is used extensively within the matmul implementations for intermediate 
 
 After GPU kernel execution, results are copied back to the host pointer. The copy-back strategy depends on whether zero-copy wrapping succeeded:
 
-**Zero-copy case** (`newBufferWithBytesNoCopy` succeeded): The GPU writes directly to the arena tensor's memory. The MTLBuffer wraps the host pointer, so `[buffer contents]` IS the host pointer. No copy needed -- `buf_c.host_ptr == (void*)C` evaluates true, and the `memcpy` is skipped.
+**Zero-copy case** (`newBufferWithBytesNoCopy` succeeded): The GPU writes directly to the arena tensor's memory. The MTLBuffer wraps the host pointer, so `[buffer contents]` IS the host pointer. No copy is needed as `buf_c.host_ptr == (void*)C` evaluates true, and the `memcpy` is skipped.
 
 **Fallback case** (arena pointer not page-aligned): The MTLBuffer has its own allocation. After GPU completion, results must be explicitly copied:
 
@@ -928,9 +917,9 @@ The typical lifecycle in `eshkol_blas_matmul_dispatch`:
 wrap_host(A) -> wrap_host(B) -> wrap_host(C) -> gpu_matmul -> copy_back_if_needed -> free(A,B,C)
 ```
 
-GPU buffers are stack-local (`EshkolGPUBuffer buf_a, buf_b, buf_c`) and freed immediately after use. They do not persist beyond the matmul call. Intermediate pooled buffers (for f32 conversion, etc.) are returned to the pool via `pool_release`, not freed.
+The GPU buffers are stack-local (`EshkolGPUBuffer buf_a, buf_b, buf_c`) and are freed immediately after use. They do not persist beyond the matmul call. Intermediate pooled buffers (for f32 conversion, etc.) are returned to the pool via `pool_release` rather than being freed.
 
-**Important lifetime note:** The arena tensor's memory outlives the GPU buffer. The GPU buffer is a transient wrapper. The arena tensor persists until arena reset/destroy. There is no risk of use-after-free because `eshkol_gpu_free` on a wrapped buffer only releases the MTLBuffer, not the underlying arena-owned memory.
+**Important lifetime note:** The memory of the arena tensor outlives the GPU buffer, which acts as a transient wrapper. The arena tensor persists until the arena is reset or destroyed. Because `eshkol_gpu_free` on a wrapped buffer only releases the MTLBuffer and not the underlying arena-owned memory, there is no risk of use-after-free.
 
 ---
 
@@ -953,7 +942,7 @@ typedef void (*eshkol_thunk_caller_t)(const eshkol_tagged_value_t* thunk,
                                       eshkol_tagged_value_t* result);
 ```
 
-`call_wind_thunk` passes the thunk by address and receives its value through an out-pointer. The generated caller (`__eshkol_call_thunk`) performs an ordinary closure call, so the aggregate return, the passing of capture-slot addresses, rest parameters and the arity check are all handled by generated code — the same protocol as any other procedure call. See also [CONTINUATIONS.md](CONTINUATIONS.md) for the call/cc and dynamic-wind implementation built on it.
+`call_wind_thunk` passes the thunk by address and receives its value through an out-pointer. The generated caller (`__eshkol_call_thunk`) performs an ordinary closure call, so the aggregate return, the passing of capture-slot addresses, rest parameters and the arity check are all handled by generated code (the same protocol as any other procedure call). See also [CONTINUATIONS.md](CONTINUATIONS.md) for the call/cc and dynamic-wind implementation built on it.
 
 ### Windows x64 Struct-by-Value Parameter Convention (`region_escape_tagged_value_into`)
 
@@ -989,13 +978,7 @@ The corresponding LLVM codegen was updated to pass the address of the value inst
 
 ## What Landed in v1.2 / v1.2.1
 
-The v1.2 release reorganized the memory subsystem around four architectural
-moves: per-thread arenas with explicit lifecycle (`arena_create_thread_local`,
-`arena_merge_to_parent`), scoped sub-arenas with LIFO push/pop on the main
-arena, a 512 MB stack configured at link time plus an `ESHKOL_STACK_SIZE`
-env override, and integer-overflow hardening on every variable-size
-allocation site (docs/HARDENING.md §192). This section documents each, with
-citations to the current source.
+The v1.2 release reorganised the memory subsystem around four architectural moves: per-thread arenas with explicit lifecycle (`arena_create_thread_local`, `arena_merge_to_parent`), scoped sub-arenas with LIFO push/pop on the main arena, a 512 MB stack configured at link time plus an `ESHKOL_STACK_SIZE` env override, and integer-overflow hardening on every variable-size allocation site (docs/HARDENING.md §192). This section documents each of these changes, with citations to the current source.
 
 ### The Object Header, Field by Field
 
@@ -1013,11 +996,7 @@ ESHKOL_STATIC_ASSERT(sizeof(eshkol_object_header_t) == 8,
                      "Object header must be 8 bytes for alignment");
 ```
 
-Total: 8 bytes, statically asserted. The header is prepended to every
-heap-allocated object; the data pointer returned by `arena_allocate_with_header`
-points to the byte immediately after the header. `ESHKOL_GET_HEADER(data_ptr)`
-in §446 is the macro that walks backwards by `sizeof(eshkol_object_header_t)`
-to recover the header pointer.
+The total size is 8 bytes, statically asserted. The header is prepended to every heap-allocated object, and the data pointer returned by `arena_allocate_with_header` points to the byte immediately after the header. `ESHKOL_GET_HEADER(data_ptr)` in §446 is the macro that walks backwards by `sizeof(eshkol_object_header_t)` to recover the header pointer.
 
 The 4-byte `size` field caps the maximum single-object data size at
 `UINT32_MAX` = 4 GiB − 1 (see "Allocation Hardening" below). The
@@ -1028,13 +1007,7 @@ PINNED, EXTERNAL.
 
 ### Arena Block Size: 1024-Byte Floor, 8192-Byte Default
 
-`arena_create` (`lib/core/runtime_arena_core.cpp` §113–145) enforces a minimum
-block size of 1024 bytes. The common case is `arena_create(8192)` from
-`Arena` (the C++ wrapper, §2417). The REPL shared arena passes 8192 as
-well. Per-thread worker arenas pass 1 MB. The global arena and per-thread
-arenas are *not* a constant size — the field is `default_block_size`,
-applied when a *new* block needs to be allocated. The initial block is
-created at arena creation time.
+`arena_create` (`lib/core/runtime_arena_core.cpp` §113–145) enforces a minimum block size of 1024 bytes. The common case is `arena_create(8192)` from `Arena` (the C++ wrapper, §2417). The REPL shared arena passes 8192 as well. Per-thread worker arenas pass 1 MB. The global arena and per-thread arenas are *not* a constant size. The field is `default_block_size`, applied when a *new* block needs to be allocated. The initial block is created at arena creation time.
 
 When the current block cannot satisfy an allocation,
 `arena_allocate_aligned` (§290–339) allocates a new block sized
@@ -1062,13 +1035,7 @@ if (data_size > UINT32_MAX) {
 }
 ```
 
-The first check prevents wrap-around: `data_size + sizeof(header) + 8`
-must not exceed `SIZE_MAX`, so the comparison is rearranged as
-`data_size > SIZE_MAX − sizeof(header) − 8`. Without this, a caller
-passing `data_size = SIZE_MAX − 4` would see the total compute to a
-small positive value (well under the requested data size), the alignment
-round-up would succeed, and the caller would receive a buffer much
-smaller than expected — an immediate heap-overflow primitive.
+The first check prevents wrap-around: `data_size + sizeof(header) + 8` must not exceed `SIZE_MAX`, so the comparison is rearranged as `data_size > SIZE_MAX − sizeof(header) − 8`. Without this, a caller passing `data_size = SIZE_MAX − 4` would see the total compute to a small positive value (well under the requested data size), the alignment round-up would succeed, and the caller would receive a buffer much smaller than expected (an immediate heap-overflow primitive).
 
 The second check protects the header's 4-byte `size` field. Without it,
 a 5 GB allocation would succeed but record `size = 5G mod 2^32 ≈ 705 MB`,
@@ -1126,9 +1093,7 @@ this size_hint.
 (`lib/backend/thread_pool.cpp` §203) and `legacy_worker_func` (§383)
 before the first task runs. It touches every thread-local slot:
 
-- `__ad_tape_stack[MAX_TAPE_DEPTH]` (32 slots) and `__ad_tape_depth`
-  — explicitly zero so a JIT-emitted load on a fresh worker thread sees
-  a defined value even if the TLS image is not zero-filled.
+- `__ad_tape_stack[MAX_TAPE_DEPTH]` (32 slots) and `__ad_tape_depth` are explicitly zero so a JIT-emitted load on a fresh worker thread sees a defined value even if the TLS image is not zero-filled.
 - `__outer_ad_node_stack[MAX_TAPE_DEPTH]` and `__outer_ad_node_depth`
   — N-dimensional derivative state.
 - `__outer_ad_node_storage`, `__outer_ad_node_to_inner`,
@@ -1138,13 +1103,7 @@ before the first task runs. It touches every thread-local slot:
   `__region_stack_depth` — OALR region stack.
 - The thread-local arena itself, via `arena_create_thread_local`.
 
-The architectural rationale (recorded in the source comment at
-§1762–1786): on POSIX+glibc, `thread_local` is lazily initialized on
-first access; on macOS Mach-O, it goes through `__tlv_*` wrappers.
-Explicitly touching each TLS slot at worker startup forces
-initialization before the first user task runs, preventing "silent
-zero" hazards where codegen reads a TLS slot before it has been
-materialized.
+The architectural rationale (recorded in the source comment at §1762–1786) is that on POSIX+glibc, `thread_local` is lazily initialised on first access, while on macOS Mach-O it goes through `__tlv_*` wrappers. Explicitly touching each TLS slot at worker startup forces initialisation before the first user task runs. This prevents "silent zero" hazards where codegen reads a TLS slot before it has been materialised.
 
 **Merge on join**. `arena_merge_to_parent` (§1837–1871) is the
 collect-results-back-to-parent primitive:
@@ -1176,35 +1135,16 @@ void arena_merge_to_parent(arena_t* dest, arena_t* src) {
 }
 ```
 
-The append is at the tail of dest's chain so that dest's
-`current_block` (the head of the chain) keeps allocating into the same
-block it was using before the merge. Src's blocks become read-only
-"old" blocks. Src is cleared without freeing the blocks themselves —
-they are now owned by dest. Src remains a valid `arena_t*` (with an
-empty block list) and can be reused for the next batch of allocations,
-or destroyed.
+The append sits at the tail of dest's chain so that dest's `current_block` (the head of the chain) keeps allocating into the same block it was using before the merge. Src's blocks become read-only "old" blocks. Src is cleared without freeing the blocks themselves (they are now owned by dest). Src remains a valid `arena_t*` (with an empty block list) and can be reused for the next batch of allocations, or destroyed.
 
-**Shutdown**. `eshkol_thread_shutdown_worker` (§1818–1835) destroys
-the thread-local arena via `arena_destroy(__thread_local_arena)` and
-nulls every TLS slot, so a future pthread re-use does not observe
-stale tape or region pointers from a previous worker lifetime.
+**Shutdown**. `eshkol_thread_shutdown_worker` (§1818–1835) destroys the thread-local arena via `arena_destroy(__thread_local_arena)` and nulls every TLS slot, so a future re-use of a pthread does not observe stale tape or region pointers from a previous worker lifetime.
 
 **Worker detection**. `arena_is_worker_thread` (§1877–1883) delegates
 to `eshkol_thread_pool_is_worker` from `thread_pool.cpp`, declared as
 a weak symbol so the arena layer compiles even if the thread-pool
 layer is not linked.
 
-**Current parallel-primitives use of TLS arenas**. The parallel
-primitives (`parallel-map`, `parallel-filter`, `parallel-fold`,
-`parallel-execute`) currently use the *global arena* — passed to
-`vector_to_list` (`parallel_codegen.cpp` §186, 347) — for assembling
-result lists on the main thread after all workers complete. Workers
-write per-element results into a stack-allocated `std::vector<eshkol_tagged_value_t>`
-in the calling thread, via pointer. The thread-local arenas are
-available for use by closure bodies executing within workers (any
-`arena_allocate*` call from a worker context routes to the per-thread
-arena via the worker's TLS `__thread_local_arena`). They are not yet
-used by the parallel primitives' own marshaling infrastructure.
+**Current parallel-primitives use of TLS arenas**. The parallel primitives (`parallel-map`, `parallel-filter`, `parallel-fold`, `parallel-execute`) currently use the *global arena* (passed to `vector_to_list`, `parallel_codegen.cpp` §186, 347) for assembling result lists on the main thread after all workers complete. Workers write per-element results into a stack-allocated `std::vector<eshkol_tagged_value_t>` in the calling thread via pointer. Thread-local arenas are available for use by closure bodies executing within workers. Any `arena_allocate*` call from a worker context routes to the per-thread arena via the worker's TLS `__thread_local_arena`. They are not yet used by the parallel primitives' own marshalling infrastructure.
 
 ### Scoped Sub-Arenas: arena_push_scope / arena_pop_scope
 
@@ -1222,11 +1162,7 @@ void arena_push_scope(arena_t* arena);
 void arena_pop_scope(arena_t* arena);
 ```
 
-`arena_push_scope` (`lib/core/runtime_arena_core.cpp` §381–400) snapshots
-`{current_block, current_block->used}` into a malloc-allocated
-`arena_scope_t`, prepended to `arena->current_scope` (LIFO). No
-allocation of arena memory happens during push; this is a pure
-checkpoint.
+`arena_push_scope` (`lib/core/runtime_arena_core.cpp` §381–400) snapshots `{current_block, current_block->used}` into a malloc-allocated `arena_scope_t` which is prepended to `arena->current_scope` in a LIFO manner. No allocation of arena memory happens during push. This is a pure checkpoint.
 
 `arena_pop_scope` (§723–792) restores arena state to the scope start:
 
@@ -1260,25 +1196,9 @@ void arena_pop_scope(arena_t* arena) {
 }
 ```
 
-**LIFO discipline is the invariant.** Cross-scope release corrupts
-memory; the function logs an error and skips the pop rather than
-kill the process. There is no magic sentinel on the scope object
-itself, but the matching wrapper type for AD tapes
-(`AdTapeOwned`) carries one — `magic = 0x5045544f444151` ("ADOWNER"
-in ASCII) — so the release path can verify it is operating on an
-owned tape rather than an arena-borrowed one. `ad_tape_release` on a
-non-owned tape silently no-ops.
+**LIFO discipline is the invariant.** Cross-scope release corrupts memory. The function logs an error and skips the pop rather than kill the process. There is no magic sentinel on the scope object itself. The matching wrapper type for AD tapes (`AdTapeOwned`) carries one, `magic = 0x5045544f444151` ("ADOWNER" in ASCII). This allows the release path to verify it is operating on an owned tape rather than an arena-borrowed one. `ad_tape_release` on a non-owned tape silently no-ops.
 
-**The tape-accumulation scenario.** A theorem-proving downstream (Noesis Sigma)
-was allocating one AD tape per Adam-optimizer iteration, ~75 000
-tapes per discover run, none freed. The main arena grew until
-`malloc` returned NULL; subsequent AD ops dereffed a NULL tape and
-aborted. The remedy (commit `fb86bf1`, 2026-04-20) wraps each owned
-tape in `arena_push_scope` at creation and `arena_pop_scope` at
-explicit release, on the main arena. No separate arena per tape;
-just checkpoint/restore on the existing one. This is a textbook
-use of the scope API — many short-lived allocations followed by
-bulk release in LIFO order.
+**The tape-accumulation scenario.** A theorem-proving downstream (Noesis Sigma) allocated one AD tape per Adam-optimizer iteration, approximately 75 000 tapes per discover run, with none freed. The main arena grew until `malloc` returned NULL, and subsequent AD ops dereffed a NULL tape and aborted. The remedy (commit `fb86bf1`, 2026-04-20) wraps each owned tape in `arena_push_scope` at creation and `arena_pop_scope` at explicit release on the main arena. No separate arena per tape exists, only checkpoint and restore on the existing one. This represents a textbook use of the scope API, involving many short-lived allocations followed by bulk release in LIFO order.
 
 **Diagnostic poisoning**. When `ESHKOL_ARENA_POISON=1`, the pop
 routine (§732–771) fills the released region with `0xCB` bytes before
@@ -1300,9 +1220,7 @@ Two coordinated changes set the process stack to 512 MB:
 target_link_options(eshkol-run PRIVATE "-Wl,-stack_size,0x20000000")
 ```
 
-`0x20000000` = 512 × 1024 × 1024 bytes. macOS sets the main thread
-stack size at link time; `setrlimit(RLIMIT_STACK, ...)` after process
-start cannot increase it.
+`0x20000000` = 512 × 1024 × 1024 bytes. macOS sets the main thread stack size at link time, and `setrlimit(RLIMIT_STACK, ...)` after process start cannot increase it.
 
 **Link-time, Linux** (`CMakeLists.txt` §1371–1372):
 
@@ -1313,11 +1231,7 @@ target_link_options(eshkol-run PRIVATE "-Wl,-z,stack-size=536870912")
 
 `536870912` = 512 × 1024 × 1024 bytes.
 
-**Runtime, both platforms**: `eshkol_init_stack_size`
-(`lib/core/runtime_stack_hosted.cpp` §400–446) uses `setrlimit(RLIMIT_STACK,
-...)` to raise the soft limit for spawned threads, and as a Linux
-fallback if the link-time flag was not applied. `ESHKOL_STACK_SIZE`
-env var overrides:
+**Runtime, both platforms**: `eshkol_init_stack_size` (`lib/core/runtime_stack_hosted.cpp` §400–446) uses `setrlimit(RLIMIT_STACK, ...)` to raise the soft limit for spawned threads. It also acts as a Linux fallback if the link-time flag was not applied. The `ESHKOL_STACK_SIZE` env var overrides:
 
 ```c
 extern "C" void eshkol_init_stack_size() {
@@ -1349,10 +1263,7 @@ init (via `ADD_SYMBOL(eshkol_init_stack_size)` in
 `repl_jit.cpp`). The env override has a 1 MiB floor to prevent
 accidentally setting an unusably small stack.
 
-**Worker thread stack**: workers do not get the 512 MB stack — they
-get a separate sizing via `pthread_attr_setstacksize`. The default
-is 16 MB (`thread_pool.cpp` §482), overridable by
-`ESHKOL_WORKER_STACK_BYTES`. The floor is `PTHREAD_STACK_MIN`.
+**Worker thread stack**: The workers do not receive the 512 MB stack. They are sized separately via `pthread_attr_setstacksize`. The default value is 16 MB (`thread_pool.cpp` §482), which can be overridden by `ESHKOL_WORKER_STACK_BYTES`. The floor is `PTHREAD_STACK_MIN`.
 
 **Recursion-depth check**: independent of the OS stack size, the
 runtime tracks Scheme-level recursion depth in
@@ -1362,18 +1273,9 @@ runtime tracks Scheme-level recursion depth in
 `ESHKOL_MAX_STACK`. This is checked at function-prologue level by
 generated code, so it catches runaway recursion even if the OS
 stack is large enough to absorb it. The two limits are
-complementary: the OS stack prevents undefined behavior from
+complementary: the OS stack prevents undefined behaviour from
 overrunning the actual stack; the recursion-depth check prevents
 denial-of-service from intentionally deep recursion against an
 untrusted Scheme program.
 
-**Windows `jmp_buf` sizing**: `eshkol_jmp_buf_size` in
-`lib/core/platform_runtime.cpp` §551–553 returns `sizeof(jmp_buf)`
-at runtime. The codegen for `setjmp` allocates the buffer via
-`builder->CreateAlloca(int8_type, eshkol_jmp_buf_size_result, "jmp_buf")`
-rather than a compile-time constant, so the same generated IR
-links correctly against different `jmp_buf` sizes across libc
-implementations (glibc, musl, MSVCRT, Apple libc). See
-CONTINUATIONS.md §`Platform-Specific setjmp Lowering` for the
-companion architecture-specific intrinsic calls (`Intrinsic::sponentry`
-on Windows ARM64, `Intrinsic::frameaddress(0)` on Windows x64).
+**Windows `jmp_buf` sizing**: `eshkol_jmp_buf_size` in `lib/core/platform_runtime.cpp` §551–553 returns `sizeof(jmp_buf)` at runtime. The codegen for `setjmp` allocates the buffer via `builder->CreateAlloca(int8_type, eshkol_jmp_buf_size_result, "jmp_buf")` rather than a compile-time constant. This ensures the same generated IR links correctly against different `jmp_buf` sizes across libc implementations (glibc, musl, MSVCRT, Apple libc). See CONTINUATIONS.md §`Platform-Specific setjmp Lowering` for the companion architecture-specific intrinsic calls (`Intrinsic::sponentry` on Windows ARM64 and `Intrinsic::frameaddress(0)` on Windows x64).

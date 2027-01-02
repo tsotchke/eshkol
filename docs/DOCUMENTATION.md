@@ -237,11 +237,7 @@ sources: []
 ---
 ```
 
-A current page that links to a historical or superseded page says so on the same
-line ("the dated audit of 2026-08-25", "superseded by ..."). When a later
-document corrects a figure, the correction is propagated to every current page
-that cites it; `icc citation-binding` and `icc supersession-propagation` list
-the citations still to correct.
+A current page linking to a historical or superseded page states this on the same line ("the dated audit of 2026-08-25", "superseded by ..."). When a later document corrects a figure, the correction is propagated to every current page citing it. `icc citation-binding` and `icc supersession-propagation` list the citations still to correct.
 
 ## 8. When the page and the code disagree
 

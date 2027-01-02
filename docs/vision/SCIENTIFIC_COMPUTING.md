@@ -1,6 +1,6 @@
 # Eshkol: Scientific Computing with Deterministic Memory and Integrated Numerics
 
-This document details Eshkol's capabilities for scientific computing (the v1.0-foundation architectural baseline extended through v1.2.1-scale), focusing on the **arena memory management system**, **tensor operations**, and **numerical algorithms** actually implemented in the compiler and standard library.
+This document covers what Eshkol can do for scientific computing (the v1.0-foundation architectural baseline extended through v1.2.1-scale), with a focus on the **arena memory management system**, **tensor operations**, and **numerical algorithms** that are actually built into the compiler and standard library.
 
 > **Status at v1.4.0-connection (2026-12-04).** This page describes scientific
 > computing as of v1.2.1-scale. Since then the v1.3 line added certified
@@ -24,7 +24,7 @@ This document details Eshkol's capabilities for scientific computing (the v1.0-f
 Scientific computing demands:
 - **High performance** for large-scale simulations
 - **Numerical stability** for accurate results
-- **Deterministic behavior** for reproducible science
+- **Deterministic behaviour** for reproducible science
 - **Memory efficiency** for massive datasets
 - **Interactive development** for algorithm exploration
 
@@ -754,8 +754,8 @@ $ eshkol-repl
 
 **Not in v1.0:**
 - GPU/CUDA tensor operations
-- Automatic parallelization (pmap, pfold)
-- Built-in plotting/visualization
+- Automatic parallelisation (pmap, pfold)
+- Built-in plotting/visualisation
 - Units of measurement syntax
 - Fully Symbolic understanding (apart from lambdas and basic differentiation)
 - Distributed computing
@@ -814,7 +814,7 @@ $ eshkol-repl
 - Eshkol: S-expressions with Scheme semantics
 
 **Memory:**
-- MATLAB: Automatic memory, hidden behavior
+- MATLAB: Automatic memory, hidden behaviour
 - Eshkol: Explicit arenas, clear lifetimes
 
 ## Future Scientific Computing Features
@@ -830,4 +830,4 @@ See [FUTURE_ROADMAP.md](FUTURE_ROADMAP.md) for:
 
 ---
 
-*Eshkol provides a production-grade foundation for scientific computing through deterministic arena memory management, compiler-integrated automatic differentiation, and a numerical-algorithm library implemented in the language itself. The arena system eliminates garbage-collection pauses; the AD system enables natural expression of gradient-based algorithms; and v1.2.1-scale extends both with the exact-numeric tower (bignum / rational / complex), GPU dispatch (Metal + CUDA + XLA), and work-stealing parallel primitives.*
+*Eshkol provides a production-grade foundation for scientific computing through deterministic arena memory management, compiler-integrated automatic differentiation, and a numerical-algorithm library implemented in the language itself. The arena system eliminates garbage-collection pauses, the AD system enables natural expression of gradient-based algorithms, and v1.2.1-scale extends both with the exact-numeric tower (bignum / rational / complex), GPU dispatch (Metal + CUDA + XLA), and work-stealing parallel primitives.*

@@ -46,5 +46,8 @@ jobs:
       - name: Surface counts (report)
         run: python3 scripts/check_surface_counts.py --no-trace
 
+      - name: Structural and source-bound doc-truth invariants
+        run: python3 scripts/check_doc_truth_invariants.py --no-trace
+
       - name: Configure retry wrapper self-test
         run: python3 scripts/cmake_configure_retry.py --self-test

@@ -6,11 +6,11 @@
 → transformer forward pass (W @ x + b) → next state → repeat</code></pre>
 <p>One forward pass = one instruction executed. The transformer’s 12.22 million analytically constructed parameters implement a bounded, arena-backed stack machine with an in-state reverse-mode AD tape. This is verified by running programs three ways and comparing results:</p>
 <ol type="1">
-<li><strong>Reference VM</strong> — C <code>switch(opcode)</code> interpreter</li>
-<li><strong>Simulated transformer</strong> — C functions mirroring the weight matrices</li>
-<li><strong>Matrix forward pass</strong> — actual <code>W @ state + b</code> matmul</li>
+<li><strong>Reference VM</strong>: C <code>switch(opcode)</code> interpreter</li>
+<li><strong>Simulated transformer</strong>: C functions mirroring the weight matrices</li>
+<li><strong>Matrix forward pass</strong>: actual <code>W @ state + b</code> matmul</li>
 </ol>
-<p>All three produce identical results. The current repository artifact verifies 126/126 inline programs and 123/123 traced programs.</p>
+<p>All three produce identical results. The current repository artefact verifies 126/126 inline programs and 123/123 traced programs.</p>
 <hr />
 <h2 id="the-state-vector-d_model--256">The State Vector (d_model = 256)</h2>
 <p>The VM’s bounded runtime state fits in 256 floats:</p>
@@ -60,7 +60,7 @@
 </tr>
 </tbody>
 </table>
-<p>The arena bank is the important memory model point: stack values hold small cell indices, not host pointers. There is no GC heap in the weight artifact.</p>
+<p>The arena bank is the important memory model point: stack values hold small cell indices, not host pointers. There is no GC heap in the weight artefact.</p>
 <hr />
 <h2 id="the-6-layers">The 6 Layers</h2>
 <table>
@@ -110,12 +110,12 @@
 </tbody>
 </table>
 <h3 id="how-op_add-works-in-weights">How OP_ADD Works in Weights</h3>
-<p>The gate neuron fires when <code>opcode == 7</code>. The value neurons compute <code>TOS + SOS</code> and write the result back. This is pure <code>W @ state + b</code> — no C code, no branching, just linear algebra.</p>
-<p>82 of 83 canonical opcodes are weight-encoded in the current bounded artifact. The only external boundary is <code>OP_NATIVE_CALL</code>.</p>
+<p>The gate neuron fires when <code>opcode == 7</code>. The value neurons compute <code>TOS + SOS</code> and write the result back. This is pure <code>W @ state + b</code> (no C code, no branching, just linear algebra).</p>
+<p>82 of 83 canonical opcodes are weight-encoded in the current bounded artefact. The only external boundary is <code>OP_NATIVE_CALL</code>.</p>
 <hr />
 <h2 id="two-tiers-of-execution">Two Tiers of Execution</h2>
-<p><strong>Tier 1: Weight-encoded opcodes</strong> — arithmetic, comparisons, jumps, stack manipulation, bounded arena memory, closures, continuations, type predicates, and the verifier-covered reverse-mode AD tape. Computed entirely through matrix multiplication.</p>
-<p><strong>Tier 2: Native dispatch boundary (IDs 300+)</strong> — <code>OP_NATIVE_CALL</code> carries a native function ID. The transformer detects it and delegates to C:</p>
+<p><strong>Tier 1: Weight-encoded opcodes</strong> covers arithmetic, comparisons, jumps, stack manipulation, bounded arena memory, closures, continuations, type predicates, and the verifier-covered reverse-mode AD tape. Everything in this tier is computed entirely through matrix multiplication.</p>
+<p><strong>Tier 2: Native dispatch boundary (IDs 300+)</strong> routes through <code>OP_NATIVE_CALL</code>, which carries a native function ID. The transformer detects it and delegates to C:</p>
 <table>
 <thead>
 <tr>
@@ -163,10 +163,10 @@ Per-layer: W_Q, W_K, W_V, W_O, W1, b1, W2, b2, ln_gamma, ln_beta</code></pre>
 <hr />
 <h2 id="why-this-matters">Why This Matters</h2>
 <ol type="1">
-<li><p><strong>Programs are differentiable</strong> — execution is matrix multiplication, so you can compute gradients of program behavior with respect to the weights. This enables learning to improve the interpreter itself.</p></li>
-<li><p><strong>The interpreter is a neural network</strong> — weight changes create a different interpreter. One that might execute programs faster or with learned optimizations.</p></li>
-<li><p><strong>Bridging discrete and continuous</strong> — bytecode is discrete (integer opcodes), execution is continuous (float matmul). This is the foundation for differentiable programming at the instruction level.</p></li>
-<li><p><strong>Constructive Turing-completeness proof</strong> — the weight matrices implement a universal stack machine, proving transformer architectures are Turing-complete in a verifiable, constructive way.</p></li>
+<li><p><strong>Programs are differentiable</strong>: execution is matrix multiplication, so you can compute gradients of program behaviour with respect to the weights. This enables learning to improve the interpreter itself.</p></li>
+<li><p><strong>The interpreter is a neural network</strong>: weight changes create a different interpreter. One that might execute programs faster or with learned optimisations.</p></li>
+<li><p><strong>Bridging discrete and continuous</strong>: bytecode is discrete (integer opcodes), execution is continuous (float matmul). This is the foundation for differentiable programming at the instruction level.</p></li>
+<li><p><strong>Constructive Turing-completeness proof</strong>: the weight matrices implement a universal stack machine, proving transformer architectures are Turing-complete in a verifiable, constructive way.</p></li>
 </ol>
 <hr />
 <h2 id="source-files">Source Files</h2>

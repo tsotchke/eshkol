@@ -20,19 +20,12 @@ SHA-256 over relative paths and contents for `lib/stdlib.esk`, its transitive
 `.esk` source closure, the compiler/runtime/JIT ABI sources and configuration,
 and the C/C++/LLVM toolchain versions. CMake tracks those files as configure
 dependencies, so edits regenerate the expected identity before stdlib rebuild.
-The symbol spells out the normalized release and object ABI plus that digest.
+The symbol spells out the normalised release and object ABI plus that digest.
 The compiler emits it into both formats from the shared LLVM module.
 
-Native AOT lookup, REPL bitcode loading, and the REPL object fallback validate
-the embedded symbol before using an artifact. This applies to artifacts found
-through `$ESHKOL_LIB_DIR`, explicit `-L` roots, co-located installs, build
-trees, and system prefixes. A found but unreadable, unstamped, or mismatched
-precompiled artifact is a hard error; the driver does not substitute source
-after detecting an incompatible artifact. When no precompiled artifact exists,
-JIT and AOT retain their source compilation paths, including source-only and
-bootstrap builds.
+Native AOT lookup, REPL bitcode loading, and the REPL object fallback validate the embedded symbol before using an artefact. This applies to artefacts found through `$ESHKOL_LIB_DIR`, explicit `-L` roots, co-located installs, build trees, and system prefixes. A found but unreadable, unstamped, or mismatched precompiled artefact is a hard error. The driver does not substitute source after detecting an incompatible artefact. When no precompiled artefact exists, JIT and AOT retain their source compilation paths, including source-only and bootstrap builds.
 
 Packages built before this guard do not have the symbol and must be rebuilt or
 reinstalled as a matching release. This check detects accidental mixing of
 releases, stdlib sources, and object ABIs. It is an identity consistency check,
-not cryptographic authentication against deliberate artifact modification.
+not cryptographic authentication against deliberate artefact modification.

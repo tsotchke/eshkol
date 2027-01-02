@@ -174,6 +174,12 @@ REGISTERED_DOCS = [
     "docs/COMPLETE_LANGUAGE_SPECIFICATION.md",
     "docs/ESHKOL_LANGUAGE_GUIDE.md",
     "docs/ESHKOL_QUICK_REFERENCE.md",
+    # 2027-01-02 doc-drift audit: these three also assert live canonical
+    # surface/builtin counts with no commit pinned and silently drifted to
+    # v1.4.0 counts (1,702 / 1,144) because they were outside REGISTERED_DOCS.
+    "docs/DESIGN.md",
+    "docs/vision/PURPOSE_AND_VISION.md",
+    "press/ESHKOL_PRESS_INFORMATION_SHEET.md",
 ]
 
 # Each pattern has exactly one capturing group unless noted; a pattern with
@@ -188,6 +194,8 @@ SURFACE_TOTAL_PATTERNS = [
     re.compile(r"\(([0-9,]+) constructs including"),
     re.compile(r"([0-9,]+)\s+is the enforced floor"),
     re.compile(r"baseline_surface_total[\"']?\s*[:=]\s*\*{0,2}([0-9,]+)\*{0,2}"),
+    re.compile(r"Canonical total:\s*\*{0,2}([0-9,]+)\*{0,2}\s+declared constructs"),
+    re.compile(r"baseline_surface_total\s+([0-9,]+)"),
 ]
 
 BUILTINS_TOTAL_PATTERNS = [
@@ -196,6 +204,9 @@ BUILTINS_TOTAL_PATTERNS = [
     re.compile(r"special forms,\s*([0-9,]+) builtins"),
     re.compile(r"\(([0-9,]+)\s*builtins \+ [0-9,]+ special forms"),
     re.compile(r"builtins_total[\"']?\s*[:=]\s*\*{0,2}([0-9,]+)\*{0,2}"),
+    re.compile(r"([0-9,]+)\s+builtins?\s+on\s+an?\s+[0-9,]+-construct"),
+    re.compile(r"[0-9,]+-construct\s+language\s+surface\s+and\s+\*{0,2}([0-9,]+)\*{0,2}\s+builtins\b"),
+    re.compile(r"builtins_total\s+([0-9,]+)"),
 ]
 
 CTEST_PATTERNS = [
@@ -316,6 +327,17 @@ RELEASE_DATE_ANCHORS = ["README.md", "RELEASE_NOTES.md", "CHANGELOG.md", "ROADMA
 # They are graded as text so a stale mirror cannot ship a superseded date or
 # status; they are never rewritten by --sync, only regenerated.
 SITE_MIRROR_DIR = os.path.join("site", "static", "content")
+
+# Repo-wide roots scanned for stray live `<!-- release-record:* -->` spans in
+# Markdown docs outside RELEASE_DOCS (excluding fenced code blocks, docs/api/,
+# and docs/reports/). "." scans top-level *.md (non-recursively) plus docs/ and
+# press/ recursively. Prevents a live marker in an unregistered file (or left
+# behind in a historical paragraph) from silently rotting across releases.
+UNREGISTERED_SPAN_SCAN_ROOTS = [".", "docs", "press"]
+_FENCED_BLOCK_RE = re.compile(
+    r"(?m)^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]{0,3}\1[ \t]*$"
+)
+_RECORD_SPAN_OPEN_RE = re.compile(r"<!-- release-record:(?P<key>[a-z-]+) -->")
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
@@ -580,6 +602,78 @@ def check_release_doc(doc_rel: str, record: dict, *, mirror: bool = False) -> tu
     return findings, edits
 
 
+def check_unregistered_release_spans(record: dict) -> list[dict]:
+    """Grade live `<!-- release-record:* -->` spans in any Markdown doc outside RELEASE_DOCS.
+
+    Report-only (never proposed for `--sync`): a live marker outside RELEASE_DOCS
+    is often a historical paragraph that must not be overwritten with the current
+    release's numbers, or a new live doc that should be registered explicitly.
+    Fenced code blocks are masked so illustrative examples are ignored, while
+    unclosed `<!-- release-record:KEY -->` markers are flagged as malformed.
+    """
+    registered = {os.path.normpath(d).replace(os.sep, "/") for d in RELEASE_DOCS}
+    findings: list[dict] = []
+    candidates: list[str] = []
+    for root_rel in UNREGISTERED_SPAN_SCAN_ROOTS:
+        full = os.path.join(REPO_ROOT, root_rel)
+        if root_rel == ".":
+            for fn in sorted(os.listdir(REPO_ROOT)):
+                if fn.endswith(".md") and os.path.isfile(os.path.join(REPO_ROOT, fn)):
+                    candidates.append(fn)
+        elif os.path.isfile(full) and full.endswith(".md"):
+            candidates.append(os.path.relpath(full, REPO_ROOT).replace(os.sep, "/"))
+        elif os.path.isdir(full):
+            for dirpath, dirnames, filenames in os.walk(full):
+                dirnames[:] = sorted(d for d in dirnames if d not in (".git", "build"))
+                for fn in sorted(filenames):
+                    if not fn.endswith(".md"):
+                        continue
+                    rel = os.path.relpath(os.path.join(dirpath, fn), REPO_ROOT).replace(os.sep, "/")
+                    if rel.startswith(("docs/api/", "docs/reports/")):
+                        continue
+                    candidates.append(rel)
+
+    for doc_rel in sorted(set(candidates)):
+        if doc_rel in registered:
+            continue
+        path = os.path.join(REPO_ROOT, doc_rel)
+        try:
+            text = open(path, "r", encoding="utf-8").read()
+        except OSError:
+            continue
+        if "<!-- release-record:" not in text:
+            continue
+        masked = _FENCED_BLOCK_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+        matched_starts: set[int] = set()
+        for m in RECORD_SPAN_RE.finditer(masked):
+            matched_starts.add(m.start())
+            expected = render_record_span(m.group("key"), record)
+            if expected is None:
+                findings.append({
+                    "doc": doc_rel, "quantity": "record_span",
+                    "line": _line_of(text, m.start()),
+                    "found": m.group("key"), "expected": "a known release-record key",
+                    "snippet": m.group(0)[:120],
+                })
+            elif m.group("body") != expected:
+                findings.append({
+                    "doc": doc_rel, "quantity": "record_span",
+                    "line": _line_of(text, m.start("body")),
+                    "found": m.group("body"), "expected": expected,
+                    "snippet": m.group(0)[:160],
+                })
+        for m_open in _RECORD_SPAN_OPEN_RE.finditer(masked):
+            if m_open.start() not in matched_starts:
+                findings.append({
+                    "doc": doc_rel, "quantity": "record_span",
+                    "line": _line_of(text, m_open.start()),
+                    "found": "unclosed release-record span",
+                    "expected": "matching <!-- /release-record --> closing tag",
+                    "snippet": m_open.group(0)[:120],
+                })
+    return findings
+
+
 def site_mirrors() -> list[str]:
     """Generated HTML pages whose Markdown source is a registered release doc.
 
@@ -727,6 +821,7 @@ def run_gate(ctest_log: str | None, parity_log: str | None,
         findings, edits = check_release_doc(doc_rel, record)
         all_findings.extend(findings)
         all_edits.extend(edits)
+    all_findings.extend(check_unregistered_release_spans(record))
     for doc_rel in site_mirrors():
         findings, _ = check_release_doc(doc_rel, record, mirror=True)
         for item in findings:
@@ -783,13 +878,15 @@ def self_test() -> bool:
 
         global COVERAGE_POLICY_PATH, LANGUAGE_SURFACE_PATH, REGISTERED_DOCS
         global RELEASE_RECORD_PATH, RELEASE_DOCS, RELEASE_DATE_ANCHORS, SITE_MIRROR_DIR
+        global UNREGISTERED_SPAN_SCAN_ROOTS
         real_policy, real_manifest, real_docs = COVERAGE_POLICY_PATH, LANGUAGE_SURFACE_PATH, REGISTERED_DOCS
-        real_release = (RELEASE_RECORD_PATH, RELEASE_DOCS, RELEASE_DATE_ANCHORS, SITE_MIRROR_DIR)
+        real_release = (RELEASE_RECORD_PATH, RELEASE_DOCS, RELEASE_DATE_ANCHORS, SITE_MIRROR_DIR, UNREGISTERED_SPAN_SCAN_ROOTS)
         COVERAGE_POLICY_PATH, LANGUAGE_SURFACE_PATH = policy_path, manifest_path
         # The count fixtures below must not depend on the real release docs.
         RELEASE_RECORD_PATH = os.path.join(tmp_dir, "release_record.json")
         RELEASE_DOCS, RELEASE_DATE_ANCHORS = [], []
         SITE_MIRROR_DIR = os.path.relpath(os.path.join(tmp_dir, "no-site"), REPO_ROOT)
+        UNREGISTERED_SPAN_SCAN_ROOTS = []
 
         def write_record(**overrides) -> None:
             record = {"schema": "eshkol.release-record.v1", "previous_tag": "v1.3.5-evolve", "tag": "v1.3.9-evolve", "release_date": "2031-03-04", "status": "SHIPPED",
@@ -812,6 +909,16 @@ def self_test() -> bool:
              "a 1,106-construct canonical language surface.\n", False),
             ("red_multiline_surface_stale",
              "the declared language surface is\n**1,106** constructs.\n", False),
+            ("red_canonical_total_heading_stale",
+             "### **Canonical total: 1,106 declared constructs**\n", False),
+            ("red_source_comment_surface_stale",
+             "<!-- source: coverage_policy.json (baseline_surface_total 1106); builtins_total 1041 -->\n", False),
+            ("red_source_comment_builtins_stale",
+             "<!-- source: coverage_policy.json (baseline_surface_total 1107); builtins_total 1040 -->\n", False),
+            ("red_builtins_on_construct_stale",
+             "Expanded standard library (1,040 builtins on a 1,107-construct canonical surface)\n", False),
+            ("red_press_surface_and_builtins_stale",
+             "The canonical totals are a 1,107-construct language surface and 1,040 builtins.\n", False),
             ("green_no_claim_at_all",
              "this doc says nothing about the surface count.\n", True),
         ]
@@ -1029,8 +1136,43 @@ def self_test() -> bool:
         print(f"  [{'OK' if ok else 'GATE IS BROKEN'}] stale_generated_mirror_fails: "
               f"passed={result['passed']}")
 
+        # Unregistered doc carrying a live release-record span must be graded,
+        # while a fenced code example must be ignored.
+        SITE_MIRROR_DIR = os.path.relpath(os.path.join(tmp_dir, "no-site"), REPO_ROOT)
+        RELEASE_DOCS, RELEASE_DATE_ANCHORS = [], []
+        extra_dir = os.path.join(tmp_dir, "extra-docs")
+        os.makedirs(extra_dir)
+        UNREGISTERED_SPAN_SCAN_ROOTS = [os.path.relpath(extra_dir, REPO_ROOT)]
+        write_record(vm_parity_total=340)
+        extra_doc = os.path.join(extra_dir, "EXTRA.md")
+        with open(extra_doc, "w", encoding="utf-8") as handle:
+            handle.write("Live span: <!-- release-record:vm-parity -->VM parity differential **338/338**<!-- /release-record -->.\n")
+        res_bad = run_gate(ctest_log=None, parity_log=None)
+        ok = (
+            res_bad["passed"] is False
+            and any(f["quantity"] == "record_span" for f in res_bad["findings"])
+            and not res_bad["edits"]
+        )
+        all_ok = all_ok and ok
+        print(f"  [{'OK' if ok else 'GATE IS BROKEN'}] unregistered_doc_stale_release_span_report_only: "
+              f"passed={res_bad['passed']}, edits={len(res_bad['edits'])}")
+        with open(extra_doc, "w", encoding="utf-8") as handle:
+            handle.write("Malformed: <!-- release-record:vm-parity -->VM parity differential **340/340**\n")
+        res_unclosed = run_gate(ctest_log=None, parity_log=None)
+        ok = res_unclosed["passed"] is False and any(f["quantity"] == "record_span" for f in res_unclosed["findings"])
+        all_ok = all_ok and ok
+        print(f"  [{'OK' if ok else 'GATE IS BROKEN'}] unregistered_doc_unclosed_release_span_fails: "
+              f"passed={res_unclosed['passed']}")
+        with open(extra_doc, "w", encoding="utf-8") as handle:
+            handle.write("Example:\n```\n<!-- release-record:vm-parity -->VM parity differential **338/338**<!-- /release-record -->\n```\n")
+        res_fenced = run_gate(ctest_log=None, parity_log=None)
+        ok = res_fenced["passed"] is True
+        all_ok = all_ok and ok
+        print(f"  [{'OK' if ok else 'GATE IS BROKEN'}] fenced_example_release_span_ignored: "
+              f"passed={res_fenced['passed']}")
+
         COVERAGE_POLICY_PATH, LANGUAGE_SURFACE_PATH, REGISTERED_DOCS = real_policy, real_manifest, real_docs
-        RELEASE_RECORD_PATH, RELEASE_DOCS, RELEASE_DATE_ANCHORS, SITE_MIRROR_DIR = real_release
+        RELEASE_RECORD_PATH, RELEASE_DOCS, RELEASE_DATE_ANCHORS, SITE_MIRROR_DIR, UNREGISTERED_SPAN_SCAN_ROOTS = real_release
 
     if all_ok:
         print("self-test: PASS — matching claims pass, any stale claim in any registered "

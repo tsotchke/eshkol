@@ -59,9 +59,7 @@ Parallel reduction with an associative binary operator:
 ;; => 3628800
 ```
 
-The operator MUST be associative: `(op (op a b) c) = (op a (op b c))`.
-Addition, multiplication, min, max are all associative. Subtraction is NOT
-— `parallel-fold` with `-` will give wrong results.
+The operator MUST be associative: `(op (op a b) c) = (op a (op b c))`. Addition, multiplication, min, max are all associative. Subtraction is NOT, and `parallel-fold` with `-` will give wrong results.
 
 ---
 
@@ -113,9 +111,9 @@ overlap:
 All three primitives use the same work-stealing thread pool:
 
 - **Thread count** = number of CPU cores (auto-detected)
-- **Work stealing** — idle threads steal tasks from busy threads' queues
-- **Arena memory** — each thread has its own arena region, merged on join
-- **No GC pressure** — parallel computation is deterministic, zero GC
+- **Work stealing**: idle threads steal tasks from busy threads' queues
+- **Arena memory**: each thread has its own arena region, merged on join
+- **No GC pressure**: parallel computation is deterministic, zero GC
 
 ---
 

@@ -36,7 +36,7 @@
 </ul>
 <hr />
 <h2 id="overview-two-types-of-arrays">Overview: Two Types of Arrays</h2>
-<p>Eshkol supports <strong>two distinct array types</strong>, each optimized for different use cases:</p>
+<p>Eshkol supports <strong>two distinct array types</strong>, each optimised for different use cases:</p>
 <table>
 <colgroup>
 <col style="width: 21%" />
@@ -143,7 +143,7 @@
 <p><strong>v1.4.0-connection:</strong> in addition to the double-element tensors described below, tensors of dtype <code>exact</code> carry exact rational elements through arithmetic and AD (ADR-0058), extending the numeric tower’s exactness guarantees into tensor computation. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/EXACT_ARITHMETIC.md" target="_blank" rel="noopener noreferrer">EXACT_ARITHMETIC.md</a>.</p>
 </blockquote>
 <p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/tensor_codegen.cpp</code></a> (2,012-line dispatcher; thirteen <code>tensor_*_codegen.cpp</code> siblings after the v1.2 split)</p>
-<p>Tensors are <strong>N-dimensional numeric arrays</strong> optimized for scientific computing:</p>
+<p>Tensors are <strong>N-dimensional numeric arrays</strong> optimised for scientific computing:</p>
 <h3 id="creation-1">Creation</h3>
 <pre class="scheme"><code>;; zeros: create tensor filled with 0.0
 (zeros 10)              ; 1D: shape [10]
@@ -256,7 +256,7 @@ Row-major (C-style) ordering for cache efficiency</code></pre>
 <p><strong>Tensors:</strong> - Cache-friendly (contiguous doubles) - SIMD-vectorizable - Suitable for: linear algebra, numerical algorithms, ML</p>
 <h3 id="when-to-use-each">When to Use Each</h3>
 <p>Use <strong>Scheme vectors</strong> when: - Elements have different types - Implementing data structures (stacks, queues) - Building collections of mixed values</p>
-<p>Use <strong>tensors</strong> when: - All elements are numeric - Performing linear algebra - Computing gradients - Optimizing for cache/SIMD</p>
+<p>Use <strong>tensors</strong> when: - All elements are numeric - Performing linear algebra - Computing gradients - Optimising for cache/SIMD</p>
 <hr />
 <h2 id="tensor-acceleration">Tensor Acceleration</h2>
 <h3 id="1-cost-model-dispatch">1. Cost Model Dispatch</h3>
@@ -338,7 +338,7 @@ total_ns   = overhead_ns + compute_ns</code></pre>
 <li><strong>Small to large matrices</strong> (17 to 1B output elements): cBLAS via Apple Accelerate AMX. Even at 225M elements (15000x15000), cBLAS achieves 1100+ GFLOPS.</li>
 <li><strong>Super-massive matrices</strong> (&gt;= 1B output elements, ~31600x31600): the cost model is invoked and GPU dispatch is considered. The GPU matmul threshold defaults to <code>g_gpu_matmul_threshold = 1000000000</code> (line 71).</li>
 </ul>
-<p>The critical insight is that GPU is almost never faster for double-precision: sf64 (softfloat f64 emulation on Metal compute shaders) peaks at ~200 GFLOPS, while Apple Accelerate AMX achieves ~1100 GFLOPS natively. GPU dispatch only wins when the matrix is so large that the 200 microsecond overhead is amortized over enough elements to exploit GPU parallelism.</p>
+<p>The critical insight is that GPU is almost never faster for double-precision: sf64 (softfloat f64 emulation on Metal compute shaders) peaks at ~200 GFLOPS, while Apple Accelerate AMX achieves ~1100 GFLOPS natively. GPU dispatch only wins when the matrix is so large that the 200 microsecond overhead is amortised over enough elements to exploit GPU parallelism.</p>
 <p><strong>Environment variables for tuning:</strong></p>
 <ul>
 <li><code>ESHKOL_BLAS_PEAK_GFLOPS</code> – override measured BLAS peak throughput (line 163)</li>
@@ -356,8 +356,8 @@ total_ns   = overhead_ns + compute_ns</code></pre>
                                                         options:MTLResourceStorageModeShared
                                                     deallocator:nil];</code></pre>
 <p>If <code>newBufferWithBytesNoCopy</code> fails (typically because the pointer is not page-aligned), the fallback path allocates a new <code>MTLResourceStorageModeShared</code> buffer and copies the data with <code>memcpy</code> (<code>gpu_memory.mm:2633-2636</code>).</p>
-<p>The unified memory flag is detected at initialization: <code>g_metal_unified_memory = [g_metal_device supportsFamily:MTLGPUFamilyApple1]</code> (line 749). On Apple Silicon, this is always true, meaning Metal buffers with <code>StorageModeShared</code> share the same physical memory as CPU allocations – no DMA transfer occurs.</p>
-<p><strong>Result marshaling:</strong></p>
+<p>The unified memory flag is detected at initialisation: <code>g_metal_unified_memory = [g_metal_device supportsFamily:MTLGPUFamilyApple1]</code> (line 749). On Apple Silicon, this is always true, so Metal buffers with <code>StorageModeShared</code> share the same physical memory as CPU allocations and no DMA transfer occurs.</p>
+<p><strong>Result marshalling:</strong></p>
 <p>After GPU kernel execution, results are available in the output buffer immediately (unified memory). If the output buffer was allocated via fallback (host_ptr diverged from original pointer), an explicit <code>memcpy</code> copies results back (<code>blas_backend.cpp</code>):</p>
 <pre class="cpp"><code>if (buf_c.host_ptr != (void*)C) {
     memcpy((void*)C, buf_c.host_ptr, M * N * sizeof(double));
@@ -367,7 +367,7 @@ total_ns   = overhead_ns + compute_ns</code></pre>
 <h3 id="3-xla-integration">3. XLA Integration</h3>
 <p>The XLA layer provides a high-level runtime for tensor operations that internally dispatches to GPU, BLAS, or SIMD depending on tensor size. XLA dispatch is governed by a threshold of <strong>100,000 elements</strong> (~316x316 matrix), configurable via <code>ESHKOL_XLA_THRESHOLD</code> (defined in <code>lib/backend/xla/xla_codegen.cpp</code>).</p>
 <p><strong>Dispatch hierarchy at codegen time</strong> (from <code>tensor_codegen.cpp</code>):</p>
-<p>The LLVM codegen emits a size check: if <code>total_elements &gt;= xla_get_threshold()</code>, it calls the XLA C runtime function; otherwise, it uses inline SIMD code. Each XLA runtime function then internally checks <code>eshkol_gpu_should_use(num_elements)</code> (which tests <code>num_elements &gt;= g_gpu_threshold</code>, default 100K from <code>gpu_memory.mm:46</code>) before attempting GPU dispatch.</p>
+<p>The LLVM codegen emits a size check. If <code>total_elements &gt;= xla_get_threshold()</code>, it calls the XLA C runtime function. Otherwise, it uses inline SIMD code. Each XLA runtime function then internally checks <code>eshkol_gpu_should_use(num_elements)</code> (which tests <code>num_elements &gt;= g_gpu_threshold</code>, default 100K from <code>gpu_memory.mm:46</code>) before attempting GPU dispatch.</p>
 <p><strong>Operations with XLA runtime paths</strong> (from <code>xla_runtime.cpp</code>):</p>
 <table>
 <colgroup>
@@ -553,14 +553,14 @@ total_ns   = overhead_ns + compute_ns</code></pre>
 <p><strong>Gradient accumulation:</strong> <code>eshkol_accumulate_tensor_grad()</code> (line 1059) implements element-wise <code>tensor_gradient[i] += grad[i]</code>. If the node’s <code>tensor_gradient</code> is NULL, it allocates and zero-fills before accumulating. This supports multiple upstream consumers contributing gradients to the same tensor.</p>
 <p><strong>Gradient seeding:</strong> <code>eshkol_seed_tensor_gradient()</code> (line 678) fills the output node’s gradient with all-ones (<code>dL/dL = 1.0</code>) to initiate backpropagation.</p>
 <h3 id="5-reshape-semantics">5. Reshape Semantics</h3>
-<p>Reshape in Eshkol is a <strong>zero-copy</strong> operation. The implementation (<code>tensor_codegen.cpp</code>) allocates only a new tensor struct header and dimension array via the arena allocator; the <code>elements</code> pointer is reused from the source tensor without copying element data.</p>
+<p>Reshape in Eshkol is a <strong>zero-copy</strong> operation. The implementation (<code>tensor_codegen.cpp</code>) allocates only a new tensor struct header and dimension array via the arena allocator. The <code>elements</code> pointer is reused from the source tensor without copying element data.</p>
 <p>The key line is at <code>tensor_codegen.cpp</code>:</p>
 <pre class="cpp"><code>// Field 2: elements pointer (reused from source - no copy for reshape)
 ctx_.builder().CreateStore(src_elements_ptr, elements_field_ptr);</code></pre>
 <p>This means reshape creates a new tensor struct <code>{dims_ptr, ndim, elements, total}</code> where <code>elements</code> points directly into the original tensor’s data buffer. The new dimensions array is allocated separately via <code>arena_alloc</code> and populated with the requested shape.</p>
 <p><strong>Stride computation:</strong> Eshkol tensors use row-major (C-contiguous) layout. Strides are computed implicitly at access time rather than stored explicitly. For a tensor with shape <code>[d0, d1, ..., d(n-1)]</code>, the stride for dimension <code>i</code> is <code>total_elements / product(d0..di)</code>, computed via division during <code>tensor-get</code> (line 364):</p>
 <pre class="cpp"><code>llvm::Value* stride_i = ctx_.builder().CreateUDiv(total_elements, prod_dims_next);</code></pre>
-<p><strong>Contiguity requirement:</strong> Because reshape reuses the element pointer without copying, it relies on the source tensor being contiguous in memory. All Eshkol tensors are contiguous at creation – there is no explicit stride array in the tensor struct, so non-contiguous views (as might result from slicing with strides) are not possible. A <code>tensor-get</code> with fewer indices than dimensions returns a contiguous sub-tensor (a view) whose <code>elements</code> pointer is offset into the original (line 458):</p>
+<p><strong>Contiguity requirement:</strong> Because reshape reuses the element pointer without copying, it relies on the source tensor being contiguous in memory. All Eshkol tensors are contiguous at creation, and the tensor struct lacks an explicit stride array, so non-contiguous views (such as would result from slicing with strides) are not possible. A <code>tensor-get</code> with fewer indices than dimensions returns a contiguous sub-tensor view whose <code>elements</code> pointer is offset into the original (line 458):</p>
 <pre class="cpp"><code>llvm::Value* slice_start = ctx_.builder().CreateGEP(
     ctx_.int64Type(), elements_ptr, linear_offset);</code></pre>
 <p><strong>Input validation:</strong> Reshape supports three argument forms: 1. Individual dimension arguments: <code>(reshape tensor 3 3)</code> 2. List argument: <code>(reshape tensor (list 3 3 2))</code> 3. Tensor-of-dimensions: <code>(reshape tensor #(3 3 2))</code></p>

@@ -122,14 +122,7 @@ Under `--strict-types` the same program stops at compile time:
      ERROR: Refusing to generate code for a program with type errors (--strict-types)
 ```
 
-Two families of diagnostics are errors in every mode. **Linearity**: using a
-linear value such as a `Qubit` twice, or dropping it, is a compile-time error
-even without `--strict-types`, because no run-time check could recover from it.
-See [the language guide](../ESHKOL_LANGUAGE_GUIDE.md) for the linear types.
-**Dependent types** (ADR 0042): a program that writes a dependent type -- a
-length-indexed `(vector real n)`, a `Pi` or `Sigma`, a universe, a
-`define-type` family with declared parameter sorts -- states an obligation, and
-one that provably fails is a compile-time error:
+Two families of diagnostics are errors in every mode. **Linearity**: using a linear value such as a `Qubit` twice, or dropping it, is a compile-time error even without `--strict-types`, because no run-time check could recover from it. See [the language guide](../ESHKOL_LANGUAGE_GUIDE.md) for the linear types. **Dependent types** (ADR 0042): a program that writes a dependent type (a length-indexed `(vector real n)`, a `Pi` or `Sigma`, a universe, a `define-type` family with declared parameter sorts) states an obligation, and one that provably fails is a compile-time error:
 
 ```console
 [ERROR] Type error: argument 2 of 'dot': expected (vector Float64 3), got (vector Value 2) (line 15:37)
@@ -141,10 +134,7 @@ is accepted where a length-indexed vector is expected, in both modes.
 
 ### The checking direction
 
-An expected type is checked tail by tail: each branch of an `if`, `cond`,
-`case`, `when` or `unless`, and the last expression of a body, must fit it on
-its own. The join of two branches can be `Value`, which fits anything; the
-branch that does not fit is reported where it is:
+An expected type is checked tail by tail. Each branch of an `if`, `cond`, `case`, `when` or `unless`, and the last expression of a body, must fit it on its own. The join of two branches can be `Value`, which fits anything. The branch that does not fit is reported where it is:
 
 ```console
 [WARN] Type warning: result of 'f': expected Int64, got String (line 12:7)
@@ -312,12 +302,7 @@ says nothing about the signature.
 
 ## 6. Branches join
 
-The type of an expression with several branches is the **join** of the branch
-types: the most specific type that every branch fits. Two strings join to
-`String`; an exact integer and a flonum join to `Number`; a number and a string
-have nothing more specific in common than `Value`. The rule is the same for
-`if`, `cond`, `case`, `match`, `when`, `unless`, `and` and `or`, so rewriting an
-`if` as a `cond` cannot change a program's types.
+The type of an expression with several branches is the **join** of the branch types. This is the most specific type that every branch fits. Two strings join to `String`. An exact integer and a flonum join to `Number`. A number and a string have nothing more specific in common than `Value`. The rule is the same for `if`, `cond`, `case`, `match`, `when`, `unless`, `and` and `or`. Therefore rewriting an `if` as a `cond` cannot change a program's types.
 
 ```scheme
 (define (pick flag) (if flag 1 2.5))

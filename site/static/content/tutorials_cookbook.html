@@ -112,7 +112,7 @@
 <pre class="scheme"><code>(define (compose f g) (lambda (x) (f (g x))))
 (define inc-double (compose (lambda (x) (* x 2)) (lambda (x) (+ x 1))))
 (inc-double 3)  ;; =&gt; 8</code></pre>
-<p><strong>Memoize:</strong></p>
+<p><strong>Memoise:</strong></p>
 <pre class="scheme"><code>(define (memo f)
   (let ((cache &#39;()))
     (lambda (x)

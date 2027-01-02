@@ -14,7 +14,7 @@
 
 ## Overview
 
-Eshkol provides first-class functions with full closure support, enabling functional programming patterns while maintaining C-level performance through LLVM compilation. Functions are values that can be passed, returned, and composed freely.
+Eshkol provides first-class functions with full closure support, which allows functional programming patterns while maintaining C-level performance through LLVM compilation. Functions are values that can be passed, returned, and composed freely.
 
 **Key properties:**
 - Lexical scoping with closure capture
@@ -410,20 +410,20 @@ Closures are arena-allocated and persist until arena reset. For long-running pro
 
 ### 1. AD-Aware Closure Calls
 
-The `codegenClosureCall` function (starting at line 4723 of `lib/backend/llvm_codegen.cpp`) is the central dispatch mechanism for calling closures at runtime. It generates a substantial amount of LLVM IR -- typically **15 or more basic blocks** -- because it must handle multiple orthogonal concerns in a single dispatch:
+The `codegenClosureCall` function (starting at line 4723 of `lib/backend/llvm_codegen.cpp`) is the central dispatch mechanism for calling closures at runtime. It generates a substantial amount of LLVM IR, typically **15 or more basic blocks**, because it must handle multiple orthogonal concerns in a single dispatch:
 
 **Basic block breakdown of `codegenClosureCall`:**
 
 1. **Type dispatch** (3 blocks): `call_closure` / `call_direct` / `call_merge` -- branch on whether the tagged value is a CALLABLE type or a direct function pointer.
 2. **Continuation short-circuit** (3 blocks): Check the closure header subtype for `CALLABLE_SUBTYPE_CONTINUATION`. If so, load the jmp_buf, store the return value, unwind the dynamic-wind stack, and `longjmp` back. This path ends with `CreateUnreachable`.
 3. **Builtin arithmetic detection** (9 blocks): For each of +, -, *, /, check if the closure wraps a builtin arithmetic function by comparing function pointers. If so, dispatch to `polymorphicAdd`/`Sub`/`Mul`/`Div` which handle type-heterogeneous operands (int+double, bignum+rational, etc.). Each arithmetic path branches to `merge_bb`.
-4. **Environment null check** (3 blocks): `env_null` / `env_valid` / `env_checked` -- closures with zero captures have a null environment pointer. The null path reads arity and variadic flag directly from the closure struct layout (offset 33 for `input_arity`, offset 34 for `flags`). The valid path loads `packed_info` from the environment (format: bits 0-31 = num_captures, bits 32-47 = fixed_params, bit 63 = is_variadic).
+4. **Environment null check** (3 blocks): `env_null` / `env_valid` / `env_checked`. Closures with zero captures have a null environment pointer. The null path reads arity and variadic flag directly from the closure struct layout (offset 33 for `input_arity`, offset 34 for `flags`). The valid path loads `packed_info` from the environment (format: bits 0-31 = num_captures, bits 32-47 = fixed_params, bit 63 = is_variadic).
 5. **Variadic dispatch** (33+ blocks): If `is_variadic`, build a rest list by consing arguments right-to-left, then dispatch on the fixed-parameter count. Every arm passes the user arguments, the rest list, and the addresses of the first 64 capture slots.
-6. **Non-variadic dispatch** (33+ blocks): One arm per argument count; every arm passes the user arguments and the addresses of the first 64 capture slots. A procedure body with at most 64 captures is the closure's code address and reads its slots from those arguments; a larger body is reached through an entry function that receives the address of slot 0 and forwards every slot address, so the call site never switches on the capture count. Includes arity mismatch padding (up to `MAX_CALL_ARGS = 4`).
+6. **Non-variadic dispatch** (33+ blocks): One arm per argument count, and every arm passes the user arguments and the addresses of the first 64 capture slots. A procedure body with at most 64 captures is the closure's code address and reads its slots from those arguments. A larger body is reached through an entry function that receives the address of slot 0 and forwards every slot address, so the call site never switches on the capture count. Includes arity mismatch padding (up to `MAX_CALL_ARGS = 4`).
 7. **Direct function path** (1-2 blocks): For non-closure callable values, cast the tagged value's data to a function pointer and call directly.
 8. **Merge block**: PHI node collecting results from all paths.
 
-**Why this matters for PHI nodes:** LLVM PHI nodes require that each predecessor basic block appears exactly once and that the PHI dominates all its uses. When `codegenClosureCall` is placed inside a loop body, it inserts all of the above blocks between the loop header and the loop latch. A PHI node at the loop header that was supposed to reference `loop_body` as a predecessor now has a broken CFG because `loop_body` no longer branches back to the header -- instead, one of 30+ switch-case blocks does.
+**Why this matters for PHI nodes:** LLVM PHI nodes require that each predecessor basic block appears exactly once and that the PHI dominates all its uses. When `codegenClosureCall` is placed inside a loop body, it inserts all of the above blocks between the loop header and the loop latch. A PHI node at the loop header that was supposed to reference `loop_body` as a predecessor now has a broken CFG because `loop_body` no longer branches back to the header. Instead, one of 30+ switch-case blocks does.
 
 **The alloca+store/load pattern:** The proven fix (used in `string-for-each`, `string-map`, `vector-for-each`, `vector-map`, `codegenReduce`, and `mapWithClosure`) is to replace loop counter PHI nodes with stack allocations:
 
@@ -451,7 +451,7 @@ loop_header:
 
 LLVM's `mem2reg` pass promotes these allocas back to SSA registers when possible, so there is no performance penalty.
 
-**Dual number propagation through closure calls:** When `codegenDerivative` encounters a function parameter (not a known lambda), it falls through to a runtime dispatch path. The function argument is packed as a native mixed-mode dual-jet tagged value (`ESHKOL_VALUE_DUAL_NUMBER`), heap-allocated via the arena (64 bytes for the eight doubles). This tagged value is passed through `codegenClosureCall` like any other argument. The called function, if AD-aware, checks for dual number inputs and propagates tangents through its operations. The result is unpacked with `unpackDualFromTaggedValue` and the tangent component (field 1 of the dual struct) is extracted as the derivative; nested passes retain the remaining jet fields.
+**Dual number propagation through closure calls:** When `codegenDerivative` encounters a function parameter (not a known lambda), it falls through to a runtime dispatch path. The function argument is packed as a native mixed-mode dual-jet tagged value (`ESHKOL_VALUE_DUAL_NUMBER`), heap-allocated via the arena (64 bytes for the eight doubles). This tagged value is passed through `codegenClosureCall` like any other argument. The called function, if AD-aware, checks for dual number inputs and propagates tangents through its operations. The result is unpacked with `unpackDualFromTaggedValue` and the tangent component (field 1 of the dual struct) is extracted as the derivative. Nested passes retain the remaining jet fields.
 
 This means dual numbers flow through the standard closure calling convention without modification: they are tagged values like any other, and the closure dispatch mechanism (capture count switch, variadic rest list, etc.) is completely agnostic to whether the payload is an int64, double, dual number, or any other type. The AD awareness resides entirely in the arithmetic operations that inspect the type tag and dispatch to `dualAdd`, `dualMul`, etc.
 
@@ -472,14 +472,14 @@ struct eshkol_parallel_map_task {
 };
 ```
 
-The `closure_ptr` is the raw pointer to the `eshkol_closure_t` struct on the arena heap. This pointer is **shared** across all worker threads -- the closure itself is not copied. The LLVM-generated `__parallel_map_worker` function runs on worker threads and reconstructs tagged values from these i64 fields, then calls `__eshkol_call_unary_closure` which performs the same capture-count dispatch as `codegenClosureCall`.
+The `closure_ptr` is the raw pointer to the `eshkol_closure_t` struct on the arena heap. This pointer is **shared** across all worker threads, and the closure itself is not copied. The LLVM-generated `__parallel_map_worker` function runs on worker threads and reconstructs tagged values from these i64 fields, then calls `__eshkol_call_unary_closure`, which performs the same capture-count dispatch as `codegenClosureCall`.
 
 **Captured environments are shared, not copied:** When multiple parallel workers receive the same `closure_ptr`, they all read from the same environment pointer (offset 8 in the closure struct), which points to the same captures array on the arena. This means:
 
 - **Immutable captures** (the common case) are safe: all workers read the same tagged values from the same memory locations. Since captures are passed as pointers to tagged values in the environment (`&cap[0]`, `&cap[1]`, ...), and workers only load from these pointers, there are no data races.
 - **Mutable captures** (via `set!` on captured variables) are **not thread-safe**. The "MUTABLE CAPTURE FIX" pattern throughout the codebase passes pointers to capture slots rather than copies of their values. If a closure captured via `set!` modifies a captured variable, and that closure runs on multiple threads via `parallel-map`, the writes to the capture slot are unprotected. There is no locking or atomic operation on capture pointer loads/stores.
 
-**Thread safety model:** The parallel primitives assume closures are functionally pure. The runtime documentation notes that `parallel-fold` is "inherently sequential for non-associative operations" -- it uses the binary closure dispatcher sequentially rather than parallelizing the fold. `parallel-map` submits tasks to a thread pool with `thread_pool_submit` and waits for all futures before building the result list. Small lists (fewer than 4 elements) bypass the thread pool entirely and execute sequentially.
+**Thread safety model:** The parallel primitives assume closures are functionally pure. The runtime documentation notes that `parallel-fold` is "inherently sequential for non-associative operations". It uses the binary closure dispatcher sequentially rather than parallelising the fold. `parallel-map` submits tasks to a thread pool with `thread_pool_submit` and waits for all futures before building the result list. Small lists (fewer than 4 elements) bypass the thread pool entirely and execute sequentially.
 
 ### 3. Workspace Module Closures
 

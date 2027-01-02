@@ -2,7 +2,7 @@
 
 **Get started with Eshkol in 15 minutes**
 
-This hands-on tutorial introduces Eshkol's core features through practical examples. You'll learn functions, lists, tensors, and automatic differentiation - the tools for scientific computing and AI systems programming.
+This hands-on tutorial introduces the core features of Eshkol through practical examples. It covers functions, lists, tensors, and automatic differentiation, which are the tools for scientific computing and AI systems programming.
 
 > **Reading the `; =>` annotations.** They give an expression's **value**. An
 > inexact value is written with its `.0` (`6.0`), which is also what the
@@ -18,9 +18,9 @@ This hands-on tutorial introduces Eshkol's core features through practical examp
 
 Visit **[eshkol.ai](https://eshkol.ai)** to try Eshkol in your browser:
 
-- **Playground** — Full REPL with a 73-opcode core VM and 1,095 VM-table builtins running in WebAssembly
-- **Learn** — interactive textbook with runnable code examples, plus 27 in-depth tutorials
-- **Examples** — 10 complete programs you can run instantly
+- **Playground**: Full REPL with a 73-opcode core VM and 1,097 VM-table builtins running in WebAssembly
+- **Learn**: interactive textbook with runnable code examples, plus 27 in-depth tutorials
+- **Examples**: 10 complete programs you can run instantly
 
 No installation required. The REPL runs the bytecode VM, compiled to WebAssembly through Emscripten. Automatic differentiation, exact arithmetic, knowledge bases, and more all work in the browser.
 
@@ -106,7 +106,7 @@ eshkol-run hello.esk -o hello
 **Requirements**: LLVM 21 by default — the compiler builds against LLVM **18 through 24**, selected with `-DESHKOL_REQUIRED_LLVM_MAJOR=<n>`; a C++20 compiler; CMake 3.14+; Ninja. Image I/O needs no codec package: its PNG, JPEG, BMP and WebP codecs are built into the runtime
 **Platforms**: Linux (x86-64, ARM64), macOS (x86-64, ARM64), Windows (native x86-64, ARM64)
 
-**Web REPL**: Visit [eshkol.ai](https://eshkol.ai) for an interactive Eshkol environment without installation — includes a full REPL, tutorials, and runnable examples.
+**Web REPL**: Visit [eshkol.ai](https://eshkol.ai) for an interactive Eshkol environment without installation (includes a full REPL, tutorials, and runnable examples).
 
 **Bytecode**: Emit portable ESKB bytecode alongside native compilation: `eshkol-run hello.esk -B hello.eskb`
 
@@ -135,12 +135,7 @@ eshkol-run hello.esk -o hello
 (pow 2 10)          ; => 1024
 ```
 
-**Type System**: Polymorphic arithmetic with automatic promotion (exact integer
-→ rational → double, promoting only when a value actually requires it). An
-inexact value with no fractional part prints with its decimal point, so the `4`
-above is the exact integer (`(sqrt 16)` of an exact square is exact) and an
-inexact four would print `4.0`. See
-[the numeric tower reference](reference/language/numeric-tower.md).
+**Type System**: Polymorphic arithmetic supports automatic promotion (exact integer → rational → double, promoting only when a value actually requires it). An inexact value with no fractional part prints with its decimal point. The `4` above is the exact integer (`(sqrt 16)` of an exact square is exact) and an inexact four would print `4.0`. See [the numeric tower reference](reference/language/numeric-tower.md).
 
 ---
 
@@ -380,15 +375,13 @@ Physics and field theory operators.
 (hessian u #(1.0 1.0))  ; => #((2.0 0.0) (0.0 2.0))
 ```
 
-**Applications**: Physics simulations, optimization, PDE solvers
+**Applications**: Physics simulations, optimisation, PDE solvers
 
 ---
 
 ## Part 6: Complete Example - Neural Network Training
 
-Here's a complete 2-layer neural network with backpropagation. For a tensor
-parameter, `(gradient f w)` retains the parameter's dimensions: a `(3 4)`
-weight matrix has a `(3 4)` gradient, which the weight update below uses.
+Here is a complete 2-layer neural network with backpropagation. For a tensor parameter, `(gradient f w)` retains the dimensions of the parameter: a `(3 4)` weight matrix has a `(3 4)` gradient, which the weight update below uses.
 
 ```scheme
 ; Network parameters
@@ -479,7 +472,7 @@ weight matrix has a `(3 4)` gradient, which the weight update below uses.
 
 1. **Defined a neural network** with 2 layers (3→4→2 neurons)
 2. **Automatic differentiation** computed gradients of loss w.r.t. all weights
-3. **Gradient descent** updated weights to minimize loss
+3. **Gradient descent** updated weights to minimise loss
 4. **Zero manual derivatives** - the compiler computed them automatically!
 
 ---
@@ -767,10 +760,10 @@ Solve the 1D heat equation: ∂u/∂t = α∇²u
 
 ### Learn More
 
-1. **[API Reference](API_REFERENCE.md)** — Complete function reference (1,144 built-in functions)
-2. **[Architecture Guide](ESHKOL_V1_ARCHITECTURE.md)** — System internals (memory, types, compilation)
-3. **[Language Reference](reference/language/INDEX.md)** — Comprehensive language guide
-4. **[Autodiff Deep Dive](breakdown/AUTODIFF.md)** — Three differentiation modes in detail
+1. **[API Reference](API_REFERENCE.md)**: Complete function reference (1,144 built-in functions)
+2. **[Architecture Guide](ESHKOL_V1_ARCHITECTURE.md)**: System internals (memory, types, compilation)
+3. **[Language Reference](reference/language/INDEX.md)**: Comprehensive language guide
+4. **[Autodiff Deep Dive](breakdown/AUTODIFF.md)**: Three differentiation modes in detail
 
 ### Example Programs
 
@@ -783,7 +776,7 @@ Explore the `examples/` directory:
 - `examples/milli_mag_bohrification.esk` - Exact-numeric tower applied to CODATA physical-constants computation
 - `tests/ml/impressive_demo.esk` - ML showcase
 
-For agent harnesses and the larger research-grade examples (`agent.esk`, `selene_*.esk`, `consciousness_inference.esk`), see the project tutorials at [`tutorials/`](tutorials/) — Tutorial 04 covers the consciousness engine and Tutorials 21–26 cover project-scale examples.
+For agent harnesses and the larger research-grade examples (`agent.esk`, `selene_*.esk`, `consciousness_inference.esk`), see the project tutorials at [`tutorials/`](tutorials/). Tutorial 04 covers the consciousness engine and Tutorials 21 to 26 cover project-scale examples.
 
 ### Standard Library
 
@@ -957,7 +950,7 @@ eshkol-run --no-stdlib program.esk -o program
 **Slow performance**
 - Compile with `eshkol-run` for production (not REPL)
 - Use tensors for numerical code
-- Enable tail call optimization with `letrec`
+- Enable tail call optimisation with `letrec`
 
 ---
 
@@ -1041,8 +1034,7 @@ ar rcs libmylib.a mylib.o
 (derivative (lambda (x) (* x x)) 1/3)   ; => 2/3   exact
 ```
 
-Everything above answers identically under `eshkol-run -r`, under AOT, and
-under the bytecode VM — bignum-backed rationals included.
+Everything above answers identically under `eshkol-run -r`, under AOT, and under the bytecode VM, including bignum-backed rationals.
 
 ---
 
@@ -1077,7 +1069,7 @@ GPU dispatch is automatic — no code changes needed:
 (define C (matmul A B))  ; Dispatches to Metal/CUDA if available
 ```
 
-Control GPU behavior with environment variables:
+Control GPU behaviour with environment variables:
 ```bash
 ESHKOL_ENABLE_GPU=1 eshkol-run my_program.esk    # Force GPU
 ESHKOL_GPU_VERBOSE=1 eshkol-run my_program.esk   # See dispatch decisions
@@ -1313,13 +1305,13 @@ eshkol-run --wasm app.esk -o app.wasm
 
 ## Next Steps
 
-- **[API Reference](API_REFERENCE.md)** — Complete function documentation (1,144 builtins)
-- **[Examples](../examples/)** — Runnable programs demonstrating AD, tensors, parallelism, consciousness engine
-- **[Consciousness Engine](breakdown/CONSCIOUSNESS_ENGINE.md)** — Logic programming, factor graphs, global workspace
-- **[Automatic Differentiation](breakdown/AUTODIFF.md)** — Forward/reverse mode, vector calculus operators
-- **[Machine Learning](breakdown/MACHINE_LEARNING.md)** — Neural network training, optimizers, activations
-- **[Language Guide](ESHKOL_LANGUAGE_GUIDE.md)** — Comprehensive language tutorial
-- **[eshkol.ai](https://eshkol.ai)** — Interactive browser REPL with runnable tutorials
+- **[API Reference](API_REFERENCE.md)**: Complete function documentation (1,144 builtins)
+- **[Examples](../examples/)**: Runnable programs demonstrating AD, tensors, parallelism, consciousness engine
+- **[Consciousness Engine](breakdown/CONSCIOUSNESS_ENGINE.md)**: Logic programming, factor graphs, global workspace
+- **[Automatic Differentiation](breakdown/AUTODIFF.md)**: Forward/reverse mode, vector calculus operators
+- **[Machine Learning](breakdown/MACHINE_LEARNING.md)**: Neural network training, optimisers, activations
+- **[Language Guide](ESHKOL_LANGUAGE_GUIDE.md)**: Comprehensive language tutorial
+- **[eshkol.ai](https://eshkol.ai)**: Interactive browser REPL with runnable tutorials
 
 ---
 

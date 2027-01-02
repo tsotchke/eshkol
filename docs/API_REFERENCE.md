@@ -101,7 +101,7 @@ Creates an anonymous function (closure). Supports variable arity with rest param
 **Advanced Features**:
 - **Mutable Captures**: Captured variables support `set!` with pointer-passing semantics
 - **Nested Closures**: Supports arbitrary-depth closure nesting with correct scoping
-- **TCO Support**: Tail-recursive lambdas optimize to loops (when used with `letrec`)
+- **TCO Support**: Tail-recursive lambdas optimise to loops (when used with `letrec`)
 - **Homoiconic Display**: Lambdas preserve source code structure for metaprogramming
 
 ---
@@ -420,13 +420,7 @@ Advanced pattern matching with support for literals, variables, cons patterns, l
 #### `with-region`
 **Syntax**: `(with-region [name size-hint] body...)`
 
-Creates a lexical memory region. The region's arena is automatically freed after
-body execution and the body result survives — on the native engine by being
-deep-copied out into the parent arena, on the bytecode VM by being found
-reachable and promoted out of the swept set. Both engines reclaim; the VM's
-Stage-1 evacuator sweeps at arena-block granularity, so an escaping value with an
-out-of-line payload retains a little more there. See
-[memory model: which engine reclaims](reference/runtime/memory-model.md#which-engine-reclaims).
+Creates a lexical memory region. The region's arena is automatically freed after body execution and the body result survives. On the native engine this happens by being deep-copied out into the parent arena, and on the bytecode VM by being found reachable and promoted out of the swept set. Both engines reclaim memory. The VM's Stage-1 evacuator sweeps at arena-block granularity, so an escaping value with an out-of-line payload retains a little more there. See [memory model: which engine reclaims](reference/runtime/memory-model.md#which-engine-reclaims).
 
 **Examples**:
 ```scheme
@@ -493,9 +487,7 @@ Eshkol provides **three modes** of automatic differentiation:
 
 Symbolic differentiation at compile time. Returns S-expression of derivative formula.
 
-`diff` takes its expression and variable **unquoted** — it is a special form the
-parser recognises, not a procedure applied to data. A quoted argument raises a
-diagnostic naming the correct spelling rather than answering.
+`diff` takes its expression and variable **unquoted**, since it is a special form the parser recognises, not a procedure applied to data. A quoted argument raises a diagnostic naming the correct spelling rather than answering.
 
 **Examples**:
 ```scheme
@@ -594,18 +586,7 @@ directly:
 grad_x d²(x,y) = -2 log_x(y)
 ```
 
-The primitive covers Euclidean, Poincare-ball hyperbolic, spherical, and
-factorwise product manifolds. At `x == y`, its value and gradients are exactly
-zero; it does not inherit ordinary geodesic distance's cone-point refusal.
-The curvature argument is signed sectional curvature (`K < 0` hyperbolic,
-`K = 0` Euclidean, `K > 0` spherical), and its sign must agree with `form`.
-Spherical inputs must already lie on the required sphere; the bridge refuses
-off-manifold points rather than projecting them. Valid near-boundary Poincare
-pairs use the shared stable core rather than an intermediate `t == 1` test.
-The spherical antipode is still rejected because it is the genuine cut locus.
-This is a native-only C bridge, not a Scheme builtin or VM opcode. Its
-backward is registered in `inc/eshkol/ad_node_registry.def` and covered by
-the 48-check `squared_distance_gradcheck` gate.
+The primitive covers Euclidean, Poincare-ball hyperbolic, spherical, and factorwise product manifolds. At `x == y`, its value and gradients are exactly zero and it does not inherit ordinary geodesic distance's cone-point refusal. The curvature argument is signed sectional curvature (`K < 0` hyperbolic, `K = 0` Euclidean, `K > 0` spherical), and its sign must agree with `form`. Spherical inputs must already lie on the required sphere. The bridge refuses off-manifold points rather than projecting them. Valid near-boundary Poincare pairs use the shared stable core rather than an intermediate `t == 1` test. The spherical antipode is still rejected because it is the genuine cut locus. This is a native-only C bridge, not a Scheme builtin or VM opcode. Its backward is registered in `inc/eshkol/ad_node_registry.def` and covered by the 48-check `squared_distance_gradcheck` gate.
 
 ---
 
@@ -656,11 +637,7 @@ Computes Hessian matrix (matrix of second derivatives).
 
 **Syntax:** `(stop-gradient x)` → the value of `x`
 
-Returns `x` with every derivative carrier removed, so every enclosing
-`derivative`, `derivative-n`, `taylor`, `gradient` or `jacobian` pass treats
-the result as a constant. A non-carrier is returned unchanged; an exact
-primal stays exact. The straight-through identity
-`(+ s (stop-gradient (- h s)))` has the value `h` and the derivative of `s`.
+Returns `x` with every derivative carrier removed, so every enclosing `derivative`, `derivative-n`, `taylor`, `gradient` or `jacobian` pass treats the result as a constant. A non-carrier is returned unchanged, and an exact primal stays exact. The straight-through identity `(+ s (stop-gradient (- h s)))` has the value `h` and the derivative of `s`.
 
 ```scheme
 (derivative (lambda (x) (* x (stop-gradient x))) 3.0)   ; => 3.0
@@ -707,7 +684,7 @@ Computes curl of 3D vector field: `∇×F`
 **Input**: Vector field `F: ℝ³ → ℝ³`, point `x: ℝ³`  
 **Output**: Vector `(∂F₃/∂y - ∂F₂/∂z, ∂F₁/∂z - ∂F₃/∂x, ∂F₂/∂x - ∂F₁/∂y)`  
 **Physics**: Measures "rotation" of field  
-**Generalization**: Works for n≥2 (differential 2-forms)  
+**Generalisation**: Works for n≥2 (differential 2-forms)  
 **Implementation**: [`codegenCurl()`](../lib/backend/llvm_codegen.cpp)
 
 ---
@@ -946,7 +923,7 @@ Writes a tensor checkpoint to disk.
 (tensor-save "/tmp/tensor.em" #(1 2 3))  ; => #t
 ```
 
-**Type**: Serialization  
+**Type**: Serialisation  
 **Returns**: `#t` on success, `#f` on failure
 
 ---
@@ -961,11 +938,8 @@ Loads a tensor checkpoint from disk.
 (tensor-load "/tmp/tensor.em")  ; => #(1.0 2.0 3.0)
 ```
 
-**Type**: Serialization  
-**Returns**: Tensor on success, `()`/null-equivalent on failure. The ESKM
-magic, version, shape, payload size, complete record boundary, and CRC-32 are
-validated before the tensor is materialized; invalid or missing files emit an
-`ERROR` diagnostic.
+**Type**: Serialisation  
+**Returns**: Tensor on success, `()`/null-equivalent on failure. The ESKM magic, version, shape, payload size, complete record boundary, and CRC-32 are validated before the tensor is materialised. Invalid or missing files emit an `ERROR` diagnostic.
 
 ---
 
@@ -979,7 +953,7 @@ Writes a multi-tensor checkpoint to disk. `entries` is a list of `(name . tensor
 (model-save "/tmp/model.em" (list (cons "w" #(1 2)) (cons "b" #(3))))  ; => #t
 ```
 
-**Type**: Serialization  
+**Type**: Serialisation  
 **Returns**: `#t` on success, `#f` on failure
 
 ---
@@ -994,11 +968,8 @@ Loads a multi-tensor checkpoint from disk.
 (model-load "/tmp/model.em")  ; => (("w" . #(1 2)) ("b" . #(3)))
 ```
 
-**Type**: Serialization  
-**Returns**: List of `(name . tensor)` pairs on success, `()`/null-equivalent
-on failure. The ESKM magic, version, shape, payload size, complete record
-boundary, and CRC-32 are validated before tensors are materialized; invalid or
-missing files emit an `ERROR` diagnostic.
+**Type**: Serialisation  
+**Returns**: List of `(name . tensor)` pairs on success, `()`/null-equivalent on failure. The ESKM magic, version, shape, payload size, complete record boundary, and CRC-32 are validated before tensors are materialised. Invalid or missing files emit an `ERROR` diagnostic.
 
 ---
 
@@ -1115,7 +1086,7 @@ Reduces tensor with custom function.
 (tensor-reduce matrix max -inf 0) ; Row-wise maximum
 ```
 
-**Type**: Generalized reduction  
+**Type**: Generalised reduction  
 **Implementation**: [`tensorReduceAll()`](../lib/backend/tensor_codegen.cpp), [`tensorReduceWithDim()`](../lib/backend/tensor_codegen.cpp)
 
 ---
@@ -1156,9 +1127,7 @@ in [lib/backend/tensor_codegen.cpp](../lib/backend/tensor_codegen.cpp).
 
 ### Tensor Random Number Generation
 
-Compiler-level builtins for generating random tensors. These are distinct from the stdlib
-`random-tensor` / `random-normal-tensor` functions — the builtins accept variadic dimension
-arguments directly rather than a list.
+Compiler-level builtins for generating random tensors. These are distinct from the stdlib `random-tensor` / `random-normal-tensor` functions. The builtins accept variadic dimension arguments directly rather than a list.
 
 #### `rand`
 
@@ -1204,9 +1173,7 @@ Random integer tensor with values in [lo, hi).
 
 ### Tensor Linear Algebra
 
-Matrix decompositions factor matrices into structured products, enabling efficient solution
-of linear systems, eigenvalue problems, least-squares optimization, and dimensionality
-reduction. All decompositions operate on 2D tensors (matrices).
+Matrix decompositions factor matrices into structured products for efficient solution of linear systems, eigenvalue problems, least-squares optimisation, and dimensionality reduction. All decompositions operate on 2D tensors (matrices).
 
 #### `tensor-lu`
 
@@ -1235,7 +1202,7 @@ diagonal, U is upper-triangular, and P is a permutation matrix.
 
 Matrix determinant computed via LU decomposition: det(A) = ∏ diag(U) · sign(P).
 
-**Complexity:** O(n³/3) — dominated by the LU factorization.
+**Complexity:** O(n³/3) — dominated by the LU factorisation.
 
 **Implementation:** `tensorDet` in [lib/backend/tensor_linalg_codegen.cpp](../lib/backend/tensor_linalg_codegen.cpp).
 
@@ -1308,7 +1275,7 @@ QR decomposition: A = QR where Q is orthogonal (Q^T Q = I) and R is upper-triang
 
 **Complexity:** O(2n²m - 2n³/3) for an m×n matrix with m ≥ n.
 
-**Use case:** Least-squares problems (∥Ax - b∥² minimization), eigenvalue algorithms (QR iteration).
+**Use case:** Least-squares problems (∥Ax - b∥² minimisation), eigenvalue algorithms (QR iteration).
 
 **Implementation:** `tensorQR` in [lib/backend/tensor_linalg_codegen.cpp](../lib/backend/tensor_linalg_codegen.cpp).
 
@@ -1350,8 +1317,7 @@ matrix pseudoinverse, condition number computation.
 
 **Syntax:** `(einsum spec t ...)` → Tensor
 
-Einstein summation notation — a compact specification language for tensor contractions,
-traces, transposes, and outer products. The `spec` string follows NumPy's einsum convention.
+Einstein summation notation is a compact specification language for tensor contractions, traces, transposes, and outer products. The `spec` string follows NumPy's einsum convention.
 
 **Supported patterns:**
 | Spec | Operation | Example |
@@ -1474,7 +1440,7 @@ Compound accessors (up to 4 levels deep).
 ```
 
 **Supported**: cadr, caddr, cadddr, caar, cdar, cddr, caaar, caadr, cadar, cdaar, cdadr, cddar, cdddr  
-**Optimization**: For vectors/tensors, uses direct indexing instead of traversal  
+**Optimisation**: For vectors/tensors, uses direct indexing instead of traversal  
 **Implementation**: [`codegenCompoundCarCdr()`](../lib/backend/llvm_codegen.cpp)
 
 ---
@@ -1571,7 +1537,7 @@ Eshkol's standard library provides 340 `.esk` modules across `lib/core/` (288), 
 - `core.list.search` - member, assoc, binary-search
 - `core.list.sort` - Merge sort, quick sort
 - `core.list.transform` - append, reverse, map
-- `core.control.trampoline` - Tail call optimization
+- `core.control.trampoline` - Tail call optimisation
 
 ### Key Standard Library Functions
 
@@ -1681,7 +1647,7 @@ Numeric comparison with polymorphic type handling.
 ```
 
 **Type**: Boolean predicates  
-**Optimization**: HoTT type system enables compile-time resolution when types are known  
+**Optimisation**: HoTT type system enables compile-time resolution when types are known  
 **Implementation**: [`polymorphicCompare()`](../lib/backend/arithmetic_codegen.cpp)
 
 ---
@@ -1774,13 +1740,7 @@ All math functions support dual numbers (forward-mode AD) and AD nodes (reverse-
 
 **Functions**: `fl-next-up`, `fl-next-down`
 
-Unary `double -> double` builtins wrapping C99 `nextafter`: the next
-representable double strictly above / below the argument. Available on both
-engines with no `(require …)`. They take part in **no** automatic
-differentiation — directed rounding has no sound derivative — so they bypass
-the generic math dispatcher and reject complex, dual, AD-node and tensor
-operands with a typed error instead of misreading the payload as a double;
-they are not vector-mapped either.
+Unary `double -> double` builtins wrapping C99 `nextafter` return the next representable double strictly above or below the argument. These are available on both engines with no `(require …)`. They take part in **no** automatic differentiation because directed rounding has no sound derivative, so they bypass the generic math dispatcher and reject complex, dual, AD-node and tensor operands with a typed error instead of misreading the payload as a double. They are not vector-mapped either.
 
 **Examples**:
 ```scheme
@@ -1789,13 +1749,7 @@ they are not vector-mapped either.
 (= (fl-next-down (fl-next-up 0.1)) 0.1)   ; => #t
 ```
 
-These are the primitive beneath **certified enclosures** — outward-rounded
-interval arithmetic (`ia+`, `ia*`, `ia-sqrt`, `ia-exp`, …) and rigorous
-Taylor models (`tm-var`, `tm+`, `tm*`, `tm-bound`, `tm-prove-bound`,
-`tm-prove-nonzero`), reached through `(require core.ad.taylor_models)`. Every
-result endpoint there is built from exactly one such nudge, which is what keeps
-the soundness argument valid across a whole computation. See
-[reference/stdlib/certified-enclosures.md](reference/stdlib/certified-enclosures.md).
+These are the primitives beneath **certified enclosures**, which are outward-rounded interval arithmetic (`ia+`, `ia*`, `ia-sqrt`, `ia-exp`, …) and rigorous Taylor models (`tm-var`, `tm+`, `tm*`, `tm-bound`, `tm-prove-bound`, `tm-prove-nonzero`), reached through `(require core.ad.taylor_models)`. Every result endpoint there is built from exactly one such nudge, which is what keeps the soundness argument valid across a whole computation. See [reference/stdlib/certified-enclosures.md](reference/stdlib/certified-enclosures.md).
 
 **Implementation**: `codegenNextafter()` in
 [`lib/backend/llvm_codegen.cpp`](../lib/backend/llvm_codegen.cpp); native ids
@@ -1840,13 +1794,7 @@ Strings are heap-allocated with header (HEAP_SUBTYPE_STRING).
 #### `string-byte-length`
 **Syntax**: `(string-byte-length str)`
 
-Returns the string's **byte** length (the heap object header's `size` field,
-minus the trailing NUL) — distinct from `string-length`, which counts
-**codepoints**. For ASCII-only strings the two agree; for strings containing
-multibyte UTF-8 they diverge. This matters at the FFI boundary: C functions
-like `fwrite` take a byte count, so `(fwrite s 1 (string-length s) f)`
-silently truncates a string containing e.g. an em-dash (`—`, 3 bytes / 1
-char). Use `string-byte-length` there instead:
+Returns the string's **byte** length (the heap object header's `size` field, minus the trailing NUL), which is distinct from `string-length`, a measure that counts **codepoints**. For ASCII-only strings the two agree, but for strings containing multibyte UTF-8 they diverge. This distinction matters at the FFI boundary, where C functions like `fwrite` take a byte count, so `(fwrite s 1 (string-length s) f)` silently truncates a string containing e.g. an em-dash (`—`, 3 bytes / 1 char). Use `string-byte-length` there instead:
 
 ```scheme
 (string-length "café")       ; => 4  (4 codepoints)
@@ -1930,8 +1878,7 @@ also raises a catchable error when given anything other than an open input port.
 #### `read-line`, `write-line`
 **Syntax**: `(read-line port)`, `(write-line str [port])`
 
-`write-line` takes the string first and the port second; the port is optional
-and defaults to standard output.
+`write-line` takes the string first and the port second, and the port is optional and defaults to standard output.
 
 **Examples**:
 ```scheme
@@ -2122,12 +2069,12 @@ Compile-time type annotations for gradual typing.
 1. **Parse** → AST (S-expressions)
 2. **Macro Expansion** → Expanded AST
 3. **HoTT Type Checking** → Annotated AST (gradual)
-4. **LLVM IR Generation** → Optimized IR
+4. **LLVM IR Generation** → Optimised IR
 5. **Native Code** → Platform-specific machine code
 
-**Optimization Levels**:
-- Type-directed optimizations (when HoTT types known)
-- Tail call optimization (self-recursive functions)
+**Optimisation Levels**:
+- Type-directed optimisations (when HoTT types known)
+- Tail call optimisation (self-recursive functions)
 - Arena-based memory pooling (no GC pauses)
 
 ---
@@ -2256,32 +2203,32 @@ Bignums are automatically promoted from int64 on overflow: `(+ 92233720368547758
 All standard arithmetic operators (`+`, `-`, `*`, `/`, `quotient`, `remainder`, `modulo`, `gcd`, `lcm`, `expt`, `abs`, `min`, `max`) work transparently with bignums. R7RS rule: exact + inexact → inexact.
 
 #### Predicates
-- `(exact? n)` — Returns `#t` if n is exact (int64, bignum, or rational)
-- `(inexact? n)` — Returns `#t` if n is inexact (double)
-- `(integer? n)` — Returns `#t` for int64 and bignum values
+- `(exact? n)`: Returns `#t` if n is exact (int64, bignum, or rational)
+- `(inexact? n)`: Returns `#t` if n is inexact (double)
+- `(integer? n)`: Returns `#t` for int64 and bignum values
 
 #### Conversion
-- `(exact->inexact n)` — Converts to double (may lose precision for large bignums)
-- `(inexact->exact n)` — Returns the operand's exact value: an exact integer for a whole double (a bignum when it exceeds int64), a rational otherwise. `(inexact->exact 0.1)` is `3602879701896397/36028797018963968`, the exact value of that double, so `(exact->inexact (inexact->exact x))` reproduces `x` bit-for-bit
-- `(number->string n)` — Works correctly with bignums (not pointer bits)
-- `(string->number s)` — Parses large integers as bignums when they exceed int64 range
+- `(exact->inexact n)`: Converts to double (may lose precision for large bignums)
+- `(inexact->exact n)`: Returns the operand's exact value: an exact integer for a whole double (a bignum when it exceeds int64), a rational otherwise. `(inexact->exact 0.1)` is `3602879701896397/36028797018963968`, the exact value of that double, so `(exact->inexact (inexact->exact x))` reproduces `x` bit-for-bit
+- `(number->string n)`: Works correctly with bignums (not pointer bits)
+- `(string->number s)`: Parses large integers as bignums when they exceed int64 range
 
 #### Bitwise Operations
-- `(bitwise-and a b)`, `(bitwise-or a b)`, `(bitwise-xor a b)` — Bitwise ops (two's complement for bignums)
-- `(bitwise-not a)` — Bitwise complement
-- `(arithmetic-shift a n)` — Shift left (positive n) or right (negative n). A left shift that overflows int64 promotes to an exact bignum, so `(arithmetic-shift 1 64)` is `18446744073709551616`
-- `(bit-shift-left a n)` — Left shift; identical to `(arithmetic-shift a n)`
-- `(bit-shift-right a n)` — Arithmetic (sign-propagating) right shift; identical to `(arithmetic-shift a (- n))`
-- `(bit-count n)`, `(popcount n)` — Population count (synonyms). For `n >= 0` this is the number of 1 bits. Because a negative integer's two's-complement bit string is infinite, negative `n` follows the width-independent R6RS `bitwise-bit-count` convention `-1 - (bit-count (bitwise-not n))`, so `(popcount -1)` is `-1`. The rule never mentions a word width, so int64 and bignum operands agree
+- `(bitwise-and a b)`, `(bitwise-or a b)`, `(bitwise-xor a b)`: Bitwise ops (two's complement for bignums)
+- `(bitwise-not a)`: Bitwise complement
+- `(arithmetic-shift a n)`: Shift left (positive n) or right (negative n). A left shift that overflows int64 promotes to an exact bignum, so `(arithmetic-shift 1 64)` is `18446744073709551616`
+- `(bit-shift-left a n)`: Left shift; identical to `(arithmetic-shift a n)`
+- `(bit-shift-right a n)`: Arithmetic (sign-propagating) right shift; identical to `(arithmetic-shift a (- n))`
+- `(bit-count n)`, `(popcount n)`: Population count (synonyms). For `n >= 0` this is the number of 1 bits. Because a negative integer's two's-complement bit string is infinite, negative `n` follows the width-independent R6RS `bitwise-bit-count` convention `-1 - (bit-count (bitwise-not n))`, so `(popcount -1)` is `-1`. The rule never mentions a word width, so int64 and bignum operands agree
 
 ### Rational Numbers
 
 Exact fractions with automatic simplification.
 
-- `(make-rational num den)` — Creates rational number, auto-simplifies
-- `(numerator r)` — Returns numerator
-- `(denominator r)` — Returns denominator
-- `(rational? x)` — Returns `#t` for rational values
+- `(make-rational num den)`: Creates rational number, auto-simplifies
+- `(numerator r)`: Returns numerator
+- `(denominator r)`: Returns denominator
+- `(rational? x)`: Returns `#t` for rational values
 
 All arithmetic and comparison operators work with rationals.
 
@@ -2292,17 +2239,17 @@ All arithmetic and comparison operators work with rationals.
 First-class complex number type with full AD support.
 
 ### Construction
-- `(make-rectangular real imag)` — Creates complex from real and imaginary parts
-- `(make-polar magnitude angle)` — Creates complex from polar coordinates
+- `(make-rectangular real imag)`: Creates complex from real and imaginary parts
+- `(make-polar magnitude angle)`: Creates complex from polar coordinates
 
 ### Accessors
-- `(real-part z)` — Returns real component
-- `(imag-part z)` — Returns imaginary component
-- `(magnitude z)` — Returns |z| = sqrt(real² + imag²)
-- `(angle z)` — Returns argument (phase angle)
+- `(real-part z)`: Returns real component
+- `(imag-part z)`: Returns imaginary component
+- `(magnitude z)`: Returns |z| = sqrt(real² + imag²)
+- `(angle z)`: Returns argument (phase angle)
 
 ### Predicates
-- `(complex? z)` — Returns `#t` for complex values
+- `(complex? z)`: Returns `#t` for complex values
 
 ### Arithmetic
 All standard operators (`+`, `-`, `*`, `/`) work with complex numbers. Division uses Smith's formula for numerical stability with large magnitudes.
@@ -2329,15 +2276,9 @@ All standard operators (`+`, `-`, `*`, `/`) work with complex numbers. Division 
 
 ## Continuations & Control Flow
 
-Eshkol implements full R7RS continuations with `call/cc`, `dynamic-wind`, and structured
-exception handling via `guard`/`raise`. Continuations are first-class values that capture the
-"rest of the computation" — invoking a continuation abandons the current computation and
-resumes from the captured point.
+Eshkol implements full R7RS continuations with `call/cc`, `dynamic-wind`, and structured exception handling via `guard`/`raise`. Continuations are first-class values that capture the "rest of the computation", and invoking a continuation abandons the current computation and resumes from the captured point.
 
-**Performance note:** An escape-only capture — one whose `proc` is a literal one-parameter
-lambda whose parameter is only ever the operator of a direct call — is recognised at compile
-time and costs exactly the `setjmp`/`longjmp` it always did. Any other capture takes a
-durable image of the live stack and is O(stack-depth); avoid those in hot inner loops.
+**Performance note:** An escape-only capture, one whose `proc` is a literal one-parameter lambda whose parameter is only ever the operator of a direct call, is recognised at compile time and costs exactly the `setjmp`/`longjmp` it always did. Any other capture takes a durable image of the live stack and is O(stack-depth). Avoid those in hot inner loops.
 
 ### `call/cc` (call-with-current-continuation)
 
@@ -2402,8 +2343,7 @@ of `thunk`, regardless of the exit mechanism (normal return, exception, or conti
 
 **Syntax:** `(guard (var clause ...) body ...)`
 
-R7RS structured exception handler. Evaluates `body`; if an exception is raised (via `raise`),
-binds the exception object to `var` and evaluates the `clause`s like `cond`.
+R7RS structured exception handler. Evaluates `body`, and if an exception is raised (via `raise`), binds the exception object to `var` and evaluates the `clause`s like `cond`.
 
 Each clause has the form `(test expr ...)`. If `test` evaluates to true, the corresponding
 `expr` is evaluated and its value returned. An `else` clause serves as the default handler.
@@ -2446,9 +2386,7 @@ Installs `handler` (a one-argument procedure) as the current exception handler f
 dynamic extent of `thunk`. If an exception is raised during `thunk`, `handler` is called
 with the exception object.
 
-Unlike `guard`, the handler does not automatically unwind the stack — it runs in the
-dynamic context of the `raise` call. If the handler returns normally, the exception is
-re-raised to the next handler.
+Unlike `guard`, the handler does not automatically unwind the stack. It runs in the dynamic context of the `raise` call. If the handler returns normally, the exception is re-raised to the next handler.
 
 ```scheme
 (with-exception-handler
@@ -2481,7 +2419,7 @@ uses Chase-Lev work-stealing deques for load balancing.
 
 **Work-stealing algorithm:** Each thread maintains a local double-ended queue (deque) of tasks.
 When a thread exhausts its local work, it steals from a random other thread's deque tail.
-This provides O(1) amortized per-task overhead with automatic load balancing across
+This provides O(1) amortised per-task overhead with automatic load balancing across
 heterogeneous workloads.
 
 **Thread pool sizing:** Defaults to `std::thread::hardware_concurrency()` (number of logical
@@ -2493,8 +2431,7 @@ cores). Can be tuned via environment variable `ESHKOL_NUM_THREADS`.
 
 **Syntax:** `(parallel-map proc list)` → List
 
-Like `map`, but distributes work items across the thread pool. Each element is processed
-independently — `proc` must be thread-safe (no shared mutable state without synchronization).
+Like `map`, but distributes work items across the thread pool. Each element is processed independently, so `proc` must be thread-safe (no shared mutable state without synchronisation).
 
 Order is preserved: the output list has the same element ordering as the input.
 
@@ -2512,12 +2449,9 @@ sharing the thread-safe arena, so results are **identical to serial `map`**. See
 
 **Syntax:** `(parallel-fold proc init list)` → Value
 
-Parallel reduction. The list is partitioned across threads; each thread reduces its partition,
-then partial results are combined.
+Parallel reduction. The list is partitioned across threads, and each thread reduces its partition before partial results are combined.
 
-**Correctness requirement:** `proc` must be **associative** — i.e., `(proc (proc a b) c)` =
-`(proc a (proc b c))`. Commutativity is not required; the fold tree structure is deterministic
-for a given thread count. Non-associative operations produce undefined results.
+**Correctness requirement:** `proc` must be **associative**, that is, `(proc (proc a b) c)` = `(proc a (proc b c))`. Commutativity is not required, and the fold tree structure is deterministic for a given thread count. Non-associative operations produce undefined results.
 
 ```scheme
 (parallel-fold + 0 '(1 2 3 4 5))  ; => 15
@@ -2539,15 +2473,14 @@ Order is preserved.
 
 **Syntax:** `(parallel-for-each proc list)` → void
 
-Applies `proc` to each element in parallel for side effects. **No ordering guarantee** on
-when side effects occur — if `proc` writes to shared state, external synchronization is required.
+Applies `proc` to each element in parallel for side effects. **No ordering guarantee** on when side effects occur. If `proc` writes to shared state, external synchronisation is required.
 
 ### `parallel-execute`
 
 **Syntax:** `(parallel-execute thunk1 thunk2 ...)` → void
 
 Executes multiple zero-argument thunks concurrently. Returns when all thunks have completed.
-Useful for independent I/O operations or initialization tasks.
+Useful for independent I/O operations or initialisation tasks.
 
 ```scheme
 (parallel-execute
@@ -2575,10 +2508,7 @@ If the future has already completed, `force` returns immediately (cached result)
 
 ### Nested Parallelism
 
-Nested `parallel-map` / `parallel-fold` calls are supported but may serialize if the thread
-pool is saturated. The work-stealing scheduler handles this gracefully — inner parallel calls
-enqueue tasks that existing threads can steal, but no additional threads are created beyond
-the pool size.
+Nested `parallel-map` / `parallel-fold` calls are supported but may serialise if the thread pool is saturated. The work-stealing scheduler handles this gracefully. Inner parallel calls enqueue tasks that existing threads can steal, but no additional threads are created beyond the pool size.
 
 ```scheme
 (define f (future (expensive-computation)))
@@ -2590,12 +2520,7 @@ the pool size.
 
 ## Consciousness Engine
 
-The Consciousness Engine provides 22 compiler-level builtins implementing three foundational
-pillars of computational intelligence: **Logic Programming** (Robinson, 1965), **Active Inference**
-(Friston, 2010), and **Global Workspace Theory** (Baars, 1988). These are not library functions —
-they are first-class compiled primitives with dedicated type tags, heap subtypes, and LLVM IR
-codegen paths, enabling deep integration with Eshkol's automatic differentiation, tensor operations,
-and closure systems.
+The Consciousness Engine provides 22 compiler-level builtins that implement three foundational pillars of computational intelligence: **Logic Programming** (Robinson, 1965), **Active Inference** (Friston, 2010), and **Global Workspace Theory** (Baars, 1988). These are not library functions but first-class compiled primitives with dedicated type tags, heap subtypes, and LLVM IR codegen paths, which allow deep integration with Eshkol's automatic differentiation, tensor operations, and closure systems.
 
 The engine spans six distinct type representations:
 
@@ -2610,15 +2535,7 @@ The engine spans six distinct type representations:
 
 **Implementation:** `LogicWorkspaceCodegen` in
 [lib/backend/logic_workspace_codegen.cpp](../lib/backend/logic_workspace_codegen.cpp)
-holds the codegen methods (`codegenMakeFactorGraph`, `codegenFGAddFactor`,
-`codegenFGInfer`, `codegenFreeEnergy`, `codegenEFE`, `codegenFGUpdateCPT`,
-`codegenFGObserve`, `codegenMakeWorkspace`, `codegenWSRegister`,
-`codegenWSStep`, plus the logic-engine entry points); the dispatch
-table lives in `LLVMCodeGenerator::codegenSpecialOperation` in
-[lib/backend/llvm_codegen.cpp](../lib/backend/llvm_codegen.cpp).
-Runtime: [logic.h](../inc/eshkol/core/logic.h) / [logic.cpp](../lib/core/logic.cpp),
-[inference.h](../inc/eshkol/core/inference.h) / [inference.cpp](../lib/core/inference.cpp),
-[workspace.h](../inc/eshkol/core/workspace.h) / [workspace.cpp](../lib/core/workspace.cpp).
+holds the codegen methods (`codegenMakeFactorGraph`, `codegenFGAddFactor`, `codegenFGInfer`, `codegenFreeEnergy`, `codegenEFE`, `codegenFGUpdateCPT`, `codegenFGObserve`, `codegenMakeWorkspace`, `codegenWSRegister`, `codegenWSStep`, plus the logic-engine entry points), and the dispatch table lives in `LLVMCodeGenerator::codegenSpecialOperation` in [lib/backend/llvm_codegen.cpp](../lib/backend/llvm_codegen.cpp). The runtime files are [logic.h](../inc/eshkol/core/logic.h) / [logic.cpp](../lib/core/logic.cpp), [inference.h](../inc/eshkol/core/inference.h) / [inference.cpp](../lib/core/inference.cpp), [workspace.h](../inc/eshkol/core/workspace.h) / [workspace.cpp](../lib/core/workspace.cpp).
 
 ### Logic Programming
 
@@ -2635,8 +2552,7 @@ Logic variables are denoted by the `?` prefix, which is a valid R7RS identifier 
 They are first-class values with type tag 10 (`ESHKOL_VALUE_LOGIC_VAR`), meaning they can be
 stored in data structures, passed to functions, and returned from functions like any other value.
 
-Each logic variable has a unique identity — two occurrences of `?x` in the same lexical scope
-refer to the same variable, enabling relational constraints.
+Each logic variable has a unique identity, and two occurrences of `?x` in the same lexical scope refer to the same variable, which supports relational constraints.
 
 ```scheme
 ?x            ; a logic variable
@@ -2649,10 +2565,7 @@ refer to the same variable, enabling relational constraints.
 
 **Syntax:** `(make-substitution)` → Substitution
 
-Creates an empty substitution σ = ∅. A substitution is a finite map from logic variables to
-terms, represented as a triangular substitution (Baader & Snyder, 2001) — a list of bindings
-where each variable maps to a term that may reference other variables, but never itself
-(guaranteed by the occurs check).
+Creates an empty substitution σ = ∅. A substitution is a finite map from logic variables to terms, represented as a triangular substitution (Baader & Snyder, 2001), which is a list of bindings where each variable maps to a term that may reference other variables, but never itself (guaranteed by the occurs check).
 
 **Returns:** An empty `Substitution` (heap subtype 12).
 
@@ -2663,13 +2576,9 @@ runtime `eshkol_make_substitution_tagged`.
 
 **Syntax:** `(unify t₁ t₂ σ)` → Substitution | #f
 
-Attempts to extend substitution σ to make terms t₁ and t₂ identical. Returns the extended
-substitution on success, or `#f` if unification fails — so `(if (unify a b σ) ...)` branches
-on the result directly.
+Attempts to extend substitution σ to make terms t₁ and t₂ identical. Returns the extended substitution on success, or `#f` if unification fails, so `(if (unify a b σ) ...)` branches on the result directly.
 
-A term is a logic variable when it is a `?`-prefixed token, written bare (`?x`) or inside
-quoted data (`'?x`, `'(parent alice ?x)`); both spellings denote the same variable. A
-`?`-prefixed *string* is a string, not a variable.
+A term is a logic variable when it is a `?`-prefixed token, written bare (`?x`) or inside quoted data (`'?x`, `'(parent alice ?x)`). Both spellings denote the same variable. A `?`-prefixed *string* is a string, not a variable.
 
 **Algorithm** (Martelli-Montanari with occurs check):
 
@@ -2682,10 +2591,9 @@ quoted data (`'?x`, `'(parent alice ?x)`); both spellings denote the same variab
    the `cdr` parts with the intermediate substitution.
 6. Otherwise, unification fails — return `#f`.
 
-**Occurs check:** Prevents circular substitutions. `(unify ?x (list ?x) σ)` fails because
-binding ?x → (list ?x) would create an infinite term. This is essential for soundness.
+**Occurs check:** Prevents circular substitutions. `(unify ?x (list ?x) σ)` fails because binding ?x → (list ?x) would create an infinite term. This is required for soundness.
 
-**Complexity:** O(n · α(n)) amortized with path compression, where n is the number of
+**Complexity:** O(n · α(n)) amortised with path compression, where n is the number of
 variables in the terms and α is the inverse Ackermann function. In practice, near-linear.
 
 **Implementation:** `LogicWorkspaceCodegen::codegenUnify` in [lib/backend/logic_workspace_codegen.cpp](../lib/backend/logic_workspace_codegen.cpp),
@@ -2766,8 +2674,7 @@ runtime `eshkol_make_kb_tagged`.
 
 **Syntax:** `(kb-assert! kb fact)` → void
 
-Adds a fact to the knowledge base. This is a mutating operation — the KB is modified
-in-place. Facts are stored in insertion order and all are considered during queries.
+Adds a fact to the knowledge base. This is a mutating operation, so the KB is modified in-place. Facts are stored in insertion order and all are considered during queries.
 
 **Implementation:** `LogicWorkspaceCodegen::codegenKBAssert` in [lib/backend/logic_workspace_codegen.cpp](../lib/backend/logic_workspace_codegen.cpp),
 runtime `eshkol_kb_assert_tagged`.
@@ -2776,9 +2683,7 @@ runtime `eshkol_kb_assert_tagged`.
 
 **Syntax:** `(kb-query kb pattern)` → List of Substitutions
 
-Queries the knowledge base by attempting to unify `pattern` against every fact in the KB.
-Returns a list of substitutions — one for each fact that successfully unifies with the pattern,
-in KB **insertion order**. An empty list indicates no matches.
+Queries the knowledge base by attempting to unify `pattern` against every fact in the KB. Returns a list of substitutions, one for each fact that successfully unifies with the pattern, in KB **insertion order**. An empty list indicates no matches.
 
 `pattern` may be written either way, and the two mean the same thing:
 
@@ -2787,9 +2692,7 @@ in KB **insertion order**. An empty list indicates no matches.
 (kb-query kb '(parent alice ?child))              ; quoted datum-list pattern
 ```
 
-A `?`-prefixed token is a logic variable in **both** — bare, and inside quoted data. Ground
-elements must unify; a sub-list unifies structurally, so `'(edge (node a) ?to)` matches
-`(edge (node a) (node b))` and binds `?to` to `(node b)`.
+A `?`-prefixed token is a logic variable in **both**, whether bare or inside quoted data. Ground elements must unify. A sub-list unifies structurally, so `'(edge (node a) ?to)` matches `(edge (node a) (node b))` and binds `?to` to `(node b)`.
 
 **Algorithm:** For each fact f in kb, attempt `(unify pattern f (make-substitution))`.
 Collect all successful substitutions into a list.
@@ -2833,10 +2736,7 @@ All return `#t` or `#f`. Implementation lives in the predicate helpers
 
 ### Active Inference
 
-Active inference (Friston, 2010) models perception and action as variational inference on a
-generative model. Eshkol implements this via **factor graphs** — bipartite probabilistic
-graphical models where variable nodes represent random variables with discrete state spaces
-and factor nodes encode conditional probability tables (CPTs) as log-probability tensors.
+Active inference (Friston, 2010) models perception and action as variational inference on a generative model. Eshkol implements this via **factor graphs**, which are bipartite probabilistic graphical models where variable nodes represent random variables with discrete state spaces and factor nodes encode conditional probability tables (CPTs) as log-probability tensors.
 
 The framework provides belief propagation for inference, free energy computation for
 model evaluation, and expected free energy for action selection.
@@ -2850,7 +2750,7 @@ A factor graph is a bipartite graph G = (V, F, E) where:
 - **F** = {f₁, ..., f_m} is the set of **factor nodes**. Each factor f_j encodes a local
   function over its neighboring variables — specifically, a conditional probability table
   stored as a flat tensor of log-probabilities.
-- **E** connects each factor to the variables in its scope (neighborhood).
+- **E** connects each factor to the variables in its scope (neighbourhood).
 
 #### `make-factor-graph`
 
@@ -2936,7 +2836,7 @@ Returns a tensor of marginal beliefs for all variables.
 b(x_v) = (1/Z) · ∏_{f∈ne(v)} μ_{f→v}(x_v)
 ```
 
-where Z is the normalization constant ensuring Σ_x b(x) = 1.
+where Z is the normalisation constant ensuring Σ_x b(x) = 1.
 
 **Convergence:** The algorithm terminates when either (a) message deltas fall below an
 internal threshold ε, or (b) `max-iterations` is reached. For tree-structured factor graphs,
@@ -2992,11 +2892,10 @@ F = E_q[log q(s)] - E_q[log p(o, s)]
 where q(s_i) = b(x_i) are the current beliefs (from the most recent `fg-infer!` call), and
 p(o, s) is the joint probability of observations and states under the generative model.
 
-**Observations format:** A tensor of `#(var_index observed_state)` pairs — NOT full state
-vectors. Each pair specifies one observed variable and its observed state.
+**Observations format:** A tensor of `#(var_index observed_state)` pairs, not full state vectors. Each pair specifies one observed variable and its observed state.
 
-**Interpretation:** Lower free energy indicates better model fit. Minimizing F with respect
-to model parameters (CPTs) is equivalent to maximizing the evidence lower bound (ELBO).
+**Interpretation:** Lower free energy indicates better model fit. Minimising F with respect
+to model parameters (CPTs) is equivalent to maximising the evidence lower bound (ELBO).
 
 **Implementation:** `LogicWorkspaceCodegen::codegenFreeEnergy` in [lib/backend/logic_workspace_codegen.cpp](../lib/backend/logic_workspace_codegen.cpp),
 runtime `eshkol_free_energy_tagged`.
@@ -3026,14 +2925,12 @@ This decomposes into two components:
 - **Epistemic value** (information gain): actions that reduce uncertainty about hidden states
 - **Pragmatic value** (goal satisfaction): actions that bring observations closer to preferences
 
-The policy minimizing G is preferred — this is the core decision-making principle in active
-inference. The agent selects actions that simultaneously maximize information gain and
-goal achievement.
+The policy minimising G is preferred, which is the core decision-making principle in active inference. The agent selects actions that simultaneously maximise information gain and goal achievement.
 
 **Parameters:**
-- `fg` — the factor graph (with current beliefs from `fg-infer!`)
-- `action-var` — the variable index representing the action
-- `action-state` — the specific action state to evaluate
+- `fg`: the factor graph (with current beliefs from `fg-infer!`)
+- `action-var`: the variable index representing the action
+- `action-state`: the specific action state to evaluate
 
 **Returns:** Scalar expected free energy for the given action.
 
@@ -3094,14 +2991,10 @@ Returns `#t` if `x` is a factor graph (heap subtype 16), `#f` otherwise.
 
 ### Global Workspace
 
-The Global Workspace subsystem implements a computational model of Baars' Global Workspace
-Theory (GWT, 1988). In GWT, consciousness is modeled as a "spotlight" mechanism where
-specialized processing modules (perception, memory, planning, etc.) compete for access to a
-shared broadcast medium. The winning module's content becomes globally available to all
-other modules, enabling integrated information processing.
+The Global Workspace subsystem implements a computational model of Baars' Global Workspace Theory (GWT, 1988). In GWT, consciousness is modelled as a "spotlight" mechanism where specialised processing modules (perception, memory, planning, etc.) compete for access to a shared broadcast medium. The winning module's content becomes globally available to all other modules, which supports integrated information processing.
 
 This architecture is particularly relevant for multi-modal AI systems where heterogeneous
-processing streams must be integrated into coherent behavior.
+processing streams must be integrated into coherent behaviour.
 
 #### Competition Mechanism
 
@@ -3127,10 +3020,10 @@ Creates a global workspace with content tensors of dimensionality `dim` and capa
 up to `max-modules` registered modules.
 
 **Parameters:**
-- `dim` — dimensionality of the content tensor (integer)
-- `max-modules` — maximum number of module slots (integer)
+- `dim`: dimensionality of the content tensor (integer)
+- `max-modules`: maximum number of module slots (integer)
 
-**Returns:** A `Workspace` (heap subtype 17) initialized with a zero content tensor.
+**Returns:** A `Workspace` (heap subtype 17) initialised with a zero content tensor.
 
 **Implementation:** `LogicWorkspaceCodegen::codegenMakeWorkspace` in [lib/backend/logic_workspace_codegen.cpp](../lib/backend/logic_workspace_codegen.cpp),
 runtime `eshkol_make_workspace_tagged`.
@@ -3151,9 +3044,9 @@ pair `(cons salience proposal-tensor)` where:
 - `proposal-tensor` is the content the module proposes to broadcast
 
 **Parameters:**
-- `ws` — the workspace
-- `name` — a string identifier for the module (for debugging/inspection)
-- `process-fn` — a closure with signature `(tensor → (cons number tensor))`
+- `ws`: the workspace
+- `name`: a string identifier for the module (for debugging/inspection)
+- `process-fn`: a closure with signature `(tensor → (cons number tensor))`
 
 **Implementation:** `LogicWorkspaceCodegen::codegenWSRegister` in [lib/backend/logic_workspace_codegen.cpp](../lib/backend/logic_workspace_codegen.cpp),
 runtime `eshkol_ws_register_tagged`.
@@ -3180,13 +3073,12 @@ Executes one complete competition cycle:
 
 1. Calls each registered module's closure with the current content tensor.
 2. Extracts activation strengths from each module's returned pair.
-3. Applies softmax normalization: σ(z_i) = exp(z_i) / Σ_j exp(z_j).
+3. Applies softmax normalisation: σ(z_i) = exp(z_i) / Σ_j exp(z_j).
 4. Selects the module with the highest softmax probability as the winner.
 5. Broadcasts the winner's proposal tensor as the new workspace content.
 6. Returns the mutated workspace.
 
-**Note:** This function takes exactly **one argument** (the workspace). There is no separate
-input parameter — modules receive the current broadcast content, which serves as the input.
+**Note:** This function takes exactly **one argument** (the workspace). There is no separate input parameter, so modules receive the current broadcast content, which serves as the input.
 
 **Implementation:** `LogicWorkspaceCodegen::codegenWSStep` in [lib/backend/logic_workspace_codegen.cpp](../lib/backend/logic_workspace_codegen.cpp).
 The codegen generates a loop calling `codegenClosureCall` for each registered module.
@@ -3258,12 +3150,7 @@ Returns `#t` if `x` is a workspace (heap subtype 17), `#f` otherwise.
 
 ## Machine Learning & Neural Networks
 
-Eshkol provides a comprehensive suite of compiler-level machine learning primitives spanning
-activation functions, loss functions, optimizers, weight initializers, learning rate schedulers,
-convolutional operations, and transformer architectures. All operations are first-class builtins
-dispatched through the LLVM codegen pipeline — not library wrappers — enabling SIMD acceleration
-for large tensors, automatic GPU dispatch above cost model thresholds, and seamless integration
-with Eshkol's automatic differentiation system via `gradient`.
+Eshkol provides a suite of compiler-level machine learning primitives that span activation functions, loss functions, optimizers, weight initializers, learning rate schedulers, convolutional operations, and transformer architectures. All of these operations are first-class builtins which are dispatched through the LLVM codegen pipeline rather than library wrappers, which gives SIMD acceleration for large tensors, automatic GPU dispatch above cost model thresholds, and integration with Eshkol's automatic differentiation system via `gradient`.
 
 **Architecture:** Operations are dispatched in `LLVMCodeGenerator::codegenCall` in [lib/backend/llvm_codegen.cpp](../lib/backend/llvm_codegen.cpp)
 and implemented in [tensor_codegen.cpp](../lib/backend/tensor_codegen.cpp). Backward passes are
@@ -3271,11 +3158,7 @@ available for AD integration (e.g., `tensorReluBackward`, `tensorSigmoidBackward
 
 ### Activation Functions
 
-Activation functions introduce non-linearity into neural networks. Without them, any composition
-of linear layers collapses to a single affine transformation y = Wx + b, regardless of depth.
-Each activation function has distinct gradient properties that affect training dynamics — in
-particular, susceptibility to vanishing or exploding gradients, and the presence or absence of
-"dead" regions where gradients are zero.
+Activation functions introduce non-linearity into neural networks. Without them, any composition of linear layers collapses to a single affine transformation y = Wx + b, regardless of depth. Each activation function has distinct gradient properties that affect training dynamics, in particular susceptibility to vanishing or exploding gradients, and the presence or absence of "dead" regions where gradients are zero.
 
 All activation functions operate element-wise on tensors and return a new tensor of the same shape.
 
@@ -3294,9 +3177,7 @@ All activation functions operate element-wise on tensors and return a new tensor
 
 Rectified Linear Unit: f(x) = max(0, x).
 
-**Gradient:** f'(x) = 1 if x > 0, 0 otherwise. Sparse gradients promote efficient computation
-but risk "dead neurons" — units that output zero for all inputs and receive zero gradient,
-permanently ceasing to learn.
+**Gradient:** f'(x) = 1 if x > 0, 0 otherwise. Sparse gradients promote efficient computation but risk "dead neurons", which are units that output zero for all inputs and receive zero gradient, permanently ceasing to learn.
 
 **Use case:** Default activation for hidden layers in most architectures.
 
@@ -3310,7 +3191,7 @@ Backward: `tensorReluBackward` in [lib/backend/tensor_activation_codegen.cpp](..
 Logistic sigmoid: σ(x) = 1 / (1 + e^(-x)).
 
 **Gradient:** σ'(x) = σ(x)(1 - σ(x)). Output range (0, 1). Saturates at extremes (x ≪ 0 or
-x ≫ 0), causing vanishing gradients in deep networks. Outputs are not zero-centered.
+x ≫ 0), causing vanishing gradients in deep networks. Outputs are not zero-centred.
 
 **Use case:** Binary classification output layers, gating mechanisms (LSTM, GRU).
 
@@ -3321,15 +3202,14 @@ Backward: [lib/backend/tensor_codegen.cpp](../lib/backend/tensor_codegen.cpp).
 
 **Syntax:** `(softmax t)` → Tensor
 
-Normalized exponential: softmax(x)_i = exp(x_i) / Σ_j exp(x_j).
+Normalised exponential: softmax(x)_i = exp(x_i) / Σ_j exp(x_j).
 
-**Gradient:** The Jacobian is J_ij = p_i(δ_ij - p_j) where p = softmax(x). Unlike element-wise
-activations, softmax couples all elements — each output depends on all inputs.
+**Gradient:** The Jacobian is J_ij = p_i(δ_ij - p_j) where p = softmax(x). Unlike element-wise activations, softmax couples all elements, so each output depends on all inputs.
 
-Numerically stabilized: internally computes exp(x_i - max(x)) to prevent overflow.
+Numerically stabilised: internally computes exp(x_i - max(x)) to prevent overflow.
 
 **Use case:** Multi-class classification output (produces a probability distribution that sums to 1),
-attention weight normalization in transformers.
+attention weight normalisation in transformers.
 
 **Implementation:** `tensorSoftmax` in [lib/backend/tensor_activation_codegen.cpp](../lib/backend/tensor_activation_codegen.cpp).
 Backward: [lib/backend/tensor_codegen.cpp](../lib/backend/tensor_codegen.cpp).
@@ -3341,11 +3221,9 @@ Backward: [lib/backend/tensor_codegen.cpp](../lib/backend/tensor_codegen.cpp).
 Gaussian Error Linear Unit: GELU(x) = x · Φ(x) ≈ x · σ(1.702x), where Φ is the standard
 Gaussian CDF.
 
-**Gradient:** Smooth and non-monotonic. Unlike ReLU, provides non-zero gradients for negative
-inputs, enabling information flow through negative activations.
+**Gradient:** Smooth and non-monotonic. Unlike ReLU, it provides non-zero gradients for negative inputs, which lets information flow through negative activations.
 
-**Use case:** Transformer architectures (BERT, GPT, ViT). Outperforms ReLU in language
-modeling tasks due to smoother optimization landscape.
+**Use case:** Transformer architectures (BERT, GPT, ViT). It outperforms ReLU in language modelling tasks because its optimisation landscape is smoother.
 
 **Implementation:** `tensorGelu` in [lib/backend/tensor_activation_codegen.cpp](../lib/backend/tensor_activation_codegen.cpp).
 Backward: [lib/backend/tensor_codegen.cpp](../lib/backend/tensor_codegen.cpp).
@@ -3356,8 +3234,7 @@ Backward: [lib/backend/tensor_codegen.cpp](../lib/backend/tensor_codegen.cpp).
 
 Leaky ReLU: f(x) = x if x > 0, αx otherwise. Default α = 0.01.
 
-**Gradient:** f'(x) = 1 if x > 0, α otherwise. The small positive slope for negative inputs
-eliminates dead neurons — every unit always receives non-zero gradient.
+**Gradient:** f'(x) = 1 if x > 0, α otherwise. The small positive slope for negative inputs eliminates dead neurons, and every unit always receives non-zero gradient.
 
 **Use case:** Drop-in replacement for ReLU when dead neurons are observed during training.
 
@@ -3370,8 +3247,7 @@ Backward: [lib/backend/tensor_codegen.cpp](../lib/backend/tensor_codegen.cpp).
 
 Sigmoid Linear Unit (Swish): SiLU(x) = x · σ(x).
 
-**Gradient:** Self-gated — the sigmoid acts as a learnable gate on the linear signal. Smooth,
-non-monotonic, and bounded below. Gradients flow more uniformly than ReLU.
+**Gradient:** The sigmoid acts as a learnable gate on the linear signal. It is smooth, non-monotonic, and bounded below. Gradients flow more uniformly than ReLU.
 
 **Use case:** EfficientNet, modern ConvNets. Often outperforms both ReLU and GELU.
 
@@ -3388,7 +3264,7 @@ Swish: f(x) = x · σ(βx). With the default β = 1 this is [`silu`](#silu).
 
 **Use case:** The self-gated activation of EfficientNet and friends, with β left free.
 
-**Implementation:** the activation family dispatch in [lib/backend/llvm_codegen.cpp](../lib/backend/llvm_codegen.cpp); the tensor path reaches `tensorSilu` in [lib/backend/tensor_activation_codegen.cpp](../lib/backend/tensor_activation_codegen.cpp).
+**Implementation:** The activation family dispatch in [lib/backend/llvm_codegen.cpp](../lib/backend/llvm_codegen.cpp), and the tensor path reaches `tensorSilu` in [lib/backend/tensor_activation_codegen.cpp](../lib/backend/tensor_activation_codegen.cpp).
 
 #### `elu`
 
@@ -3412,11 +3288,11 @@ Scaled Exponential Linear Unit: SELU(x) = λ · ELU(x, α) where λ ≈ 1.0507 a
 These specific constants were derived analytically (Klambauer et al., 2017) to ensure the
 **self-normalizing property**: if inputs have zero mean and unit variance, outputs maintain
 zero mean and unit variance. This holds across arbitrarily deep networks, eliminating the
-need for batch normalization.
+need for batch normalisation.
 
-**Prerequisite:** Works best with LeCun normal initialization (`lecun-normal!`).
+**Prerequisite:** Works best with LeCun normal initialisation (`lecun-normal!`).
 
-**Use case:** Deep fully-connected networks without batch normalization.
+**Use case:** Deep fully-connected networks without batch normalisation.
 
 **Implementation:** `tensorSelu` in [lib/backend/tensor_activation_codegen.cpp](../lib/backend/tensor_activation_codegen.cpp).
 
@@ -3442,7 +3318,7 @@ Piecewise linear approximation of Swish: f(x) = x · min(max(x + 3, 0), 6) / 6.
 **Gradient:** Piecewise linear, computationally cheaper than SiLU/Swish. Negligible
 accuracy difference in practice.
 
-**Use case:** Mobile and edge deployment (MobileNetV3). Optimized for inference speed
+**Use case:** Mobile and edge deployment (MobileNetV3). Optimised for inference speed
 on resource-constrained devices.
 
 **Implementation:** `tensorHardSwish` in [lib/backend/tensor_activation_codegen.cpp](../lib/backend/tensor_activation_codegen.cpp).
@@ -3467,7 +3343,7 @@ efficient architectures.
 Smooth approximation of ReLU: f(x) = ln(1 + e^x).
 
 **Gradient:** f'(x) = σ(x) (the sigmoid function). Always positive, never zero. Numerically
-stabilized for large x: softplus(x) ≈ x when x ≫ 0.
+stabilised for large x: softplus(x) ≈ x when x ≫ 0.
 
 **Use case:** Parameterizing positive-only quantities (e.g., variance in variational inference,
 concentration parameters in Bayesian models).
@@ -3481,7 +3357,7 @@ concentration parameters in Bayesian models).
 Continuously Differentiable ELU: f(x) = max(0, x) + min(0, α(e^(x/α) - 1)). Default α = 1.0.
 
 **Gradient:** Continuous and everywhere differentiable (unlike ELU which has a derivative
-discontinuity at x = 0). This smoothness property improves optimization convergence.
+discontinuity at x = 0). This smoothness property improves optimisation convergence.
 
 **Use case:** Research architectures requiring smooth activation functions.
 
@@ -3491,14 +3367,14 @@ discontinuity at x = 0). This smoothness property improves optimization converge
 
 **Syntax:** `(dropout t rate training)` → Tensor
 
-Regularization technique: during training, randomly zeros elements with probability `rate` and
+Regularisation technique: during training, randomly zeros elements with probability `rate` and
 scales surviving elements by 1/(1 - rate) to maintain expected value. During inference
 (training = `#f`), returns the input unchanged.
 
 **Parameters:**
-- `t` — input tensor
-- `rate` — dropout probability ∈ [0, 1)
-- `training` — boolean: `#t` for training mode, `#f` for inference
+- `t`: input tensor
+- `rate`: dropout probability ∈ [0, 1)
+- `training`: boolean: `#t` for training mode, `#f` for inference
 
 **Theory:** Dropout (Srivastava et al., 2014) can be interpreted as approximate Bayesian
 inference over an ensemble of 2^n sub-networks, where n is the number of units. It prevents
@@ -3522,9 +3398,7 @@ co-adaptation of feature detectors.
 (dropout x 0.5 #f)     ; => #(-2.0 -1.0 0.0 1.0 2.0) (unchanged in inference)
 ```
 
-(An integral double prints with its decimal point — see
-[the numeric tower](reference/language/numeric-tower.md#exactness). `#(0.0 0.0 0.0 1.0 2.0)`
-above is five inexact values.)
+(An integral double prints with its decimal point, see [the numeric tower](reference/language/numeric-tower.md#exactness). `#(0.0 0.0 0.0 1.0 2.0)` above is five inexact values.)
 
 > **Known limitation — `leaky-relu`'s α argument is ignored (build item).**
 > `(leaky-relu x 0.1)` and `(leaky-relu x 0.5)` both answer
@@ -3537,7 +3411,7 @@ above is five inexact values.)
 ### Loss Functions
 
 Loss functions quantify the discrepancy between model predictions and ground truth targets.
-They provide the scalar objective L(θ) that gradient descent minimizes. The choice of loss
+They provide the scalar objective L(θ) that gradient descent minimises. The choice of loss
 function encodes assumptions about the data distribution: MSE corresponds to Gaussian noise,
 cross-entropy to categorical distributions, and MAE to Laplacian noise.
 
@@ -3551,7 +3425,7 @@ Mean Squared Error: L = (1/n) Σ_i (ŷ_i - y_i)².
 
 **Gradient:** ∂L/∂ŷ_i = (2/n)(ŷ_i - y_i). Linear gradient — penalizes large errors quadratically.
 
-**Probabilistic interpretation:** Maximizing the log-likelihood under a Gaussian noise model
+**Probabilistic interpretation:** Maximising the log-likelihood under a Gaussian noise model
 N(y | ŷ, σ²) with constant σ.
 
 **Use case:** Regression tasks with Gaussian-distributed residuals.
@@ -3567,7 +3441,7 @@ Mean Absolute Error: L = (1/n) Σ_i |ŷ_i - y_i|.
 **Gradient:** ∂L/∂ŷ_i = (1/n) · sign(ŷ_i - y_i). Constant magnitude — robust to outliers
 compared to MSE, but non-differentiable at ŷ_i = y_i (subgradient used).
 
-**Probabilistic interpretation:** Maximizing log-likelihood under Laplacian noise.
+**Probabilistic interpretation:** Maximising log-likelihood under Laplacian noise.
 
 **Use case:** Regression with outliers; median regression.
 
@@ -3632,9 +3506,7 @@ Alias for `bce-loss`. Accepts probability inputs (post-sigmoid).
 
 Huber loss: L = 0.5a² if |a| ≤ δ, δ(|a| - 0.5δ) otherwise, where a = ŷ - y. Default δ = 1.0.
 
-**Gradient:** Behaves like MSE for small errors (|a| ≤ δ) and like MAE for large errors
-(|a| > δ). This interpolation provides robustness to outliers while maintaining smooth
-gradients near the optimum.
+**Gradient:** Behaves like MSE for small errors (|a| ≤ δ) and like MAE for large errors (|a| > δ). This interpolation provides resilience to outliers while maintaining smooth gradients near the optimum.
 
 **Use case:** Regression that needs robustness without the non-differentiability of MAE.
 
@@ -3649,7 +3521,7 @@ Kullback-Leibler Divergence: D_KL(P ‖ Q) = Σ_i P_i · log(P_i / Q_i).
 **Properties:** Non-negative (D_KL ≥ 0), zero iff P = Q. **Not symmetric:** D_KL(P‖Q) ≠ D_KL(Q‖P).
 
 **Use case:** Distribution matching in variational autoencoders (VAEs), knowledge distillation.
-In VAEs, minimizes D_KL(q(z|x) ‖ p(z)) where q is the encoder and p is the prior.
+In VAEs, minimises D_KL(q(z|x) ‖ p(z)) where q is the encoder and p is the prior.
 
 **Implementation:** `klDivLoss` in [lib/backend/tensor_loss_codegen.cpp](../lib/backend/tensor_loss_codegen.cpp).
 
@@ -3670,7 +3542,7 @@ confidence ≥ 1 incur zero loss.
 
 **Syntax:** `(smooth-l1-loss pred target [β])` → Number
 
-Smooth L1 (Huber variant): parameterized by β (default 1.0). Equivalent to `huber-loss` with
+Smooth L1 (Huber variant): parameterised by β (default 1.0). Equivalent to `huber-loss` with
 δ = β, but follows the convention used in object detection literature.
 
 **Use case:** Object detection bounding box regression (Faster R-CNN, SSD).
@@ -3731,7 +3603,7 @@ Default margin = 1.0. Label y = 0 for similar pairs, y = 1 for dissimilar pairs.
 Cross-entropy with smoothed targets: y'_i = (1 - ε) · y_i + ε / n-classes. Default ε = 0.1.
 
 **Theory:** Prevents the model from becoming overconfident by spreading a small probability
-mass ε uniformly across all classes. Improves calibration and generalization (Szegedy et al., 2016).
+mass ε uniformly across all classes. Improves calibration and generalisation (Szegedy et al., 2016).
 
 **Use case:** Large classification tasks, knowledge distillation, model calibration.
 
@@ -3771,11 +3643,7 @@ Default margin = 0.0.
 
 ### Optimizers
 
-Optimizers adjust model parameters θ to minimize a loss function L(θ) by following gradient
-information. The simplest approach is stochastic gradient descent (SGD): θ ← θ - η∇L, where
-η is the learning rate. Adaptive methods (Adam, RMSprop, AdaGrad) maintain per-parameter
-learning rates based on gradient history, enabling faster convergence on ill-conditioned
-loss landscapes.
+Optimizers adjust model parameters θ to minimise a loss function L(θ) by following gradient information. The simplest approach is stochastic gradient descent (SGD): θ ← θ - η∇L, where η is the learning rate. Adaptive methods (Adam, RMSprop, AdaGrad) maintain per-parameter learning rates based on gradient history, which can lead to faster convergence on ill-conditioned loss surfaces.
 
 All Eshkol optimizers modify parameter tensors **in-place** for memory efficiency.
 
@@ -3796,11 +3664,11 @@ where μ is the momentum coefficient. The velocity tensor `velocity` is modified
 to accumulate gradient history.
 
 **Parameters:**
-- `params` — parameter tensor (modified in-place)
-- `grads` — gradient tensor (same shape as params)
-- `lr` — learning rate η (scalar)
-- `momentum` — momentum coefficient μ (scalar, optional)
-- `velocity` — velocity tensor (modified in-place, optional, same shape as params)
+- `params`: parameter tensor (modified in-place)
+- `grads`: gradient tensor (same shape as params)
+- `lr`: learning rate η (scalar)
+- `momentum`: momentum coefficient μ (scalar, optional)
+- `velocity`: velocity tensor (modified in-place, optional, same shape as params)
 
 **Implementation:** `sgdStep` in [lib/backend/tensor_training_codegen.cpp](../lib/backend/tensor_training_codegen.cpp).
 
@@ -3822,12 +3690,12 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 **Defaults:** β₁ = 0.9, β₂ = 0.999, ε = 1e-8.
 
 **Parameters:**
-- `params` — parameter tensor (modified in-place)
-- `grads` — gradient tensor
-- `lr` — learning rate η
-- `m` — first moment tensor (modified in-place, initialized to zeros)
-- `v` — second moment tensor (modified in-place, initialized to zeros)
-- `t` — step count (integer, for bias correction; starts at 1)
+- `params`: parameter tensor (modified in-place)
+- `grads`: gradient tensor
+- `lr`: learning rate η
+- `m`: first moment tensor (modified in-place, initialised to zeros)
+- `v`: second moment tensor (modified in-place, initialised to zeros)
+- `t`: step count (integer, for bias correction; starts at 1)
 
 **Implementation:** `adamStep` in [lib/backend/tensor_training_codegen.cpp](../lib/backend/tensor_training_codegen.cpp).
 
@@ -3841,9 +3709,9 @@ AdamW (Loshchilov & Hutter, 2019). Decouples weight decay from the adaptive lear
 θ_t = θ_{t-1} · (1 - η · λ) - η · m̂_t / (√v̂_t + ε)
 ```
 
-The critical difference from L2 regularization in Adam: weight decay is applied directly to
+The critical difference from L2 regularisation in Adam: weight decay is applied directly to
 the parameters, not through the gradient. This decoupling prevents the adaptive learning rate
-from counteracting the regularization effect.
+from counteracting the regularisation effect.
 
 **Defaults:** β₁ = 0.9, β₂ = 0.999, ε = 1e-8, wd = 0.01.
 
@@ -3904,9 +3772,7 @@ e.g., for gradient accumulation with large effective batch sizes).
 If the L2 norm of the gradient tensor exceeds `max-norm`, scales the gradient by
 `max-norm / ‖g‖` to constrain it. Returns the original (pre-clip) norm.
 
-**Theory:** Gradient clipping (Pascanu et al., 2013) is essential for training recurrent
-networks and transformers, where gradients can explode due to repeated matrix multiplication
-in the computational graph. The returned norm can be monitored for training health diagnostics.
+**Theory:** Gradient clipping (Pascanu et al., 2013) is important for training recurrent networks and transformers, where gradients can explode due to repeated matrix multiplication in the computational graph. The returned norm can be monitored for training health diagnostics.
 
 **Implementation:** `clipGradNorm` in [lib/backend/tensor_training_codegen.cpp](../lib/backend/tensor_training_codegen.cpp).
 
@@ -3914,10 +3780,7 @@ in the computational graph. The returned norm can be monitored for training heal
 
 **Syntax:** `(check-grad-health tensor)` → Integer
 
-Counts the number of NaN and Inf values in the tensor. A return value of 0 indicates a
-healthy gradient tensor. Non-zero values indicate numerical instability — typically caused
-by learning rates that are too high, division by zero in the loss function, or overflow in
-deep computational graphs.
+Counts the number of NaN and Inf values in the tensor. A return value of 0 indicates a healthy gradient tensor. Non-zero values indicate numerical instability, typically caused by learning rates that are too high, division by zero in the loss function, or overflow in deep computational graphs.
 
 **Implementation:** `checkGradHealth` in [lib/backend/tensor_training_codegen.cpp](../lib/backend/tensor_training_codegen.cpp).
 
@@ -3945,10 +3808,10 @@ deep computational graphs.
 
 ### Weight Initializers
 
-Weight initialization sets the scale of parameters to preserve signal variance through
-forward and backward passes. Incorrect initialization causes vanishing gradients (outputs
+Weight initialisation sets the scale of parameters to preserve signal variance through
+forward and backward passes. Incorrect initialisation causes vanishing gradients (outputs
 shrink layer by layer) or exploding gradients (outputs grow unbounded). The key insight is
-matching the initialization variance to the activation function's properties.
+matching the initialisation variance to the activation function's properties.
 
 All initializers modify the tensor **in-place** by sampling from the specified distribution.
 Parameters `fi` (fan-in) and `fo` (fan-out) refer to the number of input and output units
@@ -3980,7 +3843,7 @@ Gaussian variant: N(0, √(2/(fi+fo))). Same variance as Xavier uniform.
 He et al. (2015): U[-√(6/fi), √(6/fi)].
 
 **Variance:** 2/fi. Derived for ReLU activations, which zero out half the signal (effectively
-halving the variance). Compensates by doubling the initialization variance compared to Xavier.
+halving the variance). Compensates by doubling the initialisation variance compared to Xavier.
 
 **Implementation:** `kaimingUniform` in [lib/backend/tensor_training_codegen.cpp](../lib/backend/tensor_training_codegen.cpp).
 
@@ -4014,9 +3877,7 @@ Also suitable for tanh-based networks.
 
 ### Learning Rate Schedulers
 
-Learning rate scheduling decays η over training, enabling large initial steps (fast convergence
-across the loss landscape) followed by small steps (fine-tuning near the optimum). All schedulers
-return the adjusted learning rate as a scalar — they do not modify any state.
+Learning rate scheduling decays η over training, which lets large initial steps drive fast convergence across the loss surface, followed by small steps that fine-tune near the optimum. All schedulers return the adjusted learning rate as a scalar, and they do not modify any state.
 
 #### `cosine-annealing-lr`
 
@@ -4054,7 +3915,7 @@ Ramps the learning rate linearly from 0 to `base-lr` over `warmup` steps. After 
 completes, returns `base-lr` unchanged.
 
 **Theory:** Large learning rates early in training (before the running statistics in Adam/batch-norm
-stabilize) can cause divergence. Warmup allows the optimizer state to accumulate meaningful
+stabilise) can cause divergence. Warmup allows the optimizer state to accumulate meaningful
 statistics before taking large steps.
 
 **Use case:** Combined with cosine annealing for transformer training.
@@ -4101,10 +3962,7 @@ Continuous exponential decay — more aggressive than step decay as it reduces e
 
 ### Convolutional Neural Networks
 
-Convolution extracts local spatial features by sliding a learnable kernel over the input tensor.
-The convolution theorem shows that this operation in the spatial domain corresponds to
-pointwise multiplication in the frequency domain; however, for small kernels the direct
-spatial computation (or the im2col transformation + GEMM) is more efficient.
+Convolution extracts local spatial features by sliding a learnable kernel over the input tensor. The convolution theorem shows that this operation in the spatial domain corresponds to pointwise multiplication in the frequency domain, though for small kernels the direct spatial computation (or the im2col transformation + GEMM) is more efficient.
 
 #### `conv1d`
 
@@ -4125,9 +3983,7 @@ spatial computation (or the im2col transformation + GEMM) is more efficient.
 
 **Syntax:** `(conv2d input kernel stride padding)` → Tensor
 
-2D convolution via im2col + GEMM. The im2col transformation rearranges input patches into
-columns of a matrix, converting the convolution to a single matrix multiplication — enabling
-use of highly optimized BLAS routines (cBLAS/Apple Accelerate).
+2D convolution via im2col + GEMM. The im2col transformation rearranges input patches into columns of a matrix, converting the convolution to a single matrix multiplication, which enables use of highly optimised BLAS routines (cBLAS/Apple Accelerate).
 
 **Shapes:**
 - Input: (batch, H, W, in_channels)
@@ -4166,8 +4022,7 @@ invariance.
 
 **Syntax:** `(avg-pool2d input kernel-size stride padding)` → Tensor
 
-2D average pooling: computes the mean value in each kernel-sized window. Smoother than
-max pooling — preserves more information about the spatial distribution of activations.
+2D average pooling computes the mean value in each kernel-sized window. It is smoother than max pooling and preserves more information about the spatial distribution of activations.
 
 **Implementation:** `avgPool2d` in [lib/backend/tensor_conv_codegen.cpp](../lib/backend/tensor_conv_codegen.cpp).
 
@@ -4175,7 +4030,7 @@ max pooling — preserves more information about the spatial distribution of act
 
 **Syntax:** `(batch-norm input γ β ε)` → Tensor
 
-Batch Normalization (Ioffe & Szegedy, 2015): normalizes each feature across the batch dimension:
+Batch Normalisation (Ioffe & Szegedy, 2015): normalises each feature across the batch dimension:
 
 ```
 ŷ = γ · (x - μ_batch) / √(σ²_batch + ε) + β
@@ -4183,10 +4038,10 @@ Batch Normalization (Ioffe & Szegedy, 2015): normalizes each feature across the 
 
 where μ_batch and σ²_batch are the mean and variance computed per feature over the batch.
 γ (scale) and β (shift) are learnable parameters that allow the network to restore
-representational power after normalization.
+representational power after normalisation.
 
 **Properties:** Reduces internal covariate shift, enables higher learning rates, acts as
-regularization. Batch-dependent — behavior changes between training and inference.
+regularisation. Batch-dependent — behaviour changes between training and inference.
 
 **Implementation:** `batchNorm` in [lib/backend/tensor_conv_codegen.cpp](../lib/backend/tensor_conv_codegen.cpp).
 
@@ -4194,7 +4049,7 @@ regularization. Batch-dependent — behavior changes between training and infere
 
 **Syntax:** `(layer-norm input γ β ε)` → Tensor
 
-Layer Normalization (Ba et al., 2016): normalizes across features within each sample:
+Layer Normalisation (Ba et al., 2016): normalises across features within each sample:
 
 ```
 ŷ = γ · (x - μ_sample) / √(σ²_sample + ε) + β
@@ -4220,9 +4075,7 @@ sequence positions must be processed independently.
 
 ### Transformer Operations
 
-The transformer architecture (Vaswani et al., 2017) replaces sequential recurrence with
-self-attention, enabling parallel processing of entire sequences. The core mechanism is
-scaled dot-product attention:
+The transformer architecture (Vaswani et al., 2017) replaces sequential recurrence with self-attention, which allows parallel processing of entire sequences. The core mechanism is scaled dot-product attention:
 
 ```
 Attention(Q, K, V) = softmax(QK^T / √d_k) · V
@@ -4231,9 +4084,7 @@ Attention(Q, K, V) = softmax(QK^T / √d_k) · V
 where Q (queries), K (keys), and V (values) are linear projections of the input, and d_k
 is the key dimensionality. The scaling factor √d_k prevents softmax saturation for large d_k.
 
-Multi-head attention projects Q, K, V into h parallel subspaces, computes attention
-independently in each, concatenates results, and applies an output projection — enabling
-the model to attend to information from different representation subspaces simultaneously.
+Multi-head attention projects Q, K, V into h parallel subspaces, computes attention independently in each, concatenates the results, and applies an output projection. This allows the model to attend to information from different representation subspaces simultaneously.
 
 #### `scaled-dot-attention`
 
@@ -4284,7 +4135,7 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))
 
 **Output shape:** (max-len, d-model). Added to token embeddings to inject position information.
 
-The sinusoidal design enables the model to generalize to sequence lengths not seen during
+The sinusoidal design enables the model to generalise to sequence lengths not seen during
 training, and allows it to learn relative position attention via linear combinations.
 
 **Implementation:** `positionalEncoding` in [lib/backend/tensor_transformer_codegen.cpp](../lib/backend/tensor_transformer_codegen.cpp).
@@ -4296,9 +4147,7 @@ training, and allows it to learn relative position attention via linear combinat
 Rotary Position Embedding (RoPE) (Su et al., 2021): encodes relative positions via rotation
 of query/key vectors in pairs of dimensions.
 
-**Theory:** Each pair of dimensions (2i, 2i+1) is rotated by θ_i · position, where
-θ_i = 1/10000^(2i/d). The dot product Q·K then depends only on the relative position
-m - n, not absolute positions — enabling length generalization.
+**Theory:** Each pair of dimensions (2i, 2i+1) is rotated by θ_i · position, where θ_i = 1/10000^(2i/d). The dot product Q·K then depends only on the relative position m - n, not absolute positions, which enables length generalisation.
 
 **Advantages over sinusoidal PE:** Encodes relative positions naturally, decays with distance,
 and is more efficient (no additive embedding table needed).
@@ -4352,18 +4201,9 @@ the weight matrix.
 - weights: (vocab_size, d_model) — embedding matrix
 - Output: (batch, seq, d_model)
 
-**Operand forms.** `indices` may be a tensor, a `#(...)` literal, a Scheme vector
-(however it was built — literal, `(vector …)`, `make-vector` + `vector-set!`, or
-received through a parameter), or a numeric list. All spellings produce identical
-results; the operand is classified by its runtime value, not by how it was
-written. The same holds for every other tensor operand in the transformer family
-(`scaled-dot-attention`, `multi-head-attention`, `rotary-embedding`,
-`padding-mask`, `feed-forward`, `softmax`).
+**Operand forms.** `indices` may be a tensor, a `#(...)` literal, a Scheme vector (however it was built: literal, `(vector …)`, `make-vector` + `vector-set!`, or received through a parameter), or a numeric list. All spellings produce identical results. The operand is classified by its runtime value, not by how it was written. The same holds for every other tensor operand in the transformer family (`scaled-dot-attention`, `multi-head-attention`, `rotary-embedding`, `padding-mask`, `feed-forward`, `softmax`).
 
-**Fails closed.** `weights` must be rank 2, and every index must satisfy
-`0 <= i < vocab_size`. A wrong rank, an out-of-range or negative index, or a
-non-numeric operand raises a catchable Eshkol condition (observable to `guard` /
-`with-exception-handler`); none of them reads outside the weight buffer.
+**Fails closed.** `weights` must be rank 2, and every index must satisfy `0 <= i < vocab_size`. A wrong rank, an out-of-range or negative index, or a non-numeric operand raises a catchable Eshkol condition (observable to `guard` / `with-exception-handler`). None of them reads outside the weight buffer.
 
 **Implementation:** `embedding` in [lib/backend/tensor_transformer_codegen.cpp](../lib/backend/tensor_transformer_codegen.cpp).
 
@@ -4468,12 +4308,10 @@ The compiler automatically dispatches tensor operations to GPU when beneficial:
 - Element-wise operations (add, sub, mul, div) on large tensors
 - Matrix multiplication above cost model threshold
 - Reduction operations (sum, max, min)
-- Softmax normalization
+- Softmax normalisation
 - Matrix transpose
 
-No user code changes needed — the same tensor operations (`matmul`, `tensor-add`, etc.)
-automatically use GPU when available and the cost model predicts a speedup. The dispatch
-chain is: SIMD → cBLAS (Apple Accelerate / AMX) → GPU.
+No user code changes are needed. The same tensor operations (`matmul`, `tensor-add`, etc.) automatically use GPU when available and the cost model predicts a speedup. The dispatch chain is: SIMD → cBLAS (Apple Accelerate / AMX) → GPU.
 
 ### Cost Model
 
@@ -4486,17 +4324,14 @@ Dispatch decisions are based on measured peak performance:
 | GPU (CUDA native f64) | Hardware-dependent | Native double precision |
 
 GPU is selected only when: `data_size × compute_intensity > transfer_latency_cost`,
-meaning the computation must be intensive enough to amortize the host ↔ device data transfer.
+meaning the computation must be intensive enough to amortise the host ↔ device data transfer.
 For most operations below ~4096 elements, CPU (cBLAS) is faster.
 
 ### SF64 — Software Float64 on Metal
 
-Apple's Metal Shading Language lacks native float64 support. Eshkol implements **SF64**
-(Software Float64) — a double-precision emulation layer running on the GPU. SF64 represents
-each double as a pair of floats using Dekker's algorithm for error-free arithmetic, achieving
-full 64-bit precision in software.
+Apple's Metal Shading Language lacks native float64 support. Eshkol implements **SF64** (Software Float64), a double-precision emulation layer running on the GPU. SF64 represents each double as a pair of floats using Dekker's algorithm for error-free arithmetic, achieving full 64-bit precision in software.
 
-**When to use SF64:** For large matrices where the data transfer cost is amortized by the
+**When to use SF64:** For large matrices where the data transfer cost is amortised by the
 massively parallel GPU execution. For small to medium tensors, cBLAS on CPU is significantly
 faster due to zero transfer overhead and native double precision.
 
@@ -4508,7 +4343,7 @@ GPU memory is managed through a pooled allocation strategy:
 
 - **Automatic transfer:** Host ↔ device copies happen transparently during dispatch
 - **Pooled buffers:** Frequently-used buffer sizes are recycled to avoid allocation overhead
-- **Lazy synchronization:** Results are only copied back to the host when accessed by CPU code
+- **Lazy synchronisation:** Results are only copied back to the host when accessed by CPU code
 
 ### Environment Variables
 
@@ -4525,12 +4360,9 @@ GPU memory is managed through a pooled allocation strategy:
 
 ## XLA Backend
 
-XLA (Accelerated Linear Algebra) provides an alternative compilation path for tensor
-operations via MLIR and StableHLO. Instead of generating direct LLVM IR for each tensor
-operation, XLA captures sequences of operations and compiles them as fused kernels —
-eliminating intermediate tensor allocations and enabling whole-graph optimizations.
+XLA (Accelerated Linear Algebra) provides an alternative compilation path for tensor operations via MLIR and StableHLO. Instead of generating direct LLVM IR for each tensor operation, XLA captures sequences of operations and compiles them as fused kernels, which eliminates intermediate tensor allocations and enables whole-graph optimisations.
 
-**Architecture:** Eshkol tensor IR → StableHLO dialect → MLIR optimization passes →
+**Architecture:** Eshkol tensor IR → StableHLO dialect → MLIR optimisation passes →
 target-specific code (CPU with SIMD / GPU via Metal or CUDA).
 
 **Implementation:** [xla_runtime.cpp](../lib/backend/xla/xla_runtime.cpp).
@@ -4548,13 +4380,12 @@ reductions are compiled into single kernels. For example:
 ;; Equivalent computation, but compiled as: result[i] = A[i]*B[i] + C[i]*D[i]
 ```
 
-This is particularly impactful for training loops where the same operation graph is
-executed thousands of times — the compilation cost is amortized over many iterations.
+This is particularly impactful for training loops where the same operation graph is executed thousands of times, and the compilation cost is amortised over many iterations.
 
 ### When XLA Outperforms Direct Codegen
 
 - **Long operation chains:** 3+ chained element-wise operations benefit from fusion
-- **Repeated execution:** The JIT compilation cost is amortized over multiple runs
+- **Repeated execution:** The JIT compilation cost is amortised over multiple runs
 - **Large tensors:** Memory bandwidth savings from fusion are proportional to tensor size
 
 ### When Direct Codegen is Preferred
@@ -4578,8 +4409,8 @@ executed thousands of times — the compilation cost is amortized over many iter
 
 Built-in Cooley-Tukey radix-2 FFT:
 
-- `(fft tensor)` — Forward FFT, returns complex tensor
-- `(ifft tensor)` — Inverse FFT
+- `(fft tensor)`: Forward FFT, returns complex tensor
+- `(ifft tensor)`: Inverse FFT
 
 ### Signal Processing Library (`signal.filters`)
 
@@ -4588,24 +4419,24 @@ Built-in Cooley-Tukey radix-2 FFT:
 ```
 
 #### Window Functions
-- `(hamming-window n)` — Hamming window of length n
-- `(hann-window n)` — Hann window
-- `(blackman-window n)` — Blackman window
-- `(kaiser-window n beta)` — Kaiser window with parameter beta
+- `(hamming-window n)`: Hamming window of length n
+- `(hann-window n)`: Hann window
+- `(blackman-window n)`: Blackman window
+- `(kaiser-window n beta)`: Kaiser window with parameter beta
 
 #### Convolution
-- `(convolve signal kernel)` — Direct convolution O(N*M)
-- `(fast-convolve signal kernel)` — FFT-based convolution O(N log N)
+- `(convolve signal kernel)`: Direct convolution O(N*M)
+- `(fast-convolve signal kernel)`: FFT-based convolution O(N log N)
 
 #### Filters
-- `(fir-filter coefficients signal)` — FIR filter application
-- `(iir-filter b-coeffs a-coeffs signal)` — IIR Direct Form I
-- `(butterworth-lowpass order cutoff sample-rate)` — Butterworth lowpass design
-- `(butterworth-highpass order cutoff sample-rate)` — Butterworth highpass
-- `(butterworth-bandpass order low high sample-rate)` — Butterworth bandpass
+- `(fir-filter coefficients signal)`: FIR filter application
+- `(iir-filter b-coeffs a-coeffs signal)`: IIR Direct Form I
+- `(butterworth-lowpass order cutoff sample-rate)`: Butterworth lowpass design
+- `(butterworth-highpass order cutoff sample-rate)`: Butterworth highpass
+- `(butterworth-bandpass order low high sample-rate)`: Butterworth bandpass
 
 #### Analysis
-- `(frequency-response b-coeffs a-coeffs n-points)` — Magnitude + phase response
+- `(frequency-response b-coeffs a-coeffs n-points)`: Magnitude + phase response
 
 ---
 
@@ -4613,21 +4444,21 @@ Built-in Cooley-Tukey radix-2 FFT:
 
 R7RS bytevector operations for binary data.
 
-- `(make-bytevector k [fill])` — Create bytevector of length k
-- `(bytevector b1 b2 ...)` — Create from byte values
-- `(bytevector-length bv)` — Length
-- `(bytevector-u8-ref bv k)` — Read byte at index k
-- `(bytevector-u8-set! bv k byte)` — Write byte at index k
-- `(bytevector-copy bv [start [end]])` — Copy (sub)range
-- `(bytevector-copy! to at from [start [end]])` — Copy into existing
-- `(bytevector-append bv1 bv2 ...)` — Concatenate
-- `(bytevector? x)` — Type predicate
+- `(make-bytevector k [fill])`: Create bytevector of length k
+- `(bytevector b1 b2 ...)`: Create from byte values
+- `(bytevector-length bv)`: Length
+- `(bytevector-u8-ref bv k)`: Read byte at index k
+- `(bytevector-u8-set! bv k byte)`: Write byte at index k
+- `(bytevector-copy bv [start [end]])`: Copy (sub)range
+- `(bytevector-copy! to at from [start [end]])`: Copy into existing
+- `(bytevector-append bv1 bv2 ...)`: Concatenate
+- `(bytevector? x)`: Type predicate
 
 ---
 
 ## Environment Variables
 
-Eshkol behavior can be configured via environment variables. None are required — all have sensible defaults.
+Eshkol behaviour can be configured via environment variables. None are required, and all have sensible defaults.
 
 ### Core
 
@@ -4653,13 +4484,7 @@ Each ceiling is opt-in: it binds a run only when that run sets the variable
 The defaults above are the values a limit takes when turned on, not ceilings
 applied to every program.
 
-Exceeding an active hard limit prints one `eshkol: fatal: …` line to stderr naming the
-limit, the ceiling and the variable that set it, and exits with a status
-specific to that limit — `120` heap, `121` stack, `122` tensor elements, `123`
-string length, `124` execution timeout (matching GNU coreutils `timeout(1)`),
-`125` VM instructions. See `ESHKOL_EXIT_LIMIT_*` in
-`inc/eshkol/core/resource_limits.h` and
-[runtime/environment-variables.md](reference/runtime/environment-variables.md).
+Exceeding an active hard limit prints one `eshkol: fatal: …` line to stderr naming the limit, the ceiling and the variable that set it, and exits with a status specific to that limit: `120` heap, `121` stack, `122` tensor elements, `123` string length, `124` execution timeout (matching GNU coreutils `timeout(1)`), `125` VM instructions. See `ESHKOL_EXIT_LIMIT_*` in `inc/eshkol/core/resource_limits.h` and [runtime/environment-variables.md](reference/runtime/environment-variables.md).
 
 ### Logging & Debug
 
@@ -4780,7 +4605,7 @@ Computes the population variance of a dataset, defined as:
 
     Var(X) = (1/n) * Sum_i (x_i - mu)^2
 
-where mu is the arithmetic mean and n is the number of observations. This is the biased estimator; for the unbiased sample variance, multiply by `n/(n-1)`.
+where mu is the arithmetic mean and n is the number of observations. This is the biased estimator. For the unbiased sample variance, multiply by `n/(n-1)`.
 
 **Examples**:
 ```scheme
@@ -5034,7 +4859,7 @@ Alias for `unsqueeze`. Inserts a new dimension of size 1 at the specified axis p
 #### `broadcast-to`
 **Syntax**: `(broadcast-to tensor target-shape)`
 
-Broadcasts a tensor to a target shape. The tensor's total element count must match the product of the target dimensions. Full NumPy-style broadcasting with dimension expansion is performed automatically during arithmetic operations; this function handles explicit reshape-based broadcasting.
+Broadcasts a tensor to a target shape. The tensor's total element count must match the product of the target dimensions. Full NumPy-style broadcasting with dimension expansion is performed automatically during arithmetic operations, and this function handles explicit reshape-based broadcasting.
 
 **Examples**:
 ```scheme
@@ -5605,7 +5430,7 @@ Returns `#t` if |x| < tolerance.
 
 ## ODE Solvers
 
-Numerical methods for solving ordinary differential equations of the form dy/dt = f(t, y). All solvers support both scalar states (y is a number) and vector states (y is a Scheme vector). Constant-step methods return a trajectory as a list of `(t y)` pairs; adaptive methods adjust step size to meet a specified tolerance.
+Numerical methods for solving ordinary differential equations of the form dy/dt = f(t, y). All solvers support both scalar states (y is a number) and vector states (y is a Scheme vector). Constant-step methods return a trajectory as a list of `(t y)` pairs. Adaptive methods adjust step size to meet a specified tolerance.
 
 **Module**: `lib/math/ode.esk`
 **Import**: `(require "math/ode")`
@@ -5762,7 +5587,7 @@ Solves using RK4 and returns only the final value.
 #### `rk45`
 **Syntax**: `(rk45 f t0 y0 tf h0 tol)`
 
-Solves an ODE using the Runge-Kutta-Fehlberg method with adaptive step size control (Cash-Karp coefficients). Computes both a fourth-order and fifth-order solution at each step; the difference provides an error estimate. The step size is automatically adjusted to keep the local error below `tol`.
+Solves an ODE using the Runge-Kutta-Fehlberg method with adaptive step size control (Cash-Karp coefficients). It computes both a fourth-order and fifth-order solution at each step, and the difference provides an error estimate. The step size is automatically adjusted to keep the local error below `tol`.
 
 **Examples**:
 ```scheme
@@ -5829,9 +5654,7 @@ Pseudorandom and hardware-entropy random number generation with support for comm
 **Module**: `lib/random/random.esk`
 **Import**: `(require "random")`
 
-The seeded pseudorandom generator is a 48-bit drand48-compatible LCG owned by
-the Eshkol runtime. A given seed starts the same sequence on native JIT, native
-AOT, and the bytecode VM; backend choice does not change seeded results.
+The seeded pseudorandom generator is a 48-bit drand48-compatible LCG owned by the Eshkol runtime. A given seed starts the same sequence on native JIT, native AOT, and the bytecode VM, and backend choice does not change seeded results.
 
 ```scheme
 (require "random")
@@ -5843,11 +5666,7 @@ AOT, and the bytecode VM; backend choice does not change seeded results.
 (75 34 11)
 ```
 
-Byte-identical under `eshkol-run -r`, under an AOT-compiled binary, and under
-the bytecode VM. Bind the draws in sequence (`let*`) rather than relying on the
-argument-evaluation order of an enclosing call, which is unspecified and does
-differ between engines — the *stream* is the same either way, but which draw
-lands in which argument position is not.
+Byte-identical under `eshkol-run -r`, under an AOT-compiled binary, and under the bytecode VM. Bind the draws in sequence (`let*`) rather than relying on the argument-evaluation order of an enclosing call, which is unspecified and does differ between engines. The *stream* is the same either way, but which draw lands in which argument position is not.
 
 ### Basic Pseudorandom Functions
 
@@ -5930,7 +5749,7 @@ and future calls, with no seed and no reproducibility.
 **When to use pseudorandom (`random-*`):**
 - Reproducible experiments (via `set-random-seed!`)
 - Performance-critical code (PRNG is ~10× faster than hardware entropy)
-- Debugging (deterministic behavior aids reproduction of issues)
+- Debugging (deterministic behaviour aids reproduction of issues)
 
 #### `qrandom`
 
@@ -6249,7 +6068,7 @@ AOT, and the bytecode VM.
 #### `randomize!`
 **Syntax**: `(randomize!)`
 
-Initializes the PRNG with a time-based seed, ensuring different sequences on each run.
+Initialises the PRNG with a time-based seed, ensuring different sequences on each run.
 
 **Returns**: Unspecified
 
@@ -6707,7 +6526,7 @@ Releases a JavaScript object handle when it is no longer needed. Important for p
 
 ## Thread Pool & Promise Builtins
 
-Low-level primitives for inspecting the work-stealing thread pool and managing promises/futures. The thread pool is initialized automatically with hardware-aware sizing.
+Low-level primitives for inspecting the work-stealing thread pool and managing promises/futures. The thread pool is initialised automatically with hardware-aware sizing.
 
 ### Thread Pool Inspection
 
@@ -6873,12 +6692,7 @@ under its source name with the **platform C ABI** for `eshkol_tagged_value_t`:
 declare it in C exactly as it reads in the header and call it directly. Both
 directions are covered -- return values and tagged arguments passed by value.
 
-This is a boundary contract, not the internal one. Eshkol's internal calling
-convention passes a tagged value as an LLVM first-class struct, which the
-backend flattens into one register per field; that is not how a C compiler
-passes the same 16-byte struct. The exported name is therefore a thunk that
-speaks the C ABI, and the unwrapped body remains available under
-`<name>__eshkol_internal_abi` for tooling and debuggers. Per platform:
+This is a boundary contract, not the internal one. Eshkol's internal calling convention passes a tagged value as an LLVM first-class struct, which the backend flattens into one register per field. That is not how a C compiler passes the same 16-byte struct. The exported name is therefore a thunk that speaks the C ABI, and the unwrapped body remains available under `<name>__eshkol_internal_abi` for tooling and debuggers. Per platform:
 
 | Target | Exported shape |
 |--------|----------------|
@@ -6993,9 +6807,7 @@ Provides IDE integration via the Language Server Protocol (LSP) over stdin/stdou
 
 ## Data Loading
 
-The dataloader abstracts batch iteration over tensor datasets, handling index management,
-batch slicing, and optional shuffling. This decouples data access logic from the training
-loop, enabling clean separation of concerns.
+The dataloader abstracts batch iteration over tensor datasets, handling index management, batch slicing, and optional shuffling. This decouples data access logic from the training loop, which allows clean separation of concerns.
 
 ### `make-dataloader`
 
@@ -7006,9 +6818,9 @@ position and returns consecutive slices of `batch-size` elements on each call to
 `dataloader-next`.
 
 **Parameters:**
-- `data` — the dataset tensor
-- `batch-size` — number of samples per batch (integer)
-- `shuffle` — if `#t`, randomly permutes the data indices. Default: `#f`
+- `data`: the dataset tensor
+- `batch-size`: number of samples per batch (integer)
+- `shuffle`: if `#t`, randomly permutes the data indices. Default: `#f`
 
 **Implementation:** `makeDataloader` in [lib/backend/tensor_dataloader_codegen.cpp](../lib/backend/tensor_dataloader_codegen.cpp).
 
@@ -7173,9 +6985,7 @@ Type predicates for sum variants.
 
 ## Record Types (R7RS)
 
-Eshkol implements R7RS `define-record-type` as a syntactic abstraction over vectors. Record
-types provide named constructors, field accessors, optional mutators, and type predicates —
-enabling structured data with a clear, type-safe interface.
+Eshkol implements R7RS `define-record-type` as a syntactic abstraction over vectors. Record types provide named constructors, field accessors, optional mutators, and type predicates, which enable structured data with a clear, type-safe interface.
 
 ### Syntax
 
@@ -7190,22 +7000,12 @@ enabling structured data with a clear, type-safe interface.
 
 The `define-record-type` form defines:
 
-1. **Constructor** — a procedure that creates a new record instance from the specified fields.
-2. **Predicate** — a procedure that tests whether a value is an instance of this record type.
-3. **Accessors** — procedures that extract field values from a record instance.
-4. **Mutators** (optional) — procedures that modify field values in-place.
+1. **Constructor**: a procedure that creates a new record instance from the specified fields.
+2. **Predicate**: a procedure that tests whether a value is an instance of this record type.
+3. **Accessors**: procedures that extract field values from a record instance.
+4. **Mutators** (optional): procedures that modify field values in-place.
 
-**Implementation:** Parser transforms `define-record-type` into vector operations
-(`ESHKOL_DEFINE_RECORD_TYPE_OP` branch in
-[lib/frontend/parser.cpp](../lib/frontend/parser.cpp)); the bytecode VM compiles the same
-definitions (`compile_form_define_record_type` in `lib/backend/vm_compiler.c`). The
-constructor creates a vector whose element 0 is the type name as a symbol, followed by the
-fields in constructor order. The predicate is true only for a non-empty vector tagged with
-that symbol, so it tells record types apart and rejects plain vectors. An accessor or
-mutator applied to anything that fails the predicate raises
-`"<accessor>: not a <type> record"`. A record is still a vector: `vector?` answers `#t`
-for it, and a vector built by hand with the same tag symbol in element 0 passes the
-predicate.
+**Implementation:** Parser transforms `define-record-type` into vector operations (`ESHKOL_DEFINE_RECORD_TYPE_OP` branch in [lib/frontend/parser.cpp](../lib/frontend/parser.cpp)), and the bytecode VM compiles the same definitions (`compile_form_define_record_type` in `lib/backend/vm_compiler.c`). The constructor creates a vector whose element 0 is the type name as a symbol, followed by the fields in constructor order. The predicate is true only for a non-empty vector tagged with that symbol, so it tells record types apart and rejects plain vectors. An accessor or mutator applied to anything that fails the predicate raises `"<accessor>: not a <type> record"`. A record is still a vector: `vector?` answers `#t` for it, and a vector built by hand with the same tag symbol in element 0 passes the predicate.
 
 ### Examples
 
@@ -7247,7 +7047,7 @@ predicate.
 
 ## ML Standard Library
 
-The ML standard library provides high-level optimization algorithms and utility functions
+The ML standard library provides high-level optimisation algorithms and utility functions
 implemented in Eshkol. These are stdlib functions (compiled to `stdlib.o`), distinct from
 the compiler-level ML builtins documented in [Machine Learning & Neural Networks](#machine-learning--neural-networks).
 
@@ -7257,7 +7057,7 @@ the compiler-level ML builtins documented in [Machine Learning & Neural Networks
 **Import:** `(require ml.optimization)` or `(require stdlib)`
 
 These functions use Eshkol's automatic differentiation system (`gradient`) internally to
-compute derivatives, making them self-contained optimization routines.
+compute derivatives, making them self-contained optimisation routines.
 
 #### `gradient-descent`
 
@@ -7266,13 +7066,13 @@ compute derivatives, making them self-contained optimization routines.
 Vanilla gradient descent: x_{t+1} = x_t - η · ∇f(x_t).
 
 **Parameters:**
-- `f` — objective function: Tensor → Number (scalar-valued)
-- `x0` — initial parameter tensor
-- `lr` — learning rate (default: 0.01)
-- `max-iter` — maximum iterations (default: 1000)
-- `tol` — convergence tolerance on |∇f| (default: 1e-8)
+- `f`: objective function: Tensor → Number (scalar-valued)
+- `x0`: initial parameter tensor
+- `lr`: learning rate (default: 0.01)
+- `max-iter`: maximum iterations (default: 1000)
+- `tol`: convergence tolerance on |∇f| (default: 1e-8)
 
-**Returns:** Optimized parameter tensor.
+**Returns:** Optimised parameter tensor.
 
 #### `adam`
 
@@ -7286,14 +7086,12 @@ High-level Adam optimizer wrapper. Maintains first and second moment estimates i
 
 **Syntax:** `(l-bfgs f x0 [max-iter tol m])` → Tensor
 
-Limited-memory BFGS quasi-Newton method. Approximates the inverse Hessian using the most
-recent `m` gradient pairs (default m = 10), enabling super-linear convergence without
-storing the full n×n Hessian.
+The limited-memory BFGS quasi-Newton method approximates the inverse Hessian using the most recent `m` gradient pairs (default m = 10), which gives super-linear convergence without storing the full n×n Hessian.
 
 **Algorithm:** Two-loop recursion (Nocedal, 1980) with backtracking line search satisfying
 the Wolfe conditions.
 
-**Use case:** Large-scale unconstrained optimization where second-order information
+**Use case:** Large-scale unconstrained optimisation where second-order information
 significantly accelerates convergence.
 
 #### `conjugate-gradient`
@@ -7314,14 +7112,14 @@ f(x + α·d) ≤ f(x) + c · α · ∇f(x)^T · d
 ```
 
 **Parameters:**
-- `f` — objective function
-- `x` — current position
-- `d` — search direction
-- `grad` — gradient at x
-- `alpha` — initial step size (default: 1.0)
-- `c` — Armijo parameter (default: 1e-4)
-- `rho` — backtracking factor (default: 0.9)
-- `max-iter` — maximum backtracking steps (default: 100)
+- `f`: objective function
+- `x`: current position
+- `d`: search direction
+- `grad`: gradient at x
+- `alpha`: initial step size (default: 1.0)
+- `c`: Armijo parameter (default: 1e-4)
+- `rho`: backtracking factor (default: 0.9)
+- `max-iter`: maximum backtracking steps (default: 100)
 
 **Returns:** Step size α satisfying the Armijo condition.
 
@@ -7346,10 +7144,7 @@ f(x + α·d) ≤ f(x) + c · α · ∇f(x)^T · d
 **Module:** `lib/ml/activations.esk`
 **Import:** `(require ml)` or `(require ml.activations)`
 
-Scalar and tensor utility functions for activation and normalization. These are stdlib
-wrappers — the compiler also provides builtin versions (`relu`, `sigmoid`, etc.) as
-SIMD-accelerated operations. Use the builtins for performance; use these stdlib versions
-for composability and custom pipelines.
+Scalar and tensor utility functions for activation and normalisation. These are stdlib wrappers, and the compiler also provides builtin versions (`relu`, `sigmoid`, etc.) as SIMD-accelerated operations. Use the builtins for performance, and use these stdlib versions for composability and custom pipelines.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
@@ -7376,10 +7171,7 @@ for composability and custom pipelines.
 
 ## Sockets & TLS
 
-*(v1.4.0-connection)* `(require core.net)` for sockets, `(require core.tls)` for
-TLS. Every handle is tracked; under `--strict-resources` (ADR-0056) a socket or
-TLS session must be used exactly once, so an unclosed or twice-closed handle is
-a compile-time error.
+*(v1.4.0-connection)* `(require core.net)` for sockets, `(require core.tls)` for TLS. Every handle is tracked, and under `--strict-resources` (ADR-0056) a socket or TLS session must be used exactly once, so an unclosed or twice-closed handle is a compile-time error.
 
 ### TCP
 
@@ -7528,23 +7320,18 @@ reinterpreted.
 
 *(v1.4.0-connection)*
 
-- **Write-ahead log and atomic persistence** — `core.memory_store` writes
-  through a write-ahead log; the atomic checkpoint layer brackets a durable
-  write as begin / write / commit / abort. A commit either lands whole or
-  leaves the previous state intact, and an aborted checkpoint leaves no partial
-  file behind. `core.merkle` verifies content-addressed records over the same
-  store.
-- **Collective operations** — broadcast, all-reduce, all-gather,
+- **Write-ahead log and atomic persistence**: `core.memory_store` writes through a write-ahead log. The atomic checkpoint layer brackets a durable write as begin / write / commit / abort. A commit either lands whole or leaves the previous state intact, and an aborted checkpoint leaves no partial file behind. `core.merkle` verifies content-addressed records over the same store.
+- **Collective operations**: broadcast, all-reduce, all-gather,
   reduce-scatter and barrier over sockets, with rank-ordered reduction: the
   same ranks and the same inputs give the same bits on every run.
-- **Subprocess sandboxing** — subprocesses run confined under Darwin Seatbelt
+- **Subprocess sandboxing**: subprocesses run confined under Darwin Seatbelt
   or Linux seccomp with Landlock. A platform with no confinement mechanism
   refuses to launch rather than running unconfined.
-- **Shared-library tail transfer** — a tail call crossing a `--shared-lib`
+- **Shared-library tail transfer**: a tail call crossing a `--shared-lib`
   boundary transfers control instead of growing the stack.
-- **Exact-rational tensors** — tensors of dtype `exact` (ADR-0058) keep exact
+- **Exact-rational tensors**: tensors of dtype `exact` (ADR-0058) keep exact
   rational elements end to end, including across the NumPy binding.
-- **WebGPU browser dispatch** — the bytecode VM dispatches compute work to
+- **WebGPU browser dispatch**: the bytecode VM dispatches compute work to
   WebGPU in the browser lane (ADR-0029).
 
 ---
@@ -7578,8 +7365,8 @@ ADR-0063) and 86 verified example programs.
 
 ## See Also
 
-- [**Architecture Guide**](ESHKOL_V1_ARCHITECTURE.md) — Complete system architecture
-- [**Known Issues**](KNOWN_ISSUES.md) — Current limitations and planned features
+- [**Architecture Guide**](ESHKOL_V1_ARCHITECTURE.md): Complete system architecture
+- [**Known Issues**](KNOWN_ISSUES.md): Current limitations and planned features
 
 ---
 

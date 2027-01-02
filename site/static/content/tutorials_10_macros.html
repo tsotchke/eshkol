@@ -1,5 +1,5 @@
 <h1 id="tutorial-10-macros-and-metaprogramming">Tutorial 10: Macros and Metaprogramming</h1>
-<p>Eshkol supports R7RS hygienic macros via <code>syntax-rules</code>. Macros transform code at compile time — they let you extend the language’s syntax without runtime cost.</p>
+<p>Eshkol supports R7RS hygienic macros via <code>syntax-rules</code>. Macros transform code at compile time. They let you extend the language’s syntax without runtime cost.</p>
 <hr />
 <h2 id="part-1-basic-macros">Part 1: Basic Macros</h2>
 <pre class="scheme"><code>;; Define a macro that swaps two variables
@@ -70,7 +70,7 @@
 (display (let ((double (lambda (x) 0))) (twice 21)))  ;; =&gt; 42
 (newline)
 (display (let ((car cdr)) (twice (length (car &#39;(5 6 7))))))  ;; =&gt; 4</code></pre>
-<p>In the second use the caller’s <code>car</code> is <code>cdr</code>, so the operand is <code>(length '(6 7))</code>, which is <code>2</code>; the template’s <code>double</code> is still the top-level procedure.</p>
+<p>In the second use the caller’s <code>car</code> is <code>cdr</code>, so the operand is <code>(length '(6 7))</code>, which is <code>2</code>. The template’s <code>double</code> is still the top-level procedure.</p>
 <p>Both directions hold for every binding form a template can contain and on every engine (JIT, AOT, bytecode VM). See the <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/macros.md" target="_blank" rel="noopener noreferrer">macro reference</a> for the full rules.</p>
 <hr />
 <h2 id="part-5-homoiconicity">Part 5: Homoiconicity</h2>
@@ -80,6 +80,6 @@
 ;; The function IS its own source code
 (display square)
 ;; =&gt; (lambda (x) (* x x))</code></pre>
-<p>This is possible because Eshkol stores the s-expression representation alongside the compiled code. Functions are data, data is code — the Lisp way.</p>
+<p>This is possible because Eshkol stores the s-expression representation alongside the compiled code. Functions are data, data is code: the Lisp way.</p>
 <hr />
 <p><em>All tutorials are available at <a href="https://eshkol.ai/docs">eshkol.ai/docs</a> and in the <code>docs/tutorials/</code> directory of the repository.</em></p>

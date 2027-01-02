@@ -37,10 +37,7 @@ Malformed runtime-limit values are ignored and leave the documented default in
 place. Size variables accept optional `K`, `M`, or `G` suffixes, with an optional
 trailing `B`.
 
-Each ceiling is **opt-in**: it binds a run only when that run sets the
-variable. The defaults above are the values a limit takes when you turn it on,
-not ceilings every program is silently held to — see
-[environment-variables.md](../reference/runtime/environment-variables.md#limits-are-opt-in).
+Each ceiling is **opt-in**. It binds a run only when that run sets the variable. The defaults above are the values a limit takes when you turn it on. These are not ceilings every program is silently held to. See [environment-variables.md](../reference/runtime/environment-variables.md#limits-are-opt-in).
 
 The native heap counters track reserved arena capacity, including unused
 space in live blocks. They continue counting above the default reference
@@ -110,15 +107,7 @@ $ bash tests/memory/vm_region_growth_watchdog_test.sh
 vm-region-watchdog: 10 passed, 0 failed  -- PASS
 ```
 
-The exact peak-RSS figures move a few megabytes run to run (33-37 MB flat
-rather than a single constant number); the release notes' own numbers from the
-same fixture on this cut (33/34/34 MB, 304 MB disabled, 125 MB control) are
-consistent with the run above within that noise band. The 25-27 MB / 793 MB /
-704 MB figures published for v1.3.5's `#461` merge commit were measured before
-the fixture's iteration payload was re-tuned, and are superseded by the release
-cut's. What is gated and does not move: the curve is flat with reclamation on,
-an order of magnitude larger with it off, and the returned answer is identical
-either way.
+The exact peak-RSS figures move a few megabytes run to run (33-37 MB flat rather than a single constant number). The release notes' own numbers from the same fixture on this cut (33/34/34 MB, 304 MB disabled, 125 MB control) are consistent with the run above within that noise band. The 25-27 MB / 793 MB / 704 MB figures published for v1.3.5's `#461` merge commit were measured before the fixture's iteration payload was re-tuned. These are superseded by the release cut's. What is gated and does not move: the curve is flat with reclamation on, an order of magnitude larger with it off, and the returned answer is identical either way.
 
 #### How these variables are parsed
 
@@ -143,21 +132,11 @@ one reports a malformed value:
 All of them are cached in a function-local `static int cached = -1` and therefore
 read **once per process**. Changing one mid-run has no effect.
 
-The safety direction is uniform: every switch defaults to the safe setting, and
-the environment can only make the evacuator *more* conservative — the single
-exception being `ESHKOL_VM_REGION_EVAC=0`, which turns it off entirely.
+The safety direction is uniform. Every switch defaults to the safe setting, and the environment can only make the evacuator *more* conservative. The single exception is `ESHKOL_VM_REGION_EVAC=0`, which turns it off entirely.
 
 #### Stage-1 limits: what the evacuator does not reclaim
 
-Stage-1 is a **mark-and-sweep**, not the native engine's copying collector. It was
-not a port: a VM `Value` addresses the heap by a small integer rather than by
-pointer, so a copying collector would have had to rewrite heap indices, and a
-missed rewrite there aliases a live object and produces a silently wrong *value*.
-Marking in place buys three properties instead — nothing moves, so `eq?` identity,
-shared structure and cycles all survive by construction; there is no write barrier,
-because reachability is recomputed at the pop; and payload buffers are covered
-without the evacuator knowing their layouts, because the sweep finds raw pointers
-into them by scanning.
+Stage-1 is a **mark-and-sweep**, not the native engine's copying collector. It was not a port. A VM `Value` addresses the heap by a small integer rather than by pointer, so a copying collector would have had to rewrite heap indices, and a missed rewrite there aliases a live object and produces a silently wrong *value*. Marking in place buys three properties. Nothing moves, so `eq?` identity, shared structure and cycles all survive by construction. There is no write barrier, because reachability is recomputed at the pop. Payload buffers are covered without the evacuator knowing their layouts, because the sweep finds raw pointers into them by scanning.
 
 The governing rule is that **degradation is always toward the leak**. Every case
 the evacuator is not certain about pins the region: its blocks are promoted into
@@ -182,19 +161,9 @@ Five things follow, and they are the practical limits:
    `malloc`'d buffer freed only by `close`), `HEAP_FUTURE` (a live mutex and
    condition variable), and the manifold tag (whose payload may be owned by an
    external library rather than the arena).
-5. **The post-sweep audit is partial.** With `ESHKOL_VM_REGION_VERIFY` on, the
-   audit asks a different question from the mark — "does any object in the table,
-   reachable or not, still name a slot we are about to retire?" — which is the one
-   failure mode of this design that could otherwise be silent. But it inspects only
-   cons/fact, closure and vector-like objects, caps at 64 recorded references and
-   16 upvalues, and stops after 8 hits. A clean audit is evidence, not a proof.
+5. **The post-sweep audit is partial.** With `ESHKOL_VM_REGION_VERIFY` on, the audit asks a different question from the mark. It queries whether any object in the table, reachable or not, still names a slot about to be retired. This is the one failure mode of this design that could otherwise be silent. The audit inspects only cons/fact, closure and vector-like objects. It caps at 64 recorded references and 16 upvalues. It stops after 8 hits. A clean audit is evidence, not a proof.
 
-Coverage itself is total by construction rather than by review: the classification
-table is checked at compile time for span, at startup for a `NULL` row (fatal —
-"shipping a VM that reclaims memory on a guess is worse than not starting"), and at
-run time for an out-of-range tag, which pins. The walker's terminal `default:` also
-pins, deliberately, as a second line of defence — a tag with no case is a pin, never
-a guess.
+Coverage itself is total by construction rather than by review. The classification table is checked at compile time for span, at startup for a `NULL` row, and at run time for an out-of-range tag, which pins. A `NULL` row at startup is fatal: "shipping a VM that reclaims memory on a guess is worse than not starting". The walker's terminal `default:` also pins, deliberately, as a second line of defence. A tag with no case is a pin, never a guess.
 
 One reclamation limit is not the evacuator's at all: allocation that happens
 **outside** any region is still never reclaimed. That is what
@@ -208,7 +177,7 @@ One reclamation limit is not the evacuator's at all: allocation that happens
 
 The stack size is set at process startup by `eshkol_init_stack_size()` in `lib/core/runtime_stack_hosted.cpp`. On macOS, the main thread stack is also set at link time via `-Wl,-stack_size`. The `ESHKOL_STACK_SIZE` environment variable overrides the default for both the main thread (via `setrlimit`) and spawned threads.
 
-The maximum recursion depth (`ESHKOL_MAX_STACK` / `ESHKOL_DEFAULT_MAX_STACK_DEPTH`) is a separate software limit tracked by `eshkol_stack_push()` / `eshkol_stack_pop()`. With the default 512 MB OS stack, approximately 80,000+ frames are supported; the software default of 100,000 frames provides a safety margin.
+The maximum recursion depth (`ESHKOL_MAX_STACK` / `ESHKOL_DEFAULT_MAX_STACK_DEPTH`) is a separate software limit tracked by `eshkol_stack_push()` / `eshkol_stack_pop()`. With the default 512 MB OS stack, approximately 80,000+ frames are supported. The software default of 100,000 frames provides a safety margin.
 
 ### Logging
 
@@ -289,11 +258,7 @@ enable_warnings = true
 color_output = true
 ```
 
-`[types] strict` / `[types] unsafe` are documented as configuration but are not
-yet read by `apply_config_section` in `lib/core/config.cpp`, which handles
-`runtime`, `logging`, `optimization`, `debug` and `features` only; today
-`--strict-types` and the unsafe flag are CLI-only. Wiring the section is an
-open build item.
+`[types] strict` and `[types] unsafe` are documented as configuration but are not yet read by `apply_config_section` in `lib/core/config.cpp`, which handles only `runtime`, `logging`, `optimization`, `debug` and `features`. Today `--strict-types` and the unsafe flag are CLI-only. Wiring the section is an open build item.
 
 ---
 
@@ -325,10 +290,7 @@ bool eshkol_is_timed_out(void);
 uint64_t eshkol_get_remaining_time_ms(void);
 ```
 
-The execution timeout is opt-in: with `ESHKOL_TIMEOUT_MS` unset there is no
-timeout at all. Setting the variable arms the watchdog; `ESHKOL_TIMEOUT_MS=0`
-arms it with no ceiling, and any other value sets the ceiling in milliseconds
-(30000 when the variable is set but unparseable).
+The execution timeout is opt-in, and with `ESHKOL_TIMEOUT_MS` unset there is no timeout at all. Setting the variable arms the watchdog, `ESHKOL_TIMEOUT_MS=0` arms it with no ceiling, and any other value sets the ceiling in milliseconds (30000 when the variable is set but unparseable).
 
 ### Stack Depth
 

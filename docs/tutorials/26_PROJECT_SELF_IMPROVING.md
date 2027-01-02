@@ -8,9 +8,7 @@ Two programs that improve themselves: one through gradient descent
 
 ## Program 1: A Function That Learns Itself
 
-This program starts with a bad approximation of `sin(x)` and uses
-autodiff to teach itself to be accurate. The parameters are part of the
-program — gradient descent literally rewrites them.
+This program starts with a bad approximation of `sin(x)` and uses autodiff to teach itself to be accurate. The parameters are part of the program, and gradient descent literally rewrites them.
 
 ```scheme
 ;; ═══════════════════════════════════════════════════════
@@ -97,12 +95,7 @@ program — gradient descent literally rewrites them.
 
 ### What Makes This Self-Improving
 
-The program doesn't just COMPUTE — it modifies its own behaviour.
-The coefficients `c1, c2, c3` are the program's knowledge, and
-`(gradient loss-v (vector c1 c2 c3))` tells the program exactly how to
-change that knowledge to reduce error. After training, the `model`
-function produces different outputs than before — it has literally
-taught itself.
+The program doesn't just COMPUTE: it modifies its own behaviour. The coefficients `c1, c2, c3` are the program's knowledge, and `(gradient loss-v (vector c1 c2 c3))` tells the program exactly how to change that knowledge to reduce error. After training, the `model` function produces different outputs than before: it has literally taught itself.
 
 In most languages, you'd need a framework for this. In Eshkol, it's
 just `gradient` — the compiler differentiates through your code.
@@ -227,23 +220,17 @@ between predictions and observations.
 
 ### Self-improving programs are possible because:
 
-1. **Autodiff makes programs differentiable** — gradients flow through
+1. **Autodiff makes programs differentiable**: gradients flow through
    any computation, so a program can ask "how should I change my
    parameters to do better?" and get an exact answer.
 
-2. **The consciousness engine makes programs that reason** — factor
+2. **The consciousness engine makes programs that reason**: factor
    graphs model uncertainty, belief propagation integrates evidence,
    free energy quantifies surprise, and CPT updates enable learning.
 
-3. **The weight matrix transformer takes this further** — Eshkol
-   programs literally ARE neural network weights. Optimising the
-   weights optimises the program. A gradient step on the transformer
-   creates a slightly different interpreter — one that might execute
-   programs faster or more accurately.
+3. **The weight matrix transformer takes this further**: Eshkol programs literally ARE neural network weights. Optimising the weights optimises the program. A gradient step on the transformer creates a slightly different interpreter, one that might execute programs faster or more accurately.
 
-These three capabilities — differentiable execution, probabilistic
-reasoning, and programs-as-weights — are the foundation for machine
-intelligence that improves itself.
+The three capabilities of differentiable execution, probabilistic reasoning, and programs-as-weights form the foundation for machine intelligence that improves itself.
 
 ---
 

@@ -65,7 +65,7 @@ eshkol&gt; (fib 10)
 55
 eshkol&gt; :quit
 Goodbye!</code></pre>
-<p>Every expression is JIT-compiled to native code and executed. Definitions persist across evaluations — you can incrementally build up a program.</p>
+<p>Every expression is JIT-compiled to native code and executed. Definitions persist across evaluations. You can incrementally build up a program.</p>
 <h3 id="hot-reload">Hot Reload</h3>
 <p>The REPL supports live redefinition. Redefine any function or variable and all subsequent calls use the new definition:</p>
 <pre class="scheme"><code>&gt; (define (greet name) (display &quot;Hello, &quot;) (display name) (newline))
@@ -83,9 +83,9 @@ $ eshkol-run program.esk -o program
 
 # Run
 $ ./program</code></pre>
-<p>Add optimization:</p>
+<p>Add optimisation:</p>
 <pre class="bash"><code>$ eshkol-run program.esk -o program -O 2</code></pre>
-<p>Optimization levels: 0 (none), 1 (basic), 2 (full), 3 (aggressive).</p>
+<p>Optimisation levels: 0 (none), 1 (basic), 2 (full), 3 (aggressive).</p>
 <hr />
 <h2 id="part-3-compiling-to-bytecode">Part 3: Compiling to Bytecode</h2>
 <p>Emit portable ESKB bytecode alongside native compilation:</p>
@@ -96,14 +96,14 @@ $ eshkol-run program.esk -o program -B program.eskb</code></pre>
 <h2 id="part-4-the-vm-architecture">Part 4: The VM Architecture</h2>
 <p>The bytecode VM is a hybrid register+stack machine:</p>
 <ul>
-<li><strong>64 core opcodes</strong> — arithmetic, control flow, function calls, data structures</li>
-<li><strong>555+ native call IDs</strong> — builtins accessible from bytecode via <code>OP_NATIVE_CALL</code></li>
-<li><strong>Arena memory</strong> — same OALR system as the native backend, zero GC</li>
-<li><strong>Closure support</strong> — first-class functions with captured environments</li>
-<li><strong>Tail call optimization</strong> — proper tail calls for unbounded recursion</li>
+<li><strong>64 core opcodes</strong>: arithmetic, control flow, function calls, data structures</li>
+<li><strong>555+ native call IDs</strong>: builtins accessible from bytecode via <code>OP_NATIVE_CALL</code></li>
+<li><strong>Arena memory</strong>: same OALR system as the native backend, zero GC</li>
+<li><strong>Closure support</strong>: first-class functions with captured environments</li>
+<li><strong>Tail call optimisation</strong>: proper tail calls for unbounded recursion</li>
 </ul>
 <h3 id="runtime-evaluation-environments">Runtime evaluation environments</h3>
-<p>ESKB images emitted by the v1.4 writer carry optional top-level binding metadata. The VM rebuilds that environment on load, allowing <code>eval</code> with <code>interaction-environment</code> to resolve and mutate live user bindings, including boxed bindings. Older images remain loadable; they support literal and builtin evaluation but fail closed for source names whose metadata was not persisted. The supported persisted surface is the top-level interaction environment; nested lexical <code>eval</code> environments are not serialized and remain unsupported.</p>
+<p>ESKB images emitted by the v1.4 writer carry optional top-level binding metadata. The VM rebuilds that environment on load, allowing <code>eval</code> with <code>interaction-environment</code> to resolve and mutate live user bindings, including boxed bindings. Older images remain loadable. They support literal and builtin evaluation but fail closed for source names whose metadata was not persisted. The supported persisted surface is the top-level interaction environment. Nested lexical <code>eval</code> environments are not serialised and remain unsupported.</p>
 <h3 id="browser-project-files">Browser project files</h3>
 <p>In the playground, select source files or a project folder before evaluating a form that uses <code>include</code>, <code>include-ci</code> or a relative <code>load</code>. Folder selection preserves subdirectories. Embedders can pass an <code>eshkolFiles</code> object to the <code>EshkolVM</code> factory. Its keys are virtual project paths and its values are UTF-8 source strings. The exported <code>run_program_at(source, path)</code> resolves nested loads relative to the entry file and returns the guest status.</p>
 <h3 id="key-opcodes">Key Opcodes</h3>
@@ -258,6 +258,6 @@ $ eshkol-run program.esk -o program -B program.eskb</code></pre>
 </tr>
 </tbody>
 </table>
-<p>API availability and differentiation algorithm are separate questions. The VM’s gradient and Jacobian operators use forward carrier passes, while Hessians use higher-order seeded AD passes. The separate <code>reverse-gradient</code> operator records supported scalar arithmetic on a Wengert tape. These paths have their own operation and carrier limits; their presence does not establish general tensor reverse-mode parity or guarantee a diagnostic for every unsupported composition. The dispatch and implementations are in <code>lib/backend/vm_native.c</code>.</p>
+<p>API availability and differentiation algorithm are separate questions. The VM’s gradient and Jacobian operators use forward carrier passes, while Hessians use higher-order seeded AD passes. The separate <code>reverse-gradient</code> operator records supported scalar arithmetic on a Wengert tape. These paths have their own operation and carrier limits. Their presence does not establish general tensor reverse-mode parity or guarantee a diagnostic for every unsupported composition. The dispatch and implementations are in <code>lib/backend/vm_native.c</code>.</p>
 <hr />
 <p><em>Next: Tutorial 3 — The Weight Matrix Transformer</em></p>

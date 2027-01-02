@@ -10,19 +10,13 @@ sources:
 ---
 # Eshkol Hardening Status
 
-Per-module hardening audit and mitigation record, current as of
-v1.4.0-connection. Updated when a task from the `#178`–`#195` hardening epics
-closes. Sanitizer coverage for each item is implied by "ASan-clean" /
-"UBSan-clean" etc. The dated sections below are the historical audit log for
-the release each heading names, kept verbatim as the record of what was
-hardened when; the standing gate at the end of this document applies to every
-release, including the current one.
+Per-module hardening audit and mitigation record, current as of v1.4.0-connection. Updated when a task from the `#178` to `#195` hardening epics closes. Sanitiser coverage for each item is implied by "ASan-clean" / "UBSan-clean" etc. The dated sections below are the historical audit log for the release each heading names, kept verbatim as the record of what was hardened when. The standing gate at the end of this document applies to every release, including the current one.
 
 ## Legend
 
-- **HARDENED** — closed with a code change plus a guard test.
-- **DOC** — documented as risky; caller is responsible.
-- **TODO** — known risk, no mitigation yet.
+- **HARDENED**: closed with a code change plus a guard test.
+- **DOC**: documented as risky; caller is responsible.
+- **TODO**: known risk, no mitigation yet.
 
 ---
 
@@ -138,7 +132,7 @@ Zero AddressSanitizer / UndefinedBehaviorSanitizer reports across
 `#194` under v1.2-scale shipped (arena overflow, integer overflow
 in kb_persistence, path-traversal, Windows cmdline buffer, error-
 propagation, ReDoS / SQLi / URL-encoding validation) hold under
-sanitizer instrumentation.
+sanitiser instrumentation.
 
 ### `#180` concurrency — TSan clean PASS
 
@@ -179,11 +173,7 @@ if (pipe(stdin_pipe) != 0 || pipe(stdout_pipe) != 0 || pipe(stderr_pipe) != 0)
     return NULL;
 ```
 
-When the first pipe succeeded but the second failed, the two
-stdin-pipe fds never got closed — classical partial-success fd
-leak. Gated each pipe creation separately so cleanup closes
-exactly the fds that actually opened. Applies to both the shell-
-form and argv-form spawn paths.
+When the first pipe succeeded but the second failed, the two stdin-pipe fds never got closed. This was a classical partial-success fd leak. Gated each pipe creation separately so cleanup closes exactly the fds that actually opened. This applies to both the shell-form and argv-form spawn paths.
 
 No other file/handle sites found in the leak audit. Arena-based
 allocations (cons, string, vector, tensor) are released in bulk
@@ -206,7 +196,7 @@ every security item surfaced by the v1.2 audits:
 - ReDoS + SQLi + URL/header CRLF injection (`#195`).
 
 Each is retested under the ASan+UBSan run above with no new
-sanitizer reports. No new security-surface items surfaced in this audit.
+sanitiser reports. No new security-surface items surfaced in this audit.
 
 ### `#184` deterministic execution — binary reproducibility verified
 
@@ -228,19 +218,15 @@ that affect codegen are keyed by stable strings (function names
 from the AST) so `unordered_map` iteration variance does not
 reach the emitted IR.
 
-Non-determinism in *runtime* execution — `current-time`,
-`jiffies-per-second`, `process-id`, `random` — is user-facing
-and intentional. Callers that want reproducible runs can seed
-their own PRNG (`#173` adds explicit PRNG seeding primitives in
-v1.3).
+Non-determinism in *runtime* execution (`current-time`, `jiffies-per-second`, `process-id`, `random`) is user-facing and intentional. Callers that want reproducible runs can seed their own PRNG (`#173` adds explicit PRNG seeding primitives in v1.3).
 
 ## Still pending
 
 ### HIGH
 
-- `#187` — libfuzzer harnesses per ingest point. Prerequisite for
+- `#187`: libfuzzer harnesses per ingest point. Prerequisite for
   finding the next wave of issues that targeted audits miss.
-- `#186` — 24h stress test: long-running agent + parallel-at-scale
+- `#186`: 24h stress test: long-running agent + parallel-at-scale
   under ASan; verifies the overflow guards hold under sustained
   load.
 
@@ -248,9 +234,9 @@ v1.3).
 
 - `system_builtins.c` `getenv` (USER/HOME/PATH) unchecked before
   path construction — `#193` MEDIUM.
-- `system_builtins.c` `path_join` does not normalize — `../` passes
+- `system_builtins.c` `path_join` does not normalise: `../` passes
   through unchanged.
-- `system_builtins.c` `mkdir_recursive` / `rmdir_recursive` — `stat`
+- `system_builtins.c` `mkdir_recursive` / `rmdir_recursive`: `stat`
   then operation is a classic TOCTOU; pending.
 
 ### LOW
@@ -286,7 +272,7 @@ in CTest) across native LLVM (JIT `-r` and AOT `-O2`), the bytecode VM,
 
 Any change that touches code listed in this file MUST pass
 `scripts/build-sanitizer.sh asan` + the v1.2 edge-case suites before
-merge. The sanitizer infrastructure was added in `#188` precisely so that any
+merge. The sanitiser infrastructure was added in `#188` precisely so that any
 weakening of these guards is caught early.
 
 ```

@@ -121,9 +121,9 @@ Save as `diagnosis.esk` and run with `eshkol-run diagnosis.esk -o diagnosis && .
 
 ## Key Concepts Demonstrated
 
-1. **Knowledge base** — structured facts with predicate-argument patterns
-2. **Logic variables** — `?disease`, `?symptom` in queries match any value
-3. **Pattern matching queries** — find all facts matching a template
-4. **Factor graphs** — probabilistic model of symptom-disease relationships
-5. **Belief propagation** — `fg-infer!` propagates evidence through the graph
-6. **Free energy** — quantifies how surprising the observations are given the model
+1. **Knowledge base**: structured facts with predicate-argument patterns
+2. **Logic variables**: `?disease`, `?symptom` in queries match any value
+3. **Pattern matching queries**: find all facts matching a template
+4. **Factor graphs**: probabilistic model of symptom-disease relationships
+5. **Belief propagation**: `fg-infer!` propagates evidence through the graph
+6. **Free energy**: quantifies how surprising the observations are given the model

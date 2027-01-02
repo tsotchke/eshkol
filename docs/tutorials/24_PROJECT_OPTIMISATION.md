@@ -1,14 +1,12 @@
 # Project: Function Optimisation with Autodiff
 
-Find the minimum of complex functions using gradient descent,
-Newton's method, and the Hessian — all powered by compiler-native AD.
+Find the minimum of complex functions using gradient descent, Newton's method, and the Hessian. All are powered by compiler-native AD.
 
 ---
 
 ## Problem 1: Rosenbrock Function
 
-The Rosenbrock function is a classic optimisation benchmark. The minimum
-is at (1, 1) but the valley is narrow and curved — hard for optimisers.
+The Rosenbrock function is a classic optimisation benchmark. The minimum is at (1, 1) but the valley is narrow and curved, which makes it hard for optimisers.
 
 ```scheme
 ;; f(x, y) = (1 - x)^2 + 100*(y - x^2)^2
@@ -115,6 +113,4 @@ In most languages, gradient descent requires:
 - Calling `.backward()` or `jax.grad()`
 - Managing parameter tensors
 
-In Eshkol: `(gradient f x y)` — that's it. The compiler computes exact
-derivatives of arbitrary Scheme code. You write math, the compiler
-differentiates it.
+In Eshkol, `(gradient f x y)` is all it takes. The compiler computes exact derivatives of arbitrary Scheme code. You write the mathematics; the compiler differentiates it.

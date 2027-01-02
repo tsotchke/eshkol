@@ -194,7 +194,7 @@ Shows documentation and type information for keywords, builtins, and local defin
 
 ### Go-to-Definition
 
-Navigates to the definition of a symbol within the current document. Cross-file navigation is not yet supported.
+Moves to the definition of a symbol within the current document. Cross-file navigation is not yet supported.
 
 ---
 

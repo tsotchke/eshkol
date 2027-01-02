@@ -1,14 +1,6 @@
 # Exact Arithmetic in Eshkol — Bignum, Rational, Complex, Double and Dual
 
-This document is the canonical reference for the numeric tower implemented in
-Eshkol (current as of v1.4.0-connection; the tower's architecture has been
-stable since v1.2.1-scale, and v1.4.0-connection extends exactness into
-tensors with exact-rational tensor elements, ADR-0058). Its scope is the
-*exact* and *inexact* numeric types —
-`int64`, arbitrary-precision integers (bignums), exact rationals, IEEE 754
-doubles, dual numbers (forward-mode automatic differentiation) and complex
-numbers — together with the dispatch architecture that ties them into a single
-polymorphic arithmetic surface compatible with R7RS §6.2 *Numbers*.
+This document is the canonical reference for the numeric tower implemented in Eshkol (current as of v1.4.0-connection; the tower's architecture has been stable since v1.2.1-scale, and v1.4.0-connection extends exactness into tensors with exact-rational tensor elements, ADR-0058). Its scope is the *exact* and *inexact* numeric types (`int64`, arbitrary-precision integers (bignums), exact rationals, IEEE 754 doubles, dual numbers (forward-mode automatic differentiation) and complex numbers) together with the dispatch architecture that ties them into a single polymorphic arithmetic surface compatible with R7RS §6.2 *Numbers*.
 
 The treatment is post-doctoral in register and faithful to the source. Every
 function name, dispatch order, layout constant and demotion rule cited below
@@ -21,11 +13,7 @@ citations.
 
 ## 1. Numeric tower overview
 
-Eshkol implements a six-level numeric tower. Five of the levels are standard
-R7RS numbers; the sixth is the forward-mode automatic-differentiation type
-`dual` (R7RS-compatible because a dual reduces to its primal under
-`extractAsDouble`). The tower, ordered by increasing generality of the values
-it can represent (not by storage size), is
+Eshkol implements a six-level numeric tower. Five levels are standard R7RS numbers. The sixth is the forward-mode automatic-differentiation type `dual` which remains R7RS-compatible because a dual reduces to its primal under `extractAsDouble`. The tower is ordered by increasing generality of the values it can represent rather than by storage size:
 
 $$\texttt{int64} \;\subseteq\; \texttt{bignum} \;\subseteq\; \texttt{rational}
   \;\subseteq\; \texttt{double} \;\subseteq\; \texttt{complex}$$
@@ -77,10 +65,7 @@ these flag bits via `ESHKOL_IS_EXACT(type)` / `ESHKOL_IS_INEXACT(type)`
   (`eshkol.h`) because Eshkol complex numbers are stored as a pair of
   doubles — there is no exact-complex representation.
 
-The bignum binary dispatch (`bignum.cpp`) explicitly stamps
-`result->flags = ESHKOL_VALUE_EXACT_FLAG` on the heap-pointer result; this
-matters for `exact?` / `inexact?` predicates that downstream code uses to
-decide whether to call `exact->inexact` before printing.
+The bignum binary dispatch (`bignum.cpp`) explicitly stamps `result->flags = ESHKOL_VALUE_EXACT_FLAG` on the heap-pointer result. This matters for `exact?` and `inexact?` predicates that downstream code uses to decide whether to call `exact->inexact` before printing.
 
 ---
 
@@ -114,11 +99,7 @@ which align an `int64_t` on an 8-byte boundary):
 | 4      | padding    | 4    | implicit alignment padding before the 8-byte union     |
 | 8      | `data`     | 8    | int64, double bit pattern, or heap pointer             |
 
-When the LLVM codegen wants to read the data union it uses
-`CreateExtractValue(tagged, {4})` — index 4, not 3, because the LLVM struct
-layout is `{i8, i8, i16, i32, i64}`. The padding word at index 3 was the source
-of a long-standing class of off-by-one errors in v1.1 (`MEMORY.md`: "Tagged value
-data field index").
+When the LLVM codegen wants to read the data union it uses `CreateExtractValue(tagged, {4})` at index 4, not 3, because the LLVM struct layout is `{i8, i8, i16, i32, i64}`. The padding word at index 3 was the source of a long-standing class of off-by-one errors in v1.1 (`MEMORY.md`: "Tagged value data field index").
 
 ### 2.1 What `data` holds per type
 
@@ -138,11 +119,7 @@ The mapping from `type` to which union field is semantically active is:
 | `ESHKOL_VALUE_CALLABLE`        | `ptr_val`        | pointer to closure/lambda-sexpr/ad-node, subtype distinguished by header                        |
 | `ESHKOL_VALUE_LOGIC_VAR`       | `int_val`        | logic variable id `?x` (neuro-symbolic engine)                                                  |
 
-The crucial invariant for the numeric tower is that **bignum and rational both
-sit under `ESHKOL_VALUE_HEAP_PTR`**, distinguished only by the heap object
-header subtype byte at `ptr - 8`. The complex type is *not* a HEAP_PTR — it has
-its own dedicated tag, partly to avoid loading the header on every complex
-operation, and partly because complex numbers have no exact form.
+The crucial invariant for the numeric tower is that **bignum and rational both sit under `ESHKOL_VALUE_HEAP_PTR`**, distinguished only by the heap object header subtype byte at `ptr - 8`. The complex type is *not* a HEAP_PTR, having its own dedicated tag, partly to avoid loading the header on every complex operation, and partly because complex numbers have no exact form.
 
 ### 2.2 Heap object header
 
@@ -184,10 +161,7 @@ check with the subtype dereference:
      ESHKOL_GET_SUBTYPE((void*)(val).data.ptr_val) == HEAP_SUBTYPE_BIGNUM)
 ```
 
-There is no symmetrical `ESHKOL_IS_RATIONAL` macro at the header level; the
-runtime exposes `eshkol_is_rational_tagged_ptr` (`rational.cpp`) which
-the codegen calls from `emitIsRationalCheck` (`arithmetic_codegen.cpp`)
-to keep the rational-vs-bignum subtype decision in one place.
+There is no symmetrical `ESHKOL_IS_RATIONAL` macro at the header level. The runtime exposes `eshkol_is_rational_tagged_ptr` (`rational.cpp`) which the codegen calls from `emitIsRationalCheck` (`arithmetic_codegen.cpp`) to keep the rational-vs-bignum subtype decision in one place.
 
 ---
 
@@ -227,11 +201,7 @@ zero limbs (keeping at least one) and forces the sign back to zero when the
 trimmed value is zero. Every public bignum function returns a normalised
 result.
 
-All bignums are arena-allocated and immutable. There are no in-place mutations;
-every arithmetic operation returns a freshly allocated bignum. This decision
-simplifies aliasing analysis, eliminates a class of double-free hazards that
-plagued earlier sign-magnitude libraries, and is consistent with the functional
-semantics of Scheme numerics.
+All bignums are arena-allocated and immutable. Every arithmetic operation returns a freshly allocated bignum, with no in-place mutations. This decision simplifies aliasing analysis, eliminates a class of double-free hazards that plagued earlier sign-magnitude libraries, and is consistent with the functional semantics of Scheme numerics.
 
 The allocator helper `bignum_alloc(arena, num_limbs)` (`bignum.cpp`)
 calls `arena_allocate_with_header(arena, data_size, HEAP_SUBTYPE_BIGNUM, 0)`
@@ -241,15 +211,15 @@ and zeroes the limb array.
 
 Three entry points create bignums (`bignum.h`, `bignum.cpp`):
 
-* `eshkol_bignum_from_int64(arena, value)` — single-limb construction with a
+* `eshkol_bignum_from_int64(arena, value)`: single-limb construction with a
   special case for `INT64_MIN`, because `-INT64_MIN` overflows signed int64.
   The magnitude is stored as `(uint64_t)INT64_MAX + 1`. (`bignum.cpp`)
 
-* `eshkol_bignum_from_overflow(arena, a, b, op)` — called from LLVM-generated
+* `eshkol_bignum_from_overflow(arena, a, b, op)`: called from LLVM-generated
   overflow handlers. Promotes both int64 operands to bignums, then performs
   the operation. Op codes: `0=add`, `1=sub`, `2=mul`. (`bignum.cpp`)
 
-* `eshkol_bignum_from_string(arena, str, len)` — parses arbitrary-length
+* `eshkol_bignum_from_string(arena, str, len)`: parses arbitrary-length
   decimal integers. Processes digits left-to-right via repeated multiply-by-10
   and add-digit. When the limb array overflows on the multiplication step the
   function allocates a wider bignum and copies the limbs. (`bignum.cpp`)
@@ -303,24 +273,15 @@ divisor.
 
 1. Different signs: the negative one is smaller, with a special case for both
    being zero.
-2. Same sign: `bignum_compare_abs` (lines 57–69) compares magnitudes by limb
-   count first, then by limbs from most significant to least; the result is
-   negated when both are negative.
+2. Same sign: `bignum_compare_abs` (lines 57–69) compares magnitudes by limb count first, then by limbs from most significant to least. The result is negated when both are negative.
 
-The fast path `eshkol_bignum_compare_int64` (lines 564–599) handles
-single-limb bignums inline without arena allocation; for multi-limb bignums it
-constructs a stack-resident `{eshkol_bignum_t hdr; uint64_t limb;}` aggregate
-and delegates to `eshkol_bignum_compare`.
+The fast path `eshkol_bignum_compare_int64` (lines 564–599) handles single-limb bignums inline without arena allocation. For multi-limb bignums it constructs a stack-resident `{eshkol_bignum_t hdr; uint64_t limb;}` aggregate and delegates to `eshkol_bignum_compare`.
 
 ### 3.5 Predicates and conversion
 
 * `eshkol_bignum_is_zero/negative/positive/even/odd` (`bignum.cpp`)
   inspect the sign field and `limbs[0]`.
-* `eshkol_bignum_fits_int64(bn, out)` (`bignum.cpp`) returns true
-  when `num_limbs == 1` and the magnitude lies in
-  $[0, \texttt{INT64\_MAX}]$ for non-negative, or in
-  $[0, \texttt{INT64\_MAX}+1]$ for negative (allowing `INT64_MIN`).
-  This is the demotion oracle.
+* `eshkol_bignum_fits_int64(bn, out)` (`bignum.cpp`) returns true when `num_limbs == 1` and the magnitude lies in $[0, \texttt{INT64\_MAX}]$ for non-negative, or in $[0, \texttt{INT64\_MAX}+1]$ for negative (allowing `INT64_MIN`). This is the demotion oracle.
 * `eshkol_bignum_to_double(bn)` (`bignum.cpp`) accumulates
   $\sum_i b_i \cdot 2^{64i}$ in double precision. Intentionally lossy for
   $|b| > 2^{53}$.
@@ -332,21 +293,17 @@ and delegates to `eshkol_bignum_compare`.
 
 ### 3.6 Two's-complement bitwise operations (R7RS)
 
-R7RS requires bitwise operations on integers to follow two's complement
-semantics, including for negative bignums. The implementation
-(`bignum.cpp`) converts each operand to a two's complement limb
-buffer via `to_twos_complement` (lines 1126–1141), performs the bitwise
-operation, and converts back via `from_twos_complement` (lines 1144–1169).
+R7RS mandates that bitwise operations on integers adhere to two's complement semantics, a requirement that extends to negative bignums. The implementation (`bignum.cpp`) converts each operand into a two's complement limb buffer using `to_twos_complement` (lines 1126–1141). It then executes the bitwise operation and reverses the conversion through `from_twos_complement` (lines 1144–1169).
 
 Operations supported:
 
-* `bitwise-and`, `bitwise-or`, `bitwise-xor` — element-wise on the two's
+* `bitwise-and`, `bitwise-or`, `bitwise-xor`: element-wise on the two's
   complement representation, sign-extended to the longer operand
   (`bignum.cpp`).
-* `bitwise-not` — special-cased to $a \in \mathbb{Z} \mapsto -(a+1)$, since
+* `bitwise-not`: special-cased to $a \in \mathbb{Z} \mapsto -(a+1)$, since
   $\sim a$ in two's complement equals $-(a+1)$ regardless of width
   (`bignum.cpp`).
-* `arithmetic-shift` — positive count is left shift (limb-aware), negative
+* `arithmetic-shift`: positive count is left shift (limb-aware), negative
   count is right shift with sign extension to $-\infty$
   (`bignum.cpp`).
 
@@ -402,9 +359,9 @@ llvm::Value* add_overflowed = ctx_.builder().CreateExtractValue(add_ovf_result, 
 These intrinsics return `{i64, i1}` where the second element is the overflow
 flag. The generated code branches on the flag:
 
-* **no overflow** — pack the i64 result as a tagged int64
+* **no overflow**: pack the i64 result as a tagged int64
   (`tagged_.packInt64(add_int_val, /*exact=*/true)`);
-* **overflow** — call `emitBignumPromotion` (`arithmetic_codegen.cpp`).
+* **overflow**: call `emitBignumPromotion` (`arithmetic_codegen.cpp`).
 
 The same pattern applies to subtraction (`llvm::Intrinsic::ssub_with_overflow`)
 and multiplication (`llvm::Intrinsic::smul_with_overflow`).
@@ -441,19 +398,14 @@ if (eshkol_bignum_fits_int64(r, &fits)) {
 ```
 
 (`bignum.cpp`). This ensures that temporary excursions into bignum
-space — for example computing $(\texttt{INT64\_MAX} + 1) - 1$ — return to int64
+space (for example computing $(\texttt{INT64\_MAX} + 1) - 1$) return to int64
 representation and avoid persistent heap pressure. The flag bit is set
 explicitly so downstream `exact?` queries report `#t` for the demoted int64
 (consistent with the explicit `exact=true` parameter to `eshkol_make_int64`).
 
 ### 4.4 The entry-block alloca pattern
 
-A critical implementation detail: every `alloca` used by the dispatch helpers
-(`emitIsBignumCheck`, `emitBignumBinaryCall`, `emitBignumCompareCall`,
-`emitIsRationalCheck`, `emitRationalBinaryCall`, `emitRationalCompareCall`)
-is placed in the function's *entry block*, not at the current insertion point.
-This is achieved via a fresh `IRBuilder` positioned at
-`fn->getEntryBlock().begin()`:
+An important implementation detail is that every `alloca` used by the dispatch helpers (`emitIsBignumCheck`, `emitBignumBinaryCall`, `emitBignumCompareCall`, `emitIsRationalCheck`, `emitRationalBinaryCall`, and `emitRationalCompareCall`) is placed in the function's *entry block* rather than at the current insertion point. This behaviour is achieved via a fresh `IRBuilder` positioned at `fn->getEntryBlock().begin()`:
 
 ```cpp
 llvm::Function* fn = ctx_.builder().GetInsertBlock()->getParent();
@@ -463,10 +415,7 @@ llvm::Value* left_alloca  = entry_builder.CreateAlloca(ctx_.taggedValueType(), n
 
 (`arithmetic_codegen.cpp`).
 
-If allocas were placed inside loop bodies, each iteration would grow the stack,
-eventually causing stack overflow. Entry-block placement ensures constant stack
-usage regardless of iteration count. This matters because tail-call
-optimisation in Eshkol depends on stable stack frames across loop iterations.
+If allocas were placed inside loop bodies, each iteration would grow the stack, eventually causing stack overflow. Placing them in entry blocks keeps stack usage constant regardless of iteration count. This matters because tail-call optimisation in Eshkol depends on stable stack frames across loop iterations.
 
 ---
 
@@ -494,12 +443,7 @@ with the heap layout
 `HEAP_SUBTYPE_RATIONAL = 19` at construction time
 (`rational.cpp`).
 
-Crucially, the rational's numerator and denominator are *int64*, not bignums.
-This means that an exact rational arithmetic that overflows int64 cannot be
-represented and must demote (see §5.5 on overflow-to-double fallback). The
-design choice trades full closure under rational arithmetic for cheap
-$O(1)$ component access; arbitrary-precision rationals are a documented
-future-work item.
+The numerator and denominator of the rational are *int64*, not bignums. This means that exact rational arithmetic which overflows int64 cannot be represented and must demote (see §5.5 on overflow-to-double fallback). The design choice trades full closure under rational arithmetic for cheap $O(1)$ component access. Arbitrary-precision rationals are a documented future-work item.
 
 Two invariants are maintained at all times:
 
@@ -510,13 +454,7 @@ Two invariants are maintained at all times:
 
 ### 5.2 Construction and reduction
 
-`eshkol_rational_create(arena, num, denom)` (`rational.cpp`) enforces
-both invariants. The implementation includes an audit-driven safety check
-(Audit C7, `rational.cpp`) for the case `num == INT64_MIN` or
-`denom == INT64_MIN`: because `-INT64_MIN == INT64_MIN` in two's complement,
-the naive negation `denom = -denom` would silently produce a
-non-normalised rational. The check raises a runtime error and returns `0/1` as
-the safe fallback:
+`eshkol_rational_create(arena, num, denom)` (`rational.cpp`) enforces both invariants. The code has an audit-driven safety check (Audit C7, `rational.cpp`) for when `num == INT64_MIN` or `denom == INT64_MIN` occurs. Since `-INT64_MIN == INT64_MIN` in two's complement, a naive negation `denom = -denom` would silently produce a non-normalised rational. The check raises a runtime error and returns `0/1` as the safe fallback:
 
 ```c
 if (denom == INT64_MIN || num == INT64_MIN) {
@@ -606,24 +544,19 @@ dereferences both pointers and delegates to `eshkol_rational_binary_tagged`
 4. Result is written into `result->data.int_val` as 0 / 1 and
    `result->type = ESHKOL_VALUE_BOOL`.
 
-Op codes are `0=lt, 1=gt, 2=eq, 3=le, 4=ge` — identical to the bignum compare
-op encoding, so the codegen can use a single op-code computation site
-(`arithmetic_codegen.cpp`) for both.
+Op codes are `0=lt, 1=gt, 2=eq, 3=le, 4=ge` (identical to the bignum compare op encoding), so the codegen can use a single op-code computation site (`arithmetic_codegen.cpp`) for both.
 
 ### 5.7 Rounding functions
 
 Four rounding modes are implemented for exact rationals
 (`rational.cpp`), returning exact int64:
 
-* **`eshkol_rational_floor`** (lines 566–572) — toward $-\infty$.
-  C division truncates toward zero, so for a negative non-integer
-  rational the truncated quotient is one too high; the function detects
-  `n < 0 && n % d != 0` and subtracts 1.
+* **`eshkol_rational_floor`** (lines 566–572): toward $-\infty$. C division truncates toward zero. For a negative non-integer rational the truncated quotient is one too high. The function detects `n < 0 && n % d != 0` and subtracts 1.
 
-* **`eshkol_rational_ceil`** (lines 575–580) — toward $+\infty$, symmetrical
+* **`eshkol_rational_ceil`** (lines 575–580): toward $+\infty$, symmetrical
   to floor.
 
-* **`eshkol_rational_truncate`** (lines 583–586) — toward zero. Plain C
+* **`eshkol_rational_truncate`** (lines 583–586): toward zero. Plain C
   integer division.
 
 * **`eshkol_rational_round`** (lines 589–607) — to nearest, ties to even
@@ -634,8 +567,7 @@ Four rounding modes are implemented for exact rationals
   - $2 |\text{rem}| = d$ (exact half): round to even quotient.
   - $2 |\text{rem}| < d$: truncate.
 
-These functions are called from `codegenMathFunction` in `llvm_codegen.cpp`
-when the operand is a rational; see §8 for the dispatch.
+These functions are called from `codegenMathFunction` in `llvm_codegen.cpp` when the operand is a rational. See §8 for the dispatch.
 
 ### 5.8 Rationalize (R7RS)
 
@@ -653,10 +585,7 @@ The implementation uses a Stern–Brocot mediant search. The loop:
    mediant $m = (a_n + b_n) / (a_d + b_d)$ and tightening the appropriate
    bound.
 
-The denominator cap at $10^{9}$ (line 516) and the iteration cap at 1000
-(line 511) ensure termination even for hostile inputs (irrationals or
-$\varepsilon = 0$ on a transcendental); the fallback returns the closer of the
-two final bounds.
+The denominator cap at $10^{9}$ (line 516) and the iteration cap at 1000 (line 511) ensure termination even for hostile inputs (irrationals or $\varepsilon = 0$ on a transcendental). The fallback returns the closer of the two final bounds.
 
 ### 5.9 Inexact-to-exact
 
@@ -685,11 +614,7 @@ typedef struct eshkol_complex_number {
 } eshkol_complex_number_t;
 ```
 
-— 16 bytes (statically asserted at `eshkol.h`). The tagged value's
-`data.ptr_val` points to a heap-allocated `eshkol_complex_number_t`. The
-allocator is `mem_.getArenaAllocate()` and the heap pointer is then stored
-into via `CreateStore(complex, complex_heap_ptr)`
-(`complex_codegen.cpp`).
+The structure occupies 16 bytes (statically asserted at `eshkol.h`). The tagged value's `data.ptr_val` points to a heap-allocated `eshkol_complex_number_t`. The allocator is `mem_.getArenaAllocate()` and the heap pointer is then stored into via `CreateStore(complex, complex_heap_ptr)` (`complex_codegen.cpp`).
 
 There is no exact-complex representation: complex is always
 `ESHKOL_VALUE_INEXACT_FLAG`, as the constructor `eshkol_make_complex`
@@ -732,9 +657,7 @@ $$r = c/d,\qquad \text{denom} = d + cr,\qquad
   \Re(z_1/z_2) = \frac{ar + b}{\text{denom}},\qquad
   \Im(z_1/z_2) = \frac{br - a}{\text{denom}}.$$
 
-The branch is selected via an `FCmpOLE` on `abs_c` vs `abs_d`. Each branch
-performs five FP operations; the two branches converge through PHI nodes
-on the real and imaginary results.
+The branch is selected via an `FCmpOLE` on `abs_c` vs `abs_d`. Each branch performs five FP operations. The two branches converge through PHI nodes on the real and imaginary results.
 
 ### 6.4 Overflow-safe magnitude
 
@@ -766,10 +689,7 @@ $\sqrt{\texttt{DBL\_MAX}}$.
 
 * `complexCos(z)` = $\cos a \cosh b - i \sin a \sinh b$ (lines 405–433).
 
-The hyperbolic intermediates use the identity
-$\cosh x = (e^{x} + e^{-x})/2$, $\sinh x = (e^{x} - e^{-x})/2$ rather than
-calling libm `cosh`/`sinh` directly — this keeps the SLP vectorizer's job
-easier and avoids one round trip through the libm symbol table.
+The hyperbolic intermediates use the identity $\cosh x = (e^{x} + e^{-x})/2$, $\sinh x = (e^{x} - e^{-x})/2$ rather than calling libm `cosh`/`sinh` directly. This keeps the job of the SLP vectorizer easier and avoids one round trip through the symbol table of libm.
 
 ### 6.6 Polar form
 
@@ -778,17 +698,7 @@ $z = r \cdot e^{i\theta} = r\cos\theta + ir\sin\theta$.
 
 ### 6.7 Interaction with the AD types
 
-Complex numbers and dual numbers are mutually exclusive in the dispatch tree
-of `ArithmeticCodegen::add` / `sub` / `mul` / `div`: dual is checked first —
-since ESH-0410 immediately after the Taylor-tower check and *above* the whole
-numeric tower, because a jet is a differentiation carrier rather than a peer
-number type (§7.2) — and if no dual is detected, complex is checked after the
-bignum / rational / heap paths. The conversion `convertToComplex`
-(`arithmetic_codegen.cpp`) promotes an integer, bignum or double
-operand to $(v, 0)$, including the lossy bignum → double conversion for
-HEAP_PTR operands. Bignum to complex is intentionally lossy because complex is
-already inexact; the conversion logs `eshkol_debug("complex: bignum->double
-conversion is lossy")` at line 399.
+Complex numbers and dual numbers are mutually exclusive in the dispatch tree of `ArithmeticCodegen::add` / `sub` / `mul` / `div`. Dual is checked first (since ESH-0410 immediately after the Taylor-tower check and *above* the whole numeric tower, because a jet is a differentiation carrier rather than a peer number type (§7.2)) and if no dual is detected, complex is checked after the bignum / rational / heap paths. The conversion `convertToComplex` (`arithmetic_codegen.cpp`) promotes an integer, bignum or double operand to $(v, 0)$, including the lossy bignum → double conversion for HEAP_PTR operands. Bignum to complex is intentionally lossy because complex is already inexact. The conversion logs `eshkol_debug("complex: bignum->double conversion is lossy")` at line 399.
 
 ---
 
@@ -813,9 +723,7 @@ The polymorphic arithmetic surface is `class ArithmeticCodegen`
 
 ### 7.2 The dispatch tree of `add`
 
-The binary additions all follow the same dispatch shape; `add` is canonical
-(`arithmetic_codegen.cpp`). Reading the actual block sequence
-top-down:
+The binary additions all follow the same dispatch shape, and `add` is canonical (`arithmetic_codegen.cpp`). Reading the actual block sequence top-down:
 
 1. **AD wrapping.** The body is wrapped in `withADBinaryDispatch(left, right,
    AD_NODE_ADD=2, regular_fn)`. If either operand is a
@@ -832,12 +740,7 @@ top-down:
    type, both operands are promoted to dual via `convertToDual` and `dualAdd`
    is used.
 
-4. **Bignum check.** `emitIsBignumCheck(left, right)` calls
-   `eshkol_is_bignum_tagged` on each operand and ORs the results. If true,
-   control enters `bignum_path` which calls `emitBignumBinaryCall(left, right,
-   0)` — the same call site that handles INT64+BIGNUM, BIGNUM+INT64 and
-   BIGNUM+BIGNUM combinations because the runtime promotes int operands via
-   `tagged_to_bignum` (`bignum.cpp`).
+4. **Bignum check.** `emitIsBignumCheck(left, right)` calls `eshkol_is_bignum_tagged` on each operand and ORs the results. If true, control enters `bignum_path` which calls `emitBignumBinaryCall(left, right, 0)` (the same call site that handles INT64+BIGNUM, BIGNUM+INT64 and BIGNUM+BIGNUM combinations because the runtime promotes int operands via `tagged_to_bignum` (`bignum.cpp`)).
 
 5. **Rational check.** If no bignum, `emitIsRationalCheck(left, right)`. If
    true, dispatch to `emitRationalBinaryCall(left, right, 0)`.
@@ -873,11 +776,7 @@ correctly (ledger SW-148). `pow`, `min` and `max` already dispatched this way;
 `eshkol_ad_seed_to_double` so a bignum, a rational or a tower operand all lift
 to the double they denote rather than being read as a bignum object.
 
-**Within the numeric tower, order is dictated by type ownership.** A bignum
-operand cannot appear in any of the other paths' fast paths (because
-`unpackInt64` on a HEAP_PTR returns the pointer-as-int64, not the numeric
-value), so the bignum check must precede rational, heap, complex, double and
-int.
+**Within the numeric tower, order is dictated by type ownership.** A bignum operand cannot appear in any of the other paths' fast paths because `unpackInt64` on a HEAP_PTR returns the pointer-as-int64, not the numeric value. The bignum check must therefore precede rational, heap, complex, double and int.
 
 ### 7.3 The dispatch tree of `compare`
 
@@ -885,10 +784,7 @@ int.
 the same shape:
 
 1. Extract base types.
-2. Validate that both operands are numbers (or chars) — R7RS-ish: char is
-   accepted because stdlib code historically writes `(= c 32)` to test for a
-   space byte (lines 1788–1816). Non-numeric operands enter
-   `type_error_path` which raises `eshkol_type_error`.
+2. Validate that both operands are numbers or chars, as R7RS-ish behaviour accepts a char because stdlib code historically writes `(= c 32)` to test for a space byte (lines 1788–1816). Non-numeric operands enter `type_error_path` which raises `eshkol_type_error`.
 3. **Bignum check** via `emitIsBignumCheck`. If true,
    `emitBignumCompareCall(left, right, cmp_op)` where `cmp_op ∈ {0..4}` is
    the int encoding of `lt/gt/eq/le/ge`.
@@ -908,12 +804,7 @@ The PHI has five incoming edges (error, bignum, rational, double, int).
 `withADUnaryDispatch(operand, AD_NODE_ABS=42, regular_fn)`. Inside the
 regular path:
 
-1. **Heap check.** If the type is `ESHKOL_VALUE_HEAP_PTR` (which means
-   bignum here — rational `abs` goes through a different code path that
-   constructs the negated numerator), compare the operand to 0 via
-   `emitBignumCompareCall(operand, zero, 0=lt)`. If `is_negative` is true,
-   call `emitBignumBinaryCall(operand, operand, 7=neg)`; otherwise return
-   the operand unchanged.
+1. **Heap check.** If the type is `ESHKOL_VALUE_HEAP_PTR` (which means bignum here, as rational `abs` goes through a different code path that constructs the negated numerator), compare the operand to 0 via `emitBignumCompareCall(operand, zero, 0=lt)`. If `is_negative` is true, call `emitBignumBinaryCall(operand, operand, 7=neg)`. Otherwise return the operand unchanged.
 
 2. **Double check.** If `ESHKOL_VALUE_DOUBLE`, use `FNeg` and `Select` based
    on `FCmpOLT(val, 0.0)`.
@@ -937,15 +828,9 @@ The PHI has three incoming edges (heap, double, int).
 
 2. **Double path** via `extractAsDouble` + `FCmpOLE` / `FCmpOGE`.
 
-The key correctness point: the bignum check exists so that `min`/`max` on
-bignums $> 2^{53}$ preserves precision. Without it, the double path's
-`extractAsDouble → eshkol_bignum_to_double` would lose bits and pick the
-wrong operand for adversarial inputs near $2^{63}$.
+The key correctness point is that the bignum check exists so that `min`/`max` on bignums $> 2^{53}$ preserves precision. Without it, the double path's `extractAsDouble → eshkol_bignum_to_double` would lose bits and pick the wrong operand for adversarial inputs near $2^{63}$.
 
-The pattern of selecting between *original tagged operands* (lines 2073–2076,
-2118–2121) — rather than between extracted-double values — is essential to
-prevent precision loss on the output: even though the bignum compare is exact,
-returning the operand verbatim avoids any double round-trip.
+The pattern of selecting between *original tagged operands* (lines 2073–2076, 2118–2121) (rather than between extracted-double values) is needed to prevent precision loss on the output. Even though the bignum compare is exact, returning the operand verbatim avoids any double round-trip.
 
 ### 7.6 The dispatch tree of `pow`
 
@@ -975,23 +860,18 @@ returning the operand verbatim avoids any double round-trip.
 choke point through which every "I need a double" caller flows. The dispatch
 tree has six leaves:
 
-1. **Raw `double` LLVM value** — returned as-is (line 1620).
-2. **Raw `i64` LLVM value** — `SIToFP` to double (lines 1623–1625).
+1. **Raw `double` LLVM value**: returned as-is (line 1620).
+2. **Raw `i64` LLVM value**: `SIToFP` to double (lines 1623–1625).
 3. **Tagged value, type = `CALLABLE` with `CALLABLE_SUBTYPE_AD_NODE`** —
    load primal value from field 1 of the AD node struct
    (lines 1647–1662).
-4. **Tagged value, type = `DOUBLE`** — `unpackDouble` (lines 1665–1672).
-5. **Tagged value, type = `HEAP_PTR`, subtype = `RATIONAL`** — call
+4. **Tagged value, type = `DOUBLE`**: `unpackDouble` (lines 1665–1672).
+5. **Tagged value, type = `HEAP_PTR`, subtype = `RATIONAL`**: call
    `eshkol_rational_to_double` (lines 1692–1699).
-6. **Tagged value, type = `HEAP_PTR`, subtype = `BIGNUM`** — call
+6. **Tagged value, type = `HEAP_PTR`, subtype = `BIGNUM`**: call
    `eshkol_bignum_to_double` (lines 1701–1717).
-7. **Tagged value, type = `HEAP_PTR`, non-numeric subtype** — return 0.0
-   instead of aborting (lines 1719–1723). This is a defensive fallback that
-   shows up when a user passes a string to a numeric operation; the
-   `compare` path raises a type error upstream, so this branch is reached
-   only from places like `mathFunc` that have already validated their
-   inputs.
-8. **Tagged value, type = `INT64`** — `unpackInt64` then `SIToFP`
+7. **Tagged value, type = `HEAP_PTR`, non-numeric subtype**: The function returns 0.0 instead of aborting (lines 1719–1723). This defensive fallback appears when a user passes a string to a numeric operation. The `compare` path raises a type error upstream. Consequently, this branch is reached only from places like `mathFunc` that have already validated their inputs.
+8. **Tagged value, type = `INT64`**: `unpackInt64` then `SIToFP`
    (lines 1726–1730).
 
 The PHI at line 1734 has six incoming edges, one per non-fallthrough leaf.
@@ -1047,22 +927,16 @@ The same rule applies in `eshkol_rational_binary_tagged`
 
 ### 8.3 Examples (concrete behaviour)
 
-* `(+ (expt 10 30) 0.5)` — `expt` returns a bignum. The `+` enters the bignum
+* `(+ (expt 10 30) 0.5)`: `expt` returns a bignum. The `+` enters the bignum
   path's runtime, sees a DOUBLE operand, falls through to the double
   computation. Result: a double close to $10^{30}$.
 
-* `(* 1/3 2.0)` — the `*` enters the rational binary tagged dispatch, sees a
+* `(* 1/3 2.0)`: the `*` enters the rational binary tagged dispatch, sees a
   DOUBLE operand, falls through to double. Result: `0.6666666666666666`.
 
-* `(< (- (expt 2 100) 1) 1e30)` — `expt` returns a bignum, `-` keeps it a
-  bignum (the runtime demotes only if `fits_int64`, which it doesn't here).
-  The `<` enters `compare`'s bignum path because the LHS is bignum; the
-  bignum compare path's runtime sees `1e30` is DOUBLE and falls through to
-  the double compare branch (`bignum.cpp`). The bignum is converted
-  to double via `eshkol_bignum_to_double`; result: `#f` because
-  $2^{100} - 1 \approx 1.27 \times 10^{30} > 10^{30}$.
+* `(< (- (expt 2 100) 1) 1e30)`: `expt` returns a bignum, and `-` keeps it a bignum (the runtime demotes only if `fits_int64`, which it doesn't here). The `<` enters `compare`'s bignum path because the LHS is bignum. The bignum compare path's runtime sees `1e30` is DOUBLE and falls through to the double compare branch (`bignum.cpp`). The bignum is converted to double via `eshkol_bignum_to_double`, and the result is `#f` because $2^{100} - 1 \approx 1.27 \times 10^{30} > 10^{30}$.
 
-* `(modulo (* (expt 2 64) 3) (expt 2 64))` — `expt` and `*` both stay in
+* `(modulo (* (expt 2 64) 3) (expt 2 64))`: `expt` and `*` both stay in
   bignum. `modulo` reaches `codegenModulo` in `llvm_codegen.cpp`,
   which (since the correction at commit 51ec814) checks `emitIsBignumCheck` first
   and dispatches into `emitBignumBinaryCall(op=4)`. Without that check, the
@@ -1150,9 +1024,7 @@ Value* result = builder->CreateFMul(rounded, precision);
 return packDoubleToTaggedValue(result);
 ```
 
-Two-argument round is never exact, even when both arguments are integers; the
-output is always a double. This is consistent with the IEEE 754 round-half-to-even
-semantic exposed by `llvm.roundeven`.
+Two-argument round is never exact, even when both arguments are integers, and the output is always a double. This behaviour is consistent with the IEEE 754 round-half-to-even semantic exposed by `llvm.roundeven`.
 
 ---
 
@@ -1163,7 +1035,7 @@ semantic exposed by `llvm.roundeven`.
 `numberToString(op)` (`string_io_codegen.cpp`) dispatches on the
 operand's runtime type:
 
-* **Two-argument form `(number->string n radix)`** — radix in $[2, 36]$,
+* **Two-argument form `(number->string n radix)`**: radix in $[2, 36]$,
   calls the C-level helper `eshkol_number_to_string_radix_raw`
   (`system_builtins.c`). This handler is int64-only; it does not
   yet support bignums or rationals in a non-decimal radix. The character set
@@ -1180,12 +1052,7 @@ operand's runtime type:
   - DOUBLE: `snprintf("%g", val)`.
   - INT64: `snprintf("%lld", val)`.
 
-The PHI at line 832 merges four buffer pointers; double/int reuse a 64-byte
-pre-allocated buffer, while rational and bignum allocate their own via the
-runtime helpers. The header byte count is patched to the exact written length
-via `truncate_header(written)` (line 730–743), because the allocator stamps
-the header size to `buf_size + 1` regardless of how many bytes `snprintf`
-actually wrote.
+The PHI at line 832 merges four buffer pointers. Double and int types reuse a 64-byte pre-allocated buffer, while rational and bignum allocate their own via the runtime helpers. The header byte count is patched to the exact written length via `truncate_header(written)` (line 730–743), because the allocator stamps the header size to `buf_size + 1` regardless of how many bytes `snprintf` actually wrote.
 
 ### 10.2 String to number
 
@@ -1240,9 +1107,7 @@ The string-to-number parser intentionally does not handle:
   observe these markers.
 * Complex syntax `a+bi`. The complex type has no string parser.
 
-These are documented gaps; user code that needs e.g. hex parsing must wrap
-the input with `(string-append "#x" hex)` and route through the lexer via
-`read`, not through `string->number`.
+These are documented gaps, and user code that needs e.g. hex parsing must wrap the input with `(string-append "#x" hex)` and route through the lexer via `read`, not through `string->number`.
 
 ---
 
@@ -1261,10 +1126,7 @@ corrections:
 
 ### 11.1 Class A — dispatch fall-through (operand path skips bignum check)
 
-The pattern: a primitive operates on an int64 fast path without first checking
-whether either operand is a bignum HEAP_PTR. Because `unpackInt64` on a
-HEAP_PTR returns the pointer-as-int64 (not the numeric value), the fast path
-silently produces garbage.
+The pattern is that a primitive operates on an int64 fast path without first checking whether either operand is a bignum HEAP_PTR. Because `unpackInt64` on a HEAP_PTR returns the pointer-as-int64 (not the numeric value), this fast path silently produces garbage.
 
 **Representative corrections:**
 
@@ -1273,11 +1135,7 @@ silently produces garbage.
   `(modulo (* big-int 2) (expt 2 64))` returned a small multiple of the
   pointer.
 
-* **`ArithmeticCodegen::compare`** (`arithmetic_codegen.cpp`). The
-  bignum check (line 1856) and rational check (line 1871) precede the
-  double/int dispatch. Previously, rationals fell through to the int
-  path, which compared their *pointer addresses* — non-deterministic ordering
-  depending on arena allocation order.
+* **`ArithmeticCodegen::compare`** (`arithmetic_codegen.cpp`). The bignum check (line 1856) and rational check (line 1871) precede the double/int dispatch. Previously, rationals fell through to the int path, which compared their *pointer addresses* (non-deterministic ordering depending on arena allocation order).
 
 * **`ArithmeticCodegen::abs`** (`arithmetic_codegen.cpp`). The
   heap-pointer path (lines 1489–1529) handles bignums by `emitBignumCompareCall`
@@ -1321,52 +1179,13 @@ inexact one.
   This makes `(exact? (expt 2 100))` $\to$ `#t` and the printed value is
   exact.
 
-  **SW-152 follow-up: exact rational bases and negative exponents.**
-  `eshkol_bignum_pow_tagged`'s int/bignum-base check deliberately excludes a
-  rational base (§3.7 above already noted this: "necessarily a bignum
-  because rational `expt` is not in this code path") — before SW-152, that
-  meant a rational base fell to the function's inexact `pow()` fallback,
-  whose base-to-double conversion assumed every `HEAP_PTR` was a bignum and
-  called `eshkol_bignum_to_double` on the rational's pointer, reinterpreting
-  `eshkol_rational_t{numerator,denominator,is_big,...}` as
-  `eshkol_bignum_t{sign,num_limbs,...}`: for `1/3` this read `num_limbs =
-  0`, so the loop in `eshkol_bignum_to_double` ran zero times and returned
-  `0.0` — `(expt 1/3 50)` printed `0`, not an approximation of
-  $3^{-50}$. Separately, the pre-existing negative-exponent branch (for an
-  int/bignum base) required `base^|exponent|` to fit `int64` before
-  building the reciprocal rational, and fell to the same inexact path on
-  overflow (`(expt 10 -30)` printed `1e-30` instead of the exact
-  `1/1000000000000000000000000000000`).
+The SW-152 follow-up addresses exact rational bases and negative exponents. The int/bignum-base check in `eshkol_bignum_pow_tagged` deliberately excludes a rational base (§3.7 above already noted this: "necessarily a bignum because rational `expt` is not in this code path"). Before SW-152, a rational base fell to the inexact `pow()` fallback. Its base-to-double conversion assumed every `HEAP_PTR` was a bignum. It called `eshkol_bignum_to_double` on the rational pointer. This reinterpreted `eshkol_rational_t{numerator,denominator,is_big,...}` as `eshkol_bignum_t{sign,num_limbs,...}`. For `1/3` this read `num_limbs = 0`. The loop in `eshkol_bignum_to_double` ran zero times and returned `0.0`. `(expt 1/3 50)` printed `0` rather than an approximation of $3^{-50}$. Separately, the pre-existing negative-exponent branch for an int/bignum base required `base^|exponent|` to fit `int64` before building the reciprocal rational. It fell to the same inexact path on overflow. `(expt 10 -30)` printed `1e-30` instead of the exact `1/1000000000000000000000000000000`.
 
-  SW-152 adds `eshkol_rational_pow_tagged` (`rational.cpp`): for a
-  rational base and an exact integer exponent, it raises the numerator and
-  denominator bignums independently (`eshkol_bignum_pow` on each), then
-  builds the exact result via `eshkol_rational_from_bignums_tagged` —
-  inverting numerator/denominator for a negative exponent.
-  `eshkol_bignum_pow_tagged` now checks `eshkol_is_rational_tagged_ptr`
-  first and dispatches there; its own negative-exponent branch for an
-  int/bignum base was changed to call `eshkol_rational_from_bignums_tagged`
-  directly instead of requiring the int64-fit check, so it no longer
-  degrades to inexact on overflow; and its now-shared inexact-fallback
-  extraction (`eshkol_pow_tagged_operand_to_double`) distinguishes a
-  rational payload from a bignum payload on BOTH the base and the exponent,
-  closing the same mis-extraction for a bignum-valued exponent overflowing
-  `int64_t` (e.g. `(expt 2 (expt 10 20))`). The VM
-  (`lib/backend/vm_native.c`, native id 32) gained the mirror-image treatment: a
-  `VAL_RATIONAL`-base branch and a negative-exponent int/bignum-base branch,
-  both following the same numerator/denominator idiom already established
-  in `vm_rational.c`, and its inexact fallback switched from the
-  heap-unaware `as_number()` to the heap-aware `as_number_vm()`.
+SW-152 adds `eshkol_rational_pow_tagged` (`rational.cpp`) to raise a rational base with an exact integer exponent by processing the numerator and denominator bignums independently (`eshkol_bignum_pow` on each) and constructing the exact result via `eshkol_rational_from_bignums_tagged`, which inverts them for a negative exponent. `eshkol_bignum_pow_tagged` checks `eshkol_is_rational_tagged_ptr` first and dispatches there. Its negative-exponent branch for an int or bignum base calls `eshkol_rational_from_bignums_tagged` directly without the int64-fit check, so it no longer degrades to inexact on overflow. The shared inexact-fallback extraction (`eshkol_pow_tagged_operand_to_double`) distinguishes a rational payload from a bignum payload on both the base and the exponent. This closes the mis-extraction for a bignum-valued exponent overflowing `int64_t` (e.g. `(expt 2 (expt 10 20))`). The VM (`lib/backend/vm_native.c`, native id 32) gained a `VAL_RATIONAL`-base branch and a negative-exponent int or bignum-base branch following the numerator and denominator idiom in `vm_rational.c`. Its inexact fallback switched from the heap-unaware `as_number()` to the heap-aware `as_number_vm()`.
 
 ### 11.4 Class D — ABI mismatch on tagged-value passing
 
-* **`emitRationalCompareCall`** (`arithmetic_codegen.cpp`). The
-  runtime entry point `eshkol_rational_compare_tagged_ptr`
-  (`rational.cpp`) takes pointers to tagged values, not tagged values
-  by value. The codegen `alloca`s the tagged values in the entry block and
-  passes the pointers — avoiding ABI issues on platforms where 16-byte
-  structs are passed in two registers or split across registers and the
-  stack.
+* **`emitRationalCompareCall`** (`arithmetic_codegen.cpp`). The runtime entry point `eshkol_rational_compare_tagged_ptr` (`rational.cpp`) takes pointers to tagged values rather than the values themselves. The codegen `alloca`s the tagged values in the entry block and passes the pointers to avoid ABI issues on platforms where 16-byte structs are passed in two registers or split across registers and the stack.
 
   The accompanying helper `eshkol_is_rational_tagged_ptr`
   (`rational.cpp`) wraps the pass-by-value
@@ -1386,10 +1205,7 @@ inexact one.
 
 ### 11.6 Class F — conversion-to-AD types missing bignum
 
-* **`convertToComplex`** (`arithmetic_codegen.cpp`). The HEAP_PTR
-  branch dispatches into `eshkol_bignum_to_double` (lines 400–408).
-  Previously, bignums were treated as int64 via `unpackInt64` + `SIToFP`, which
-  applied `SIToFP` to the pointer bits — producing a meaningless double.
+* **`convertToComplex`** (`arithmetic_codegen.cpp`). The HEAP_PTR branch dispatches into `eshkol_bignum_to_double` (lines 400–408). Previously, bignums were treated as int64 via `unpackInt64` + `SIToFP`, which applied `SIToFP` to the pointer bits (producing a meaningless double).
 
 * **`convertToDual`** (`arithmetic_codegen.cpp`). Same treatment: the
   HEAP_PTR branch (lines 124–139) calls `eshkol_bignum_to_double`.
@@ -1399,73 +1215,44 @@ inexact one.
 To make the audit's surface concrete, here are five representative closures with
 exact source locations:
 
-1. **`codegenAbs` missing bignum path** — closed by delegating to
+1. **`codegenAbs` missing bignum path**: closed by delegating to
    `ArithmeticCodegen::abs` at `llvm_codegen.cpp`, which handles bignum
    via `emitBignumCompareCall` / `emitBignumBinaryCall` at
    `arithmetic_codegen.cpp`.
 
-2. **`ArithmeticCodegen::compare` missing rational path** — closed by adding
+2. **`ArithmeticCodegen::compare` missing rational path**: closed by adding
    `emitIsRationalCheck` at `arithmetic_codegen.cpp` and
    `emitRationalCompareCall` at lines 1875–1877. Without this, rationals
    fell through to integer comparison on raw pointer bits.
 
-3. **`min/max` precision loss for bignums > $2^{53}$** — closed at
+3. **`min/max` precision loss for bignums > $2^{53}$**: closed at
    `arithmetic_codegen.cpp` (min) and 2095–2102 (max). The bignum
    check uses exact 128-bit comparison and selects between the original
    operands.
 
-4. **`bignum + double` returning 0** — closed at `bignum.cpp`. The
+4. **`bignum + double` returning 0**: closed at `bignum.cpp`. The
    double check was hoisted above the `tagged_to_bignum` promotion attempt
    in `eshkol_bignum_binary_tagged`.
 
-5. **`number->string` missing bignum** — closed at
+5. **`number->string` missing bignum**: closed at
    `string_io_codegen.cpp`. The HEAP_PTR subtype is read at
    `ptr - 8`, then dispatches to `eshkol_bignum_to_string` or
    `eshkol_rational_to_string`.
 
-A sixth closure worth mentioning, although technically Class A: the
-**`floor/ceil/round/truncate` PHI predecessor mismatch** at
-`llvm_codegen.cpp` — recapturing `float_exit` via
-`builder->GetInsertBlock()` after `CreateBr(merge)`. This one was an LLVM
-verifier failure rather than a silent wrong-answer behaviour.
+A sixth closure worth mentioning, although technically Class A, is the `floor/ceil/round/truncate` PHI predecessor mismatch at `llvm_codegen.cpp` (recapturing `float_exit` via `builder->GetInsertBlock()` after `CreateBr(merge)`). This one was an LLVM verifier failure rather than a silent wrong-answer behaviour.
 
 ### 11.8 Guard test coverage
 
-`tests/v1_2_edge_cases/bignum_modulo_test.esk` is the documented guard-test
-template (`MEMORY.md`: "Bignum dispatch in arithmetic codegen"). The pattern
-extends: any new integer op added inline in `llvm_codegen.cpp` must include
-a bignum-modulo-style guard test.
+`tests/v1_2_edge_cases/bignum_modulo_test.esk` is the documented guard-test template (`MEMORY.md`: "Bignum dispatch in arithmetic codegen"). The pattern extends: any new integer op added inline in `llvm_codegen.cpp` must include a bignum-modulo-style guard test.
 
 ### 11.9 Class E — `sqrt`/`expt` lost exactness on a fractional root (SW-167)
 
-Section 11.3 closed exact-result loss for an exact INTEGER exponent. A
-fractional exact rational exponent — a genuine n-th root, not a power — was
-a second, independent gap: `(sqrt 16)` and `(expt 4 1/2)` both computed a
-correct but needlessly INEXACT `4.0`/`2.0` via libm, because neither
-`sqrt`'s codegen nor `ArithmeticCodegen::pow`'s exact-path check ever
-attempted an exact root.
+Section 11.3 closed exact-result loss for an exact INTEGER exponent. A fractional exact rational exponent as a genuine n-th root rather than a power was a second independent gap. `(sqrt 16)` and `(expt 4 1/2)` both computed a correct but needlessly INEXACT `4.0`/`2.0` via libm because neither the codegen of `sqrt` nor the exact-path check of `ArithmeticCodegen::pow` ever attempted an exact root.
 
-SW-167 adds one new primitive both call: `eshkol_bignum_iroot(arena, a, n,
-*out_exact)` (`bignum.cpp`) computes `floor(a^(1/n))` via Newton's method
-in exact bignum arithmetic (`x_{k+1} = ((n-1)*x_k + a/x_k^(n-1)) / n`,
-seeded from a bit-length estimate that is provably an overestimate of the
-true root, which is the standard precondition for this iteration to
-converge to exactly the floor root), and verifies exactness by re-raising
-the candidate root to the n-th power via the existing `eshkol_bignum_pow`
-and comparing against `a`. `eshkol_exact_sqrt_tagged` and
-`eshkol_exact_rational_pow_tagged` (`rational.cpp`) both take the
-numerator's and denominator's roots independently via this one primitive
-and fall back to the caller-supplied inexact double only when either half
-verifies as inexact — mirroring §11.3's numerator/denominator-independent
-repeated-squaring idiom for the exact-integer-exponent case, one level
-down the exactness ladder. A negative `base`/radicand is excluded from
-both paths before the root-finder ever runs: `sqrt` keeps its pre-existing
-negative-exact-promotes-to-complex rule (§7.6), and `expt` keeps ordinary
-inexact `pow()` semantics for a negative base with a fractional exponent
-(Eshkol's `expt` has never promoted to complex the way `sqrt`/`log` do).
+SW-167 adds one new primitive both call: `eshkol_bignum_iroot(arena, a, n, *out_exact)` (`bignum.cpp`) computes `floor(a^(1/n))` via Newton's method in exact bignum arithmetic (`x_{k+1} = ((n-1)*x_k + a/x_k^(n-1)) / n`, seeded from a bit-length estimate that is provably an overestimate of the true root, which is the standard precondition for this iteration to converge to exactly the floor root), and verifies exactness by re-raising the candidate root to the n-th power via the existing `eshkol_bignum_pow` and comparing against `a`. `eshkol_exact_sqrt_tagged` and `eshkol_exact_rational_pow_tagged` (`rational.cpp`) both take the numerator's and denominator's roots independently via this one primitive and fall back to the caller-supplied inexact double only when either half verifies as inexact, mirroring §11.3's numerator/denominator-independent repeated-squaring idiom for the exact-integer-exponent case, one level down the exactness ladder. A negative `base`/radicand is excluded from both paths before the root-finder ever runs. `sqrt` keeps its pre-existing negative-exact-promotes-to-complex rule (§7.6), and `expt` keeps ordinary inexact `pow()` semantics for a negative base with a fractional exponent (Eshkol's `expt` has never promoted to complex the way `sqrt`/`log` do).
 
 Closing this exposed a THIRD, unrelated pre-existing gap in the same
-neighborhood on the VM: `sqrt`'s (native id 25) and `log`'s (native id 24)
+neighbourhood on the VM: `sqrt`'s (native id 25) and `log`'s (native id 24)
 non-promoted fallback called the heap-blind `as_number()` rather than
 `as_number_vm()`, so `(sqrt 1/2)` — an operand with no exact root, correctly
 falling to the inexact path — read `as_number()`'s silent `0.0` default and
@@ -1497,18 +1284,13 @@ conditional move on x86, and a single `adds` on AArch64.
 
 ### 12.2 Bignum demotion
 
-The demotion check `eshkol_bignum_fits_int64` (`bignum.cpp`) is
-roughly four integer comparisons and a sign-conditional cast — cheaper than
-the bignum allocation itself. Demotion ensures that "transient bignum"
-patterns like
+The demotion check `eshkol_bignum_fits_int64` (`bignum.cpp`) is roughly four integer comparisons and a sign-conditional cast. It is cheaper than the bignum allocation itself. Demotion ensures that "transient bignum" patterns like
 
 ```scheme
 (- (+ INT64_MAX 1) 1)
 ```
 
-return to int64 representation. The intermediate `(+ INT64_MAX 1)` is a
-bignum, but the final `-` step demotes back. Without demotion, the result
-would be a HEAP_PTR with all the downstream allocator and dispatch costs.
+return to int64 representation. The intermediate `(+ INT64_MAX 1)` is a bignum, but the final `-` step demotes back to the integer type. Without this demotion, the result would be a HEAP_PTR with all the downstream allocator and dispatch costs.
 
 ### 12.3 Rational normalisation
 
@@ -1526,16 +1308,9 @@ operands the 128-bit modulo becomes the hot path.
 
 ### 12.4 Complex arithmetic
 
-Complex add/sub/mul/conj are four to eight FP ops with no allocation in the
-arithmetic itself, but `packComplexToTagged` allocates 16 bytes on the arena
-to store the result. Operations that chain (e.g. `(* z1 z2 z3)`) therefore
-allocate $n - 1$ complex blocks for $n$ operands. The arena is bump-allocated
-so per-block cost is two integer adds and a bounds check, but the cumulative
-allocator pressure is visible in profiling for tight complex loops.
+The four to eight floating-point operations for complex addition, subtraction, multiplication, and conjugation require no allocation within the arithmetic itself, although `packComplexToTagged` allocates 16 bytes on the arena to store the result. Operations which chain (e.g. `(* z1 z2 z3)`) therefore allocate $n - 1$ complex blocks for $n$ operands. Because the arena is bump-allocated, the cost per block consists of two integer adds and a bounds check, yet the cumulative allocator pressure is visible in profiling for tight complex loops.
 
-Complex division goes through Smith's formula's two-way branch; on modern
-out-of-order cores the branch is well-predicted because the two paths have
-similar latency and the decision is data-driven.
+Complex division proceeds through the two-way branch of Smith's formula. On modern out-of-order cores, the branch is well-predicted because the two paths have similar latency and the decision is data-driven.
 
 ### 12.5 Double fast path
 
@@ -1554,55 +1329,15 @@ operation did rather than the VALUES it produced, while the identical loop over
 bignum INTEGERS stayed flat. Both halves of that asymmetry are now closed. Each
 cause sat in a different layer, and each is worth keeping written down.
 
-**Reduction ran on the result.** Reducing `a/b` meant a Euclidean GCD over the
-full-width numerator and denominator; the step count grows with their digit
-count and every step allocates a quotient, a remainder and two limb buffers.
-Reduction now follows Knuth (TAOCP 4.5.1) — reduce first, multiply second — so
-every GCD is taken on operands no larger than the INPUTS, and usually far
-smaller. For a running exact sum of unit fractions, the shape any exact
-accumulation takes, the only GCDs left are between the large running denominator
-and the small term denominator: one short division, then Euclid on small
-numbers. For a multiplication by a value sharing no factor (the identity
-included) the GCD disappears entirely. Results are identical either way — both
-forms produce the unique lowest-terms representation with a positive denominator
-— but the cost stops being quadratic in the accumulator's own size.
+**Reduction ran on the result.** Reducing `a/b` meant a Euclidean GCD over the full-width numerator and denominator. The step count grows with their digit count and every step allocates a quotient, a remainder and two limb buffers. Reduction now follows Knuth (TAOCP 4.5.1) (reduce first, multiply second) so every GCD is taken on operands no larger than the INPUTS, and usually far smaller. For a running exact sum of unit fractions, the shape any exact accumulation takes, the only GCDs left are between the large running denominator and the small term denominator. One short division, then Euclid on small numbers. For a multiplication by a value sharing no factor (the identity included) the GCD disappears entirely. Results are identical either way (both forms produce the unique lowest-terms representation with a positive denominator) but the cost stops being quadratic in the accumulator's own size.
 
-**A primitive had no reclamation boundary.** The arena reclaims only at a scope
-or region boundary, and a numeric primitive had none inside it, so whatever
-scratch a reduction did allocate was retained for the life of the arena. Every
-exact-rational operation is now bracketed by an arena scope that is ended
-retaining only the result — the rational and, on the bignum path, its numerator
-and denominator (`arena_scope_end_retaining`; see the
-[memory model](../reference/runtime/memory-model.md)). An operation allocates
-its result and nothing else.
+**A primitive had no reclamation boundary.** The arena reclaims only at a scope or region boundary, and a numeric primitive had none inside it, so whatever scratch a reduction did allocate was retained for the life of the arena. Every exact-rational operation is now bracketed by an arena scope that is ended retaining only the result: the rational and, on the bignum path, its numerator and denominator (`arena_scope_end_retaining`; see the [memory model](../reference/runtime/memory-model.md)). An operation allocates its result and nothing else.
 
-**The exact tower allocated outside the loop's reclamation domain.** Its
-allocations were emitted against the `__global_arena` module global, which is
-the shared current-arena SLOT. `with-region` hijacks that slot, but the
-per-iteration loop nursery redirects the thread-local memory context without
-touching it — so exact-tower allocations landed where a loop's own per-iteration
-reset could not see them. Wrapping the identical loop body in an explicit
-`with-region` reclaimed all of it, which is what isolated this cause from the
-others. The tower now allocates through `eshkol_current_arena()`, the accessor
-every other loop temporary uses.
+**The exact tower allocated outside the loop's reclamation domain.** Its allocations were emitted against the `__global_arena` module global, which is the shared current-arena SLOT. `with-region` hijacks that slot, but the per-iteration loop nursery redirects the thread-local memory context without touching it, so exact-tower allocations landed where a loop's own per-iteration reset could not see them. Wrapping the identical loop body in an explicit `with-region` reclaimed all of it, which is what isolated this cause from the others. The tower now allocates through `eshkol_current_arena()`, the accessor every other loop temporary uses.
 
-**A rational literal was a heap allocation per evaluation.** The reader desugars
-`1/2` into a `(make-rational 1 2)` call, so a literal was rebuilt every time an
-expression containing it was evaluated — and because the constructor was not on
-the iteration scope's pure-builtin list, its presence also disqualified the
-whole enclosing loop from per-iteration reclamation. That is why an expression
-with a literal operand grew while the identical expression over computed
-operands stayed flat. A literal with two integer operands is now materialized
-once into a module-level slot, from an arena that is never scoped and never
-reset; `make-rational`, `numerator`, `denominator` and `rationalize` are
-recognized as the pure functions they are.
+**A rational literal was a heap allocation per evaluation.** The reader desugars `1/2` into a `(make-rational 1 2)` call. A literal was rebuilt every time an expression containing it was evaluated. Because the constructor was not on the iteration scope's pure-builtin list, its presence also disqualified the whole enclosing loop from per-iteration reclamation. That is why an expression with a literal operand grew while the identical expression over computed operands stayed flat. A literal with two integer operands is now materialised once into a module-level slot, from an arena that is never scoped and never reset. `make-rational`, `numerator`, `denominator` and `rationalize` are recognised as the pure functions they are.
 
-The gate is `tests/memory/bignum_rational_flat_rss_test.sh`. Its acceptance
-case is measured as a RATIO against a control running the identical loop shapes
-over machine integers, so it asserts the exact/inexact asymmetry — the defect —
-rather than an absolute figure on one machine. Every fixture checks its own
-answer as well as its shape, so a reclamation error that frees something live
-fails as a wrong result rather than passing as a memory win.
+The gate is `tests/memory/bignum_rational_flat_rss_test.sh`. Its acceptance case is measured as a RATIO against a control running the identical loop shapes over machine integers, so it asserts the exact/inexact asymmetry (the defect) rather than an absolute figure on one machine. Every fixture checks its own answer as well as its shape. A reclamation error that frees something live fails as a wrong result rather than passing as a memory win.
 
 ## 13. Limitations and future work
 
@@ -1610,14 +1345,7 @@ The source explicitly defers four features:
 
 ### 13.1 Arbitrary-precision rationals
 
-The rational struct holds int64 numerator and denominator. When
-`rational_create_safe` (`rational.cpp`) cannot fit the reduced
-fraction in int64, it returns `NULL`, triggering the
-`eshkol_rational_binary_tagged` overflow-to-double fallback
-(`rational.cpp`). The fall-back is documented as preserving R7RS's
-"arithmetic never fails" guarantee at the cost of exactness. A future
-extension would replace the int64 fields with bignum pointers; the
-`rational.cpp` Audit C7 comment notes:
+The rational struct defines int64 numerator and denominator. When `rational_create_safe` (`rational.cpp`) cannot fit the reduced fraction in int64, it returns `NULL`, which triggers the `eshkol_rational_binary_tagged` overflow-to-double fallback (`rational.cpp`). The fall-back is documented as preserving R7RS's "arithmetic never fails" guarantee at the cost of exactness. A future extension would replace the int64 fields with bignum pointers. The `rational.cpp` Audit C7 comment notes:
 
 > legitimate rationals at INT64_MIN magnitude are rare and can be
 > re-expressed once bignum rationals land.
@@ -1697,30 +1425,30 @@ Partial:
 
 ### Headers
 
-* `inc/eshkol/eshkol.h` — tagged value layout (lines 242–252),
+* `inc/eshkol/eshkol.h`: tagged value layout (lines 242–252),
   type/subtype constants (lines 115–164, 810–839), helper macros
   (lines 570–729).
-* `inc/eshkol/core/bignum.h` — bignum API.
-* `inc/eshkol/core/rational.h` — rational API.
-* `inc/eshkol/backend/arithmetic_codegen.h` — codegen surface for
+* `inc/eshkol/core/bignum.h`: bignum API.
+* `inc/eshkol/core/rational.h`: rational API.
+* `inc/eshkol/backend/arithmetic_codegen.h`: codegen surface for
   polymorphic arithmetic.
 
 ### Runtime
 
-* `lib/core/bignum.cpp` — sign-magnitude limbs, Knuth division, tagged
+* `lib/core/bignum.cpp`: sign-magnitude limbs, Knuth division, tagged
   dispatch, two's complement bitwise, string ↔ number.
-* `lib/core/rational.cpp` — GCD reduction, 128-bit intermediates,
+* `lib/core/rational.cpp`: GCD reduction, 128-bit intermediates,
   tagged dispatch, rounding, rationalize.
 
 ### Codegen
 
-* `lib/backend/arithmetic_codegen.cpp` — `add`, `sub`, `mul`, `div`,
+* `lib/backend/arithmetic_codegen.cpp`: `add`, `sub`, `mul`, `div`,
   `mod`, `neg`, `abs`, `compare`, `pow`, `min`, `max`, `remainder`,
   `quotient`, `extractAsDouble`, the AD dispatch entry points, and the
   bignum / rational helpers.
-* `lib/backend/complex_codegen.cpp` — complex arithmetic with Smith's
+* `lib/backend/complex_codegen.cpp`: complex arithmetic with Smith's
   division and overflow-safe magnitude.
-* `lib/backend/string_io_codegen.cpp` — `numberToString` and
+* `lib/backend/string_io_codegen.cpp`: `numberToString` and
   `stringToNumber` codegen entry points.
 * `lib/backend/llvm_codegen.cpp §codegenModulo`, `§codegenAbs`,
   `§codegenRound`, `§codegenMathFunction` (the rounding-function branch),
@@ -1733,8 +1461,4 @@ Partial:
 
 ### Project memory
 
-The maintainer's private working notes record the bignum-dispatch lessons
-documented here, including the dispatch pattern for new integer ops and the
-`codegenModulo` correction at commit `51ec814`. Those entries are point-in-time
-observations and are not part of this repository; this document supersedes
-them wherever source verification is required.
+The maintainer's private working notes record the bignum-dispatch lessons documented here, including the dispatch pattern for new integer ops and the `codegenModulo` correction at commit `51ec814`. Those entries are point-in-time observations and are not part of this repository. This document supersedes them wherever source verification is required.

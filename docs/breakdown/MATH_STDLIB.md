@@ -11,7 +11,7 @@
 
 The Eshkol mathematics standard library provides a comprehensive suite of numerical
 computing tools suitable for scientific, engineering, and machine learning applications.
-The library is organized into five sub-modules, each independently importable:
+The library is organised into five sub-modules, each independently importable:
 
 | Sub-module           | Import form                    | Contents                               |
 |----------------------|-------------------------------|----------------------------------------|
@@ -96,7 +96,7 @@ marked "exact" have zero uncertainty under the 2019 SI redefinition.
 | `a0`                 | a₀     | 5.29177210903e-11   | m          | Bohr radius   |
 | `eV`                 | eV     | 1.602176634e-19     | J          | = e (exact)   |
 
-The fine-structure constant α = e²/(4πε₀ℏc) characterizes the strength of
+The fine-structure constant α = e²/(4πε₀ℏc) characterises the strength of
 electromagnetic interaction. The Bohr radius a₀ = ℏ/(m_e·c·α) is the most probable
 electron-nucleus distance in a ground-state hydrogen atom.
 
@@ -210,8 +210,7 @@ then asymptotic expansion for x ≥ 6:
 
     ψ(x) ≈ ln x − 1/(2x) − 1/(12x²) + 1/(120x⁴) − 1/(252x⁶) + 1/(240x⁸)
 
-Convergence of the asymptotic series requires x to be large; the recursion ensures
-the argument is ≥ 6 before the expansion is applied.
+Convergence of the asymptotic series requires x to be large. The recursion ensures the argument is ≥ 6 before the expansion is applied.
 
 ```scheme
 (digamma 1.0)   ;; => -0.5772...  (= -euler-gamma)
@@ -275,8 +274,7 @@ Bessel function of the first kind, order zero, defined as the solution to:
 
     x² y'' + x y' + x² y = 0
 
-**Algorithm (|x| < 8):** Rational Chebyshev approximation using 6-term polynomials
-in y = x² for numerator and denominator, providing machine-precision accuracy.
+**Algorithm (|x| < 8):** A rational Chebyshev approximation uses 6-term polynomials in y = x² for the numerator and denominator. This provides machine-precision accuracy.
 
 **Algorithm (|x| ≥ 8):** Asymptotic expansion:
 
@@ -303,7 +301,7 @@ for n=0,1. For n < 0 applies the symmetry relation Jₙ(x) = (−1)ⁿ J₋ₙ(x
 
     J_{k-1}(x) = (2k/x) · J_k(x) − J_{k+1}(x)
 
-The result is normalized using the Neumann identity Σ Jₙ(x) = 1 via accumulated
+The result is normalised using the Neumann identity Σ Jₙ(x) = 1 via accumulated
 even-order partial sums.
 
 ```scheme
@@ -346,8 +344,7 @@ Returns `+inf.0` for s=1 (pole), `#f` for s < 1.
 - Endpoint correction: 1/(2·n^s)
 - First Bernoulli correction: s / (12·n^(s+1))
 
-Accuracy is moderate (a few digits of relative error); high-precision applications
-should use the full Euler-Maclaurin expansion with more Bernoulli terms.
+Accuracy is moderate, with a few digits of relative error. High-precision applications should use the full Euler-Maclaurin expansion with more Bernoulli terms.
 
 ```scheme
 (zeta 2.0)   ;; => ~1.6449340668...  (= π²/6)
@@ -582,7 +579,7 @@ systems where the explicit methods require prohibitively small step sizes.
 ```
 
 **When to prefer backward Euler:** Stiff ODEs arising from, e.g., reaction-diffusion
-systems, RC circuit transients, or semi-discretized PDEs with small spatial mesh.
+systems, RC circuit transients, or semi-discretised PDEs with small spatial mesh.
 
 ---
 
@@ -606,9 +603,7 @@ Sorts data and returns the middle value (n odd) or average of the two middle val
 
 #### `(percentile data p)` — p-th Percentile
 
-Linear interpolation between sorted order statistics. For n data points, the index for
-percentile p is i = (p/100)·(n−1); the result is a weighted average of floor(i) and
-ceil(i) elements.
+Linear interpolation between sorted order statistics. For n data points, the index for percentile p is i = (p/100)·(n−1). The result is a weighted average of floor(i) and ceil(i) elements.
 
     P(p) = (1−frac) · x_{⌊i⌋} + frac · x_{⌊i⌋+1},    frac = i − ⌊i⌋
 
@@ -718,9 +713,7 @@ Eshkol provides two random number sources:
 | PRNG       | drand48 (LCG-48)   | Fast  | Simulations, Monte Carlo, ML      |
 | Quantum    | Hardware entropy   | Slow  | Cryptography, security, key gen   |
 
-The PRNG is deterministic given a set seed, enabling reproducible experiments.
-The quantum source reads from the OS entropy pool (getrandom/SecRandomCopyBytes) and
-is non-deterministic.
+The PRNG is deterministic given a set seed. This allows reproducible experiments. The quantum source reads from the OS entropy pool (getrandom/SecRandomCopyBytes) and is non-deterministic.
 
 ### 5.2 Basic Primitives
 
@@ -808,8 +801,7 @@ Number of failures before first success in Bernoulli trials.
 
     X ~ Binomial(n, p):  P(X=k) = C(n,k)·p^k·(1-p)^(n-k)
 
-**Algorithm:** Simple trial method — repeat n Bernoulli(p) draws, count successes.
-Efficient for small n (≤ a few hundred); for large n use the normal approximation.
+**Algorithm:** The simple trial method repeats n Bernoulli(p) draws and counts successes. This approach is efficient for small n (≤ a few hundred). For large n, use the normal approximation.
 
 ```scheme
 (binomial 100 0.5)   ;; ~50 with std ~5
@@ -993,10 +985,7 @@ PRNG functions. The quantum functions are unaffected by the seed.
 
 ## 7. Performance Considerations
 
-**Special functions:** All evaluations are O(1) amortized (bounded-degree polynomial
-or continued fraction, bounded iteration). The gamma function Lanczos approximation
-uses 9 floating-point divisions and one `expt`/`exp`; on modern hardware this runs in
-tens of nanoseconds.
+**Special functions:** All evaluations are O(1) amortised (bounded-degree polynomial or continued fraction, bounded iteration). The gamma function Lanczos approximation uses 9 floating-point divisions and one `expt`/`exp`. On modern hardware this runs in tens of nanoseconds.
 
 **ODE solvers:** Function evaluation count per integration step:
 - Euler: 1 f-call
@@ -1004,7 +993,7 @@ tens of nanoseconds.
 - RK4: 4 f-calls
 - RK45: 6 f-calls (but adaptive — fewer total steps for smooth problems)
 
-For vector-valued ODEs, all vector arithmetic is realized with alloca-based heap
+For vector-valued ODEs, all vector arithmetic is realised with alloca-based heap
 vectors and element-wise loops. For large state spaces (d > 1000), consider
 wrapping tensor operations inside f rather than using the vector helpers.
 
@@ -1013,16 +1002,14 @@ because the error-controlled step size can be much larger over smooth solution
 intervals. Reserve constant-step methods for when the step size is externally mandated
 (e.g., control system sampling rates, co-simulation interfaces).
 
-**Backward Euler:** Each step incurs a Newton solve — up to 10 additional f-calls
-for scalar problems. Use only when the problem is genuinely stiff (explicit stability
-limit h < 10⁻³ or smaller). Otherwise RK4 or RK45 is faster per unit accuracy.
+**Backward Euler:** Each step incurs a Newton solve, costing up to 10 additional f-calls for scalar problems. Use only when the problem is genuinely stiff (explicit stability limit h < 10⁻³ or smaller). Otherwise RK4 or RK45 is faster per unit accuracy.
 
 **Statistics:** All functions call `flatten-to-list` which traverses the input once.
 Sorting (median, percentile, histogram) costs O(n log n). Everything else is O(n).
 For large tensors, prefer passing tensors directly (avoids Scheme list allocation).
 
 **Random generation:** `random-tensor` and `random-normal-tensor` are implemented
-via the built-in `rand`/`randn` tensor primitives and benefit from SIMD vectorization.
+via the built-in `rand`/`randn` tensor primitives and benefit from SIMD vectorisation.
 For generating large batches of samples (> 10⁴), strongly prefer these over element-
 by-element calls to `normal` or `uniform`.
 

@@ -1,7 +1,7 @@
 # XLA Backend — Eshkol Compiler Internals
 
-**Status**: Production (v1.2.1-scale)
-**Source**: `lib/backend/xla/xla_runtime.cpp` (1,929 lines), `inc/eshkol/backend/xla/xla_codegen.h`, `inc/eshkol/backend/xla/xla_runtime.h`
+**Status**: Production (v1.4.1-connection)
+**Source**: `lib/backend/xla/xla_runtime.cpp` (2,852 lines), `inc/eshkol/backend/xla/xla_codegen.h`, `inc/eshkol/backend/xla/xla_runtime.h`
 **Build flag**: `-DESHKOL_XLA_ENABLED`
 
 ---
@@ -10,7 +10,7 @@
 
 The Eshkol XLA backend provides a JAX/StableHLO-style API surface for tensor operations while executing through direct LLVM codegen calling 11 C runtime functions. The design is pragmatic: the API contract and dispatch hierarchy mirror XLA's design, but the current execution path skips MLIR/StableHLO compilation entirely and delegates to calibrated BLAS and GPU libraries.
 
-This approach provides three benefits. First, the codegen layer (`XLACodegen`) can be upgraded to true XLA JIT in the future without changing any call sites. Second, the existing `eshkol_xla_*` C functions already handle N-dimensional tensors, broadcasting, autodiff gradients, and GPU dispatch — the full semantic scope of XLA operations. Third, the cost model separates dispatch decisions from computation, enabling hardware-specific tuning without recompilation.
+This approach provides three benefits. First, the codegen layer (`XLACodegen`) can be upgraded to true XLA JIT in the future without changing any call sites. Second, the existing `eshkol_xla_*` C functions already handle N-dimensional tensors, broadcasting, autodiff gradients, and GPU dispatch (the full semantic scope of XLA operations). Third, the cost model separates dispatch decisions from computation to enable hardware-specific tuning without recompilation.
 
 **Dispatch hierarchy** (outermost to innermost):
 
@@ -30,7 +30,7 @@ eshkol_xla_matmul
   └─ CPU: eshkol_matmul_f64 → Apple Accelerate AMX / BLAS / SIMD fallback
 ```
 
-The XLA threshold governs whether `XLACodegen` emits an XLA runtime call at all; below the threshold, the tensor codegen uses its inline SIMD path. This threshold defaults to 100,000 elements (~316×316 matrix) and is configurable via `ESHKOL_XLA_THRESHOLD`.
+The XLA threshold governs whether `XLACodegen` emits an XLA runtime call at all. Below the threshold, the tensor codegen uses its inline SIMD path. This threshold defaults to 100,000 elements (~316×316 matrix) and is configurable via `ESHKOL_XLA_THRESHOLD`.
 
 ---
 
@@ -70,7 +70,7 @@ Or programmatically via `xla_set_threshold(n)` (`inc/eshkol/backend/xla/xla_code
 
 ### 2.3 GPU Initialization
 
-GPU initialization uses `std::call_once` to guarantee thread-safe one-time setup
+GPU initialisation uses `std::call_once` to guarantee thread-safe one-time setup
 (`lib/backend/xla/xla_runtime.cpp`):
 
 ```cpp
@@ -107,18 +107,9 @@ typedef struct eshkol_tensor {
 } eshkol_tensor_t;
 ```
 
-The struct is laid out contiguously in arena memory immediately after an 8-byte object header
-(which stores `HEAP_SUBTYPE_TENSOR`). The object header sits at `ptr - 8` relative to the
-tensor struct pointer; this is how `vector-for-each` and similar operations distinguish tensors
-from heterogeneous vectors at runtime.
+The struct is laid out contiguously in arena memory immediately after an 8-byte object header (which stores `HEAP_SUBTYPE_TENSOR`). The object header sits at `ptr - 8` relative to the tensor struct pointer. This is how `vector-for-each` and similar operations distinguish tensors from heterogeneous vectors at runtime.
 
-Every `eshkol_xla_*` entry point in `xla_runtime.cpp` operates purely on `double` data (via the
-BLAS/SIMD/GPU cascade) and explicitly sets `result->dtype = ESHKOL_TENSOR_DTYPE_F64` on every
-tensor it allocates, rather than relying only on `arena_allocate_tensor_full`'s own default.
-`xla_runtime.cpp` carries a `static_assert(sizeof(eshkol_tensor_t) == 40, ...)` immediately after
-including `arena_memory.h`, so a future divergent re-typedef of `struct eshkol_tensor` in that
-file — the historical bug this note used to describe — fails the build instead of silently
-truncating tensors.
+Every `eshkol_xla_*` entry point in `xla_runtime.cpp` operates purely on `double` data (via the BLAS/SIMD/GPU cascade) and explicitly sets `result->dtype = ESHKOL_TENSOR_DTYPE_F64` on every tensor it allocates, rather than relying only on `arena_allocate_tensor_full`'s own default. `xla_runtime.cpp` carries a `static_assert(sizeof(eshkol_tensor_t) == 40, ...)` immediately after including `arena_memory.h`, so a future divergent re-typedef of `struct eshkol_tensor` in that file (the historical bug this note used to describe) fails the build instead of silently truncating tensors.
 
 ### 3.2 int64 Bit Pattern Encoding
 
@@ -188,7 +179,7 @@ void* eshkol_xla_matmul(
 Result has shape `[a_shape[0], b_shape[1]]`.
 
 **Dispatch** (in order):
-1. `eshkol_gpu_should_use(M * N)` — GPU via `eshkol_gpu_matmul_f64` (Metal MPS or cuBLAS)
+1. `eshkol_gpu_should_use(M * N)`: GPU via `eshkol_gpu_matmul_f64` (Metal MPS or cuBLAS)
 2. CPU fallback via `eshkol_matmul_f64` (Apple Accelerate AMX or manual BLAS/SIMD)
 
 **Complexity**: O(M × K × N), ~2MKN FLOPs.
@@ -313,7 +304,7 @@ Numerically stable softmax using the log-sum-exp trick. For each slice along `ax
 
 1. Compute `max_val = max(slice)`
 2. Compute `out[i] = exp(data[i] - max_val)` and accumulate `sum_exp`
-3. Normalize: `out[i] /= sum_exp`
+3. Normalise: `out[i] /= sum_exp`
 
 A floor of `1e-10` prevents division by zero when all inputs are `-Inf`.
 
@@ -321,7 +312,7 @@ A floor of `1e-10` prevents division by zero when all inputs are `-Inf`.
 to GPU when `inner_stride == 1` (contiguous last-axis case), making it GPU-eligible for
 standard batch × classes layouts.
 
-**Complexity**: O(N) with 3 passes over each slice (max, exp+sum, normalize). GPU path
+**Complexity**: O(N) with 3 passes over each slice (max, exp+sum, normalise). GPU path
 reduces to O(N / parallelism) via Metal compute shader or cuDNN kernel.
 
 ### 4.6 Layer Normalization
@@ -335,7 +326,7 @@ void* eshkol_xla_normalize(
 // lib/backend/xla/xla_runtime.cpp
 ```
 
-Computes layer normalization along `axis`:
+Computes layer normalisation along `axis`:
 
 ```
 y = gamma * (x - mean(x)) / sqrt(var(x) + epsilon) + beta
@@ -348,7 +339,7 @@ GPU dispatch requires `inner_stride == 1` (i.e., `axis` is the last dimension or
 dimension). The GPU path calls `eshkol_gpu_normalize_f64` which submits the computation
 as a single Metal/CUDA kernel.
 
-**Complexity**: O(N) with 3 passes (mean, variance, normalize).
+**Complexity**: O(N) with 3 passes (mean, variance, normalise).
 
 ### 4.7 Argreduce (argmax / argmin)
 
@@ -391,13 +382,11 @@ void* eshkol_xla_reduce_gradient(
 Computes `dL/dinput` given `dL/doutput = grad_data` and the forward `input_data`. The
 result has the same shape as `input_data`.
 
-**SUM gradient**: Constant 1 — handled in codegen directly by broadcasting `grad_data` back
-to input shape via `eshkol_xla_broadcast`. Not routed through this function.
+**SUM gradient**: Constant 1 is handled in codegen directly by broadcasting `grad_data` back to input shape via `eshkol_xla_broadcast`. It is not routed through this function.
 
-**MEAN gradient**: Constant `1/N` — handled in codegen by broadcast + `eshkol_xla_scale_inplace`.
+**MEAN gradient**: Constant `1/N` is handled in codegen by broadcast + `eshkol_xla_scale_inplace`.
 
-**MAX/MIN gradient** (op_code 2 or 3): The extremum is located; gradient is split equally
-among all positions attaining the extremum:
+**MAX/MIN gradient** (op_code 2 or 3): The extremum is located. The gradient is split equally among all positions attaining the extremum:
 
 ```
 grad_in[i] = (input[i] == extremum) ? upstream_grad / count : 0
@@ -460,8 +449,7 @@ void* eshkol_xla_broadcast(
 // lib/backend/xla/xla_runtime.cpp
 ```
 
-NumPy-style right-aligned broadcasting. Shapes are aligned from the right; source dimensions
-of size 1 (or absent, treated as size 1) are expanded to match the target.
+NumPy-style right-aligned broadcasting. Shapes are aligned from the right, and source dimensions of size 1 (or absent, treated as size 1) are expanded to match the target.
 
 The alignment offset is `offset = tgt_rank - src_rank`. For output dimension `d`, the
 corresponding source dimension is `d - offset`. If `d - offset < 0` (extra leading dimensions
@@ -517,7 +505,7 @@ The GPU overhead of 200 µs reflects Metal command buffer submission latency plu
 of wrapping arena-allocated host buffers via `eshkol_gpu_wrap_host` (which creates an
 `MTLBuffer` over existing memory without copying on Apple Silicon unified memory).
 
-At equal peak utilization, GPU becomes faster than cBLAS only when:
+At equal peak utilisation, GPU becomes faster than cBLAS only when:
 
 ```
 gpu_overhead + N/gpu_gflops < blas_overhead + N/blas_gflops
@@ -624,7 +612,7 @@ because all XLA runtime functions have CPU fallbacks
 (`lib/backend/xla/xla_runtime.cpp`).
 
 The `getDefaultRuntime()` singleton auto-detects the best available backend via
-`eshkol_gpu_get_backend()` and initializes once using `std::call_once`
+`eshkol_gpu_get_backend()` and initialises once using `std::call_once`
 (`lib/backend/xla/xla_runtime.cpp`).
 
 ### 6.6 Execute and ExecuteAsync
@@ -644,9 +632,7 @@ For CPU target, `allocateDevice` uses `std::calloc` and tracks `allocated_bytes_
 `peak_bytes_`. `toDevice` is a zero-copy wrap (host pointer re-used). `toHost` uses
 `memcpy` if the source and destination pointers differ.
 
-Arena-allocated tensors must **not** be freed via `freeBuffer`; only buffers allocated
-through `allocateDevice` are safe to free. This distinction is by convention — the
-`on_device` flag is `false` for both, so callers must track provenance.
+Arena-allocated tensors must **not** be freed via `freeBuffer`. Only buffers allocated through `allocateDevice` are safe to free. This distinction is by convention: the `on_device` flag is `false` for both, so callers must track provenance.
 
 ### 6.8 Synchronize
 
@@ -714,12 +700,7 @@ Eshkol's broadcast follows NumPy semantics with right-alignment:
 | `[4, 1]` | `[4, 3]` | `[4, 3]` — second dim expanded |
 | `[]` (scalar) | `[4, 3]` | `[4, 3]` — treated as `[1, 1]` |
 
-**Implementation note**: `eshkol_xla_broadcast` validates broadcast compatibility at the
-runtime entry point (right-aligned dimension check: compatible iff equal or source is 1,
-and the source rank does not exceed the target rank). An incompatible call returns a null
-tensor pointer rather than performing the out-of-bounds read that used to be silently
-possible. This is a guard at the runtime boundary, not a substitute for checking shapes
-earlier — callers should still verify compatibility at the codegen level before emission.
+**Implementation note**: `eshkol_xla_broadcast` validates broadcast compatibility at the runtime entry point. The check is right-aligned: a dimension pair is compatible iff the dimensions are equal or the source dimension is 1, and the source rank must not exceed the target rank. An incompatible call returns a null tensor pointer rather than performing the out-of-bounds read that used to be silently possible. This is a guard at the runtime boundary, not a substitute for checking shapes earlier. Callers should still verify compatibility at the codegen level before emission.
 
 The `XLATypes::broadcastShape` static method (`inc/eshkol/backend/xla/xla_types.h:161`)
 computes the result shape at compile time and checks compatibility.
@@ -791,10 +772,9 @@ TFLOPS through AMX (Apple Matrix Extension) hardware. This is substantially fast
 Metal's softfloat-64 path (~200 GFLOPS), which must emulate double precision arithmetic
 in shader code. As a result:
 
-- Matmul at 2048×2048: ~cBLAS handles in under 10 ms at full AMX utilization.
+- Matmul at 2048×2048: ~cBLAS handles in under 10 ms at full AMX utilisation.
 - Matmul at 15000×15000: ~1.2 TFLOPS via cBLAS (see `benchmarks/matmul_bench.esk`).
-- GPU matmul is only faster than cBLAS at sizes where GPU memory bandwidth dominates
-  arithmetic compute — this threshold is above 31,623×31,623 on Apple Silicon.
+- GPU matmul is faster than cBLAS only at sizes where GPU memory bandwidth dominates arithmetic compute. This threshold sits above 31,623×31,623 on Apple Silicon.
 
 ### 10.2 When GPU Wins
 
@@ -803,7 +783,7 @@ parallelism because their arithmetic intensity is low (few FLOPs per byte), maki
 memory bandwidth the bottleneck. GPU memory bandwidth on Apple Silicon (unified) is
 ~500 GB/s, while CPU achieves ~150 GB/s.
 
-Softmax and layer normalization are the primary GPU-accelerated operations for inference
+Softmax and layer normalisation are the primary GPU-accelerated operations for inference
 workloads due to their large slice sizes and high parallelism.
 
 ### 10.3 Arena Allocation Impact
@@ -817,9 +797,9 @@ Extreme sizes use separate processes" due to arena accumulation.
 ### 10.4 Elementwise Loop Optimization
 
 The CPU fallback loops in `eshkol_xla_elementwise` (`lib/backend/xla/xla_runtime.cpp`)
-are simple scalar loops. LLVM's auto-vectorizer will vectorize these loops when the target
+are simple scalar loops. LLVM's auto-vectoriser will vectorise these loops when the target
 has AVX/NEON support. The `TensorCodegen::attachLoopMetadata` method
-(`lib/backend/tensor_codegen.cpp`) emits LLVM loop metadata to hint at vectorization
+(`lib/backend/tensor_codegen.cpp`) emits LLVM loop metadata to hint at vectorisation
 width when the direct SIMD path is used instead.
 
 ### 10.5 Slice and Transpose Cache Behavior
@@ -848,12 +828,12 @@ subtype `HEAP_SUBTYPE_TENSOR`) store raw doubles as int64 bit patterns.
 
 ## 12. See Also
 
-- `lib/backend/xla/xla_runtime.cpp` — all 11 C runtime functions (1,929 lines)
-- `inc/eshkol/backend/xla/xla_codegen.h` — XLACodegen LLVM emit API
-- `inc/eshkol/backend/xla/xla_runtime.h` — XLARuntime C++ class API
-- `inc/eshkol/backend/xla/xla_types.h` — XLATypes HoTT→MLIR type mapping
-- `inc/eshkol/backend/gpu/gpu_memory.h` — EshkolGPUBuffer, GPU backend API
-- `lib/backend/blas_backend.cpp` — cost model, AMX/BLAS/SIMD dispatch
-- `lib/backend/tensor_codegen.cpp` — TensorCodegen, XLA threshold gate
-- `benchmarks/matmul_bench.esk` — matmul performance across all dispatch tiers
-- `docs/breakdown/README.md` — project overview and documentation index
+- `lib/backend/xla/xla_runtime.cpp`: all 11 C runtime functions (2,852 lines)
+- `inc/eshkol/backend/xla/xla_codegen.h`: XLACodegen LLVM emit API
+- `inc/eshkol/backend/xla/xla_runtime.h`: XLARuntime C++ class API
+- `inc/eshkol/backend/xla/xla_types.h`: XLATypes HoTT→MLIR type mapping
+- `inc/eshkol/backend/gpu/gpu_memory.h`: EshkolGPUBuffer, GPU backend API
+- `lib/backend/blas_backend.cpp`: cost model, AMX/BLAS/SIMD dispatch
+- `lib/backend/tensor_codegen.cpp`: TensorCodegen, XLA threshold gate
+- `benchmarks/matmul_bench.esk`: matmul performance across all dispatch tiers
+- `docs/breakdown/README.md`: project overview and documentation index

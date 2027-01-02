@@ -3,21 +3,21 @@
 **Status:** active design + landed slices; coverage has expanded past the original "26 delegated" scope (see implementation note below). The document is maintained alongside the work but is *not* a frozen specification.
 **Worktree:** `feature/vm-transformer-memory`
 **Origin draft:** internal architecture review, 2026-05-08
-**Companion artifact:** `research/papers/` (33 cached PDFs, content-addressed)
+**Companion artefact:** `research/papers/` (33 cached PDFs, content-addressed)
 **Companion bib:** `research/vm-transformer-bib.bib`
 
 **Implementation note (2026-05-12):** Stage 1 landed as `273782f`
 (`NULL_P`, six type predicates, `POPN`). Stage 2 now has two landed arena
 slices: `58bc8b9` (`CONS`, `CAR`, `CDR`, `SET_CAR`, `SET_CDR`) and the
 bounded inline-vector slice (`VEC_CREATE`, `VEC_REF`, `VEC_SET`, `VEC_LEN`).
-The current artifact shape of `OP_CLOSURE`, bounded `OP_TAIL_CALL` arities
+The current artefact shape of `OP_CLOSURE`, bounded `OP_TAIL_CALL` arities
 0..4, bounded `OP_PACK_REST`, arena-layout `OP_STR_REF`/`OP_STR_LEN`, and the
 MEM-backed `OP_GET_UPVALUE`/`OP_SET_UPVALUE` fallback plus arena-path
 `OP_OPEN_CLOSURE`/`OP_CLOSE_UPVALUE` housekeeping and bounded arena closure
 upvalue cells are also encoded in the weight path. The bounded continuation
 slice now encodes direct-entry `OP_CALLCC`/`OP_INVOKE_CC` escape continuations
 as four contiguous arena cells in Zone E; full R7RS continuation frame walking
-remains outside this bounded artifact contract.
+remains outside this bounded artefact contract.
 The implementation uses Eshkol's arena model, not a free-list heap: Zone E is
 a bounded in-state arena bank, `S_ARENA_NEXT` is a bump pointer, and stack
 object references are small arena cell indices. The older "heap" wording below
@@ -33,7 +33,7 @@ writeback, and Layer 5 AD gradient writeback. Layer 1 now loads bounded AD
 tape parent values before Layer 2 so `OP_AD_MUL` forward recording is also
 encoded as weights.
 
-Current artifact verification after the non-native opcode coverage slice
+Current artefact verification after the non-native opcode coverage slice
 (re-verified at the v1.3.6 release SHA 60f345def on 2026-10-09):
 127/127 inline tests pass, 124/124 traced programs agree on PRINT output and
 full per-step state, opcode coverage is 83 weight-implemented / 0
@@ -63,29 +63,15 @@ The SDNC weight-matrix layer is an 84-opcode bytecode machine (the shared
 `SdncOpCode` enum in `lib/backend/sdnc_isa.h`, base 0-63 plus a 19-opcode AD
 extension plus `OP_SWAP` appended at 83; the production Eshkol VM's own
 `OpCode` enum in `vm_core.c` is a separate, larger set unrelated to this
-artifact). The Self-Differentiating Neural
-Computer (SDNC) — `lib/backend/weight_matrices.c` — analytically constructs a
+artefact). The Self-Differentiating Neural
+Computer (SDNC) (`lib/backend/weight_matrices.c`) analytically constructs a
 6-layer transformer. Earlier reproducibility snapshots used a smaller
-state-vector and trace suite; the current bounded-arena artifact uses
+state-vector and trace suite; the current bounded-arena artefact uses
 `d_model = 256`, FFN width 2304, and a 124-program traced suite.
 
-Historically, only part of the 84-opcode ISA executed end-to-end through
-`Wx + b` matmul-plus-bias while the rest crossed an `IS_NATIVE` boundary marker.
-Current work has collapsed the
-artifact-exercised memory, closure/upvalue, tail-call, pack-rest, bounded
-integer arithmetic, and selected AD value-generation paths into weights; the
-remaining boundaries are semantic/native or broader precision-contract issues.
+Historically, only part of the 84-opcode ISA executed end-to-end through `Wx + b` matmul-plus-bias while the rest crossed an `IS_NATIVE` boundary marker. Current work has collapsed the artefact-exercised memory, closure/upvalue, tail-call, pack-rest, bounded integer arithmetic, and selected AD value-generation paths into weights. The remaining boundaries are semantic/native or broader precision-contract issues.
 
-The `IS_NATIVE` boundary is real and useful: it cleanly separates host services
-and high-level library calls from the differentiable compute kernel. But it is a
-leak from "the program is the matrix." The goal of this design is to **collapse
-the boundary for every operation that does not fundamentally require runtime
-side-effects** — i.e. every operation whose semantics can be expressed as a
-deterministic transformation of a bounded state vector. Once collapsed, the VM
-artifact is one transformer block iterated against itself, the arena lives in
-the state vector, and gradients through bounded list/vector programs flow
-through the same backward pass that already handles arithmetic on the 19 AD
-opcodes.
+The `IS_NATIVE` boundary is real and useful: it cleanly separates host services and high-level library calls from the differentiable compute kernel. But it is a leak from "the program is the matrix." The goal of this design is to **collapse the boundary for every operation that does not fundamentally require runtime side-effects** (i.e. every operation whose semantics can be expressed as a deterministic transformation of a bounded state vector). Once collapsed, the VM artefact is one transformer block iterated against itself, the arena lives in the state vector, and gradients through bounded list/vector programs flow through the same backward pass that already handles arithmetic on the 19 AD opcodes.
 
 This document specifies the encoding scheme.
 
@@ -123,11 +109,7 @@ incidental**:
   division/modulo remains a precision-contract decision rather than a solved
   arbitrary-float encoding.
 
-The exercised artifact target for "all bounded memory operations are in the
-transformer" is now met: no traced program needs transformer-native
-postprocess assistance. The general-language boundary still includes
-OS/native calls, unbounded continuation frame walking/full unwind, arbitrary
-IEEE division/modulo, and broader AD libm functions.
+The exercised artefact target for "all bounded memory operations are in the transformer" is now met: no traced program needs transformer-native postprocess assistance. The general-language boundary still includes OS/native calls, unbounded continuation frame walking/full unwind, arbitrary IEEE division/modulo, and broader AD libm functions.
 
 ## 3. State vector extension
 
@@ -151,30 +133,13 @@ bank**. The architecture rationale, from the cached papers:
 - **Graves et al. 2014** (Neural Turing Machines) supplies the
   content-addressable + location-addressable read/write head pattern needed
   for `VEC_REF` / `VEC_SET` over a heap-resident vector.
-- **Weiss et al. 2021** (RASP) and **Lindner et al. 2023** (Tracr) show that
-  RASP's `select`/`aggregate` primitives compile directly into attention heads
-  with known weights — and `CAR`, `CDR`, `NULL_P`, type predicates, and vector
-  indexing all admit RASP-style implementations.
-- **Giannou et al. 2023** (Looped Transformers) demonstrate that a fixed-weight
-  13-layer transformer in a loop emulates a small instruction-set computer
-  including memory load/store. Eshkol's transformer is already in this regime;
-  expanding the heap section is incremental, not architectural.
-- **Bošnjak et al. 2017** (Differentiable Forth) supplies the slot-and-sketch
-  mental model: every opcode is a known fixed function on the state, the
-  weights are *constructions*, not learned parameters.
+- **Weiss et al. 2021** (RASP) and **Lindner et al. 2023** (Tracr) show that RASP's `select`/`aggregate` primitives compile directly into attention heads with known weights. `CAR`, `CDR`, `NULL_P`, type predicates, and vector indexing all admit RASP-style implementations.
+- **Giannou et al. 2023** (Looped Transformers) demonstrate that a fixed-weight 13-layer transformer in a loop emulates a small instruction-set computer including memory load/store. Eshkol's transformer is already in this regime. Expanding the heap section is incremental, not architectural.
+- **Bošnjak et al. 2017** (Differentiable Forth) supplies the slot-and-sketch mental model, where every opcode is a known fixed function on the state and the weights are *constructions* rather than learned parameters.
 
 ### 3.1. Zone E: bounded arena bank — final landed layout
 
-The original design called for 16 cells × 8 fields. The landed
-implementation (`weight_matrices.c §88-96`, §207-263) collapsed this to
-**16 cells × 5 fields = 80 dims of payload + 47 dims of operation
-transients = 127 dims**, leaving the high dimension `255` as the last
-transient. The design intuition (one Lisp cell per arena slot, fields
-for kind/car/cdr plus the per-field type) survives; what changed is
-that the type tags live in dedicated lanes within the cell rather than
-in a parallel type bank, which keeps the layout cache-line-aligned and
-saves the alternative `d_model = 320`-or-384 expansion that §5.4
-originally entertained:
+The original design called for 16 cells × 8 fields. The landed implementation (`weight_matrices.c §88-96`, §207-263) collapsed this to **16 cells × 5 fields = 80 dims of payload + 47 dims of operation transients = 127 dims**, leaving the high dimension `255` as the last transient. The design intuition (one Lisp cell per arena slot, fields for kind/car/cdr plus the per-field type) survives, and the change is that the type tags live in dedicated lanes within the cell rather than in a parallel type bank, which keeps the layout cache-line-aligned and saves the alternative `d_model = 320`-or-384 expansion that §5.4 originally entertained:
 
 ```text
 S_ARENA_BASE = 128
@@ -213,34 +178,11 @@ S_ARENA_NEW_CDR_TYPE`, 11 dims), bounded inline-vector scratch
 (`S_ARENA_LIST_*`, 20 dims). All three are cleared every cycle by
 Layer 3's universal transient-clear loop (`weight_matrices.c §1394`).
 
-**Bound rationale.** 16 cells × {pair = 1 cell, vector header + 4 elem cells = 5 cells,
-closure header + 4 upvalue cells = 5 cells, escape continuation = 4 cells}
-gives a working budget of, roughly, two simultaneous bounded vectors plus
-one closure plus a pair chain, which suffices for every program in the
-124-program traced suite. The exercised cases are: simple `(cons a b)` chains
-to length ≤ 12; vectors of declared length ≤ 4; strings of declared length ≤ 4;
-closures with up to 4 upvalues; one outstanding bounded escape continuation
-at a time. The bump pointer `S_ARENA_NEXT` increments by 1 per allocation
-(by 5 for the bounded list-construction path, which writes four pair cells
-in a single cycle: `weight_matrices.c §S_ARENA_LIST_*`).
+**Bound rationale.** The arena's 16 cells, at per-object costs of one cell per pair, five per vector (header + 4 element cells), five per closure (header + 4 upvalue cells), and four per escape continuation, give a working budget of roughly two simultaneous bounded vectors plus one closure plus a pair chain. This suffices for every program in the 124-program traced suite. The exercised cases are simple `(cons a b)` chains to length at most 12, vectors of declared length at most 4, strings of declared length at most 4, closures with up to 4 upvalues, and one outstanding bounded escape continuation at a time. The bump pointer `S_ARENA_NEXT` increments by 1 per pair allocation, by 5 for bounded vector or closure allocations (1 header + 4 element/upvalue cells), or by `4 - n_fixed` (at most 4) for the bounded list-construction path (`OP_PACK_REST`, `weight_matrices.c §S_ARENA_LIST_*`).
 
-**Free-list policy.** None. The arena is a bump allocator: allocation
-returns the cell at `S_ARENA_NEXT` and increments. Garbage collection is
-not implemented; the contract is that a program completes before the bump
-pointer reaches 16. The reference VM and the matrix path both `reset` the
-arena at the start of each `test()` invocation (`weight_matrices.c §5491-5498`
-issues `vm_arena_reset` and reinitialises the `g_heap_ptr`,
-`g_frame_count`, exception, closure, and wind globals), so the per-program
-budget of 16 cells is exact, not a worst-case-across-suite bound.
+**Free-list policy.** None. The arena operates as a bump allocator where allocation returns the cell at `S_ARENA_NEXT` and increments the pointer. Garbage collection is not implemented. The contract is that a program completes before the bump pointer reaches 16. The reference VM and the matrix path both `reset` the arena at the start of each `test()` invocation. `weight_matrices.c §5491-5498` issues `vm_arena_reset` and reinitialises the `g_heap_ptr`, `g_frame_count`, exception, closure, and wind globals. This means the per-program budget of 16 cells is exact. It is not a worst-case-across-suite bound.
 
-**Why an arena, not a heap.** In the bounded-state-vector regime, the
-distinction matters. A heap would require a free-list pointer to be
-indexable, which means a Tracr-style attention over `(cell, kind == empty)`
-keys followed by a `min` aggregate — two extra heads. A bump allocator
-just reads and writes `S_ARENA_NEXT`, which is a single scalar dim. The
-arena layout is structurally the analogue of Eshkol's *runtime* arena
-model in `vm_arena.h`; the in-state-vector implementation mirrors it
-precisely.
+**Why an arena, not a heap.** In the bounded-state-vector regime, the distinction matters. A heap would require a free-list pointer to be indexable, which means a Tracr-style attention over `(cell, kind == empty)` keys followed by a `min` aggregate, two extra heads. A bump allocator just reads and writes `S_ARENA_NEXT`, which is a single scalar dim. The arena layout is structurally the analogue of Eshkol's *runtime* arena model in `vm_arena.h`. The in-state-vector implementation mirrors it precisely.
 
 ### 3.2. Type tag extension
 
@@ -249,11 +191,7 @@ The existing TYPE encoding is `{0=number, 1=bool, 2=pair, 3=closure,
 every type a predicate can ask about. Predicates become indicator gates on
 `S_TYPE_TOS` directly (§5.2).
 
-We add **F_TYPE encoding for cells**: `{0=empty, 1=pair, 2=vector,
-3=string, 4=closure, 5=vector_chain, 6=string_chain}`. Cells reference
-each other by cell-index; pointer values on the stack carry
-`S_TYPE_TOS = 2` (pair) or `5` (vector) etc., and the integer payload
-in `S_TOS` is the cell index 0..15.
+The addition of **F_TYPE encoding for cells** introduces `{0=empty, 1=pair, 2=vector, 3=string, 4=closure, 5=vector_chain, 6=string_chain}`. Cells reference each other by cell-index. Pointer values on the stack carry `S_TYPE_TOS = 2` (pair) or `5` (vector) etc. The integer payload in `S_TOS` is the cell index 0..15.
 
 ## 4. Layer extension
 
@@ -282,12 +220,7 @@ op). The trick from Tracr/RASP: a Gaussian attention head with query
 saturates exactly to the cell at `TOS_int`, projecting its 8 fields into
 the residual stream at `S_LOAD_*` slots (§7.1).
 
-Layer 7 is FFN-only and runs after Layer 3's dispatch. It's gated by
-`S_IS_HEAP_WRITE` — a transient flag set by Layer 3 for each op that
-requires a write-back (`CONS`, `VEC_CREATE`, `VEC_SET`, `SET_CAR`, `SET_CDR`,
-`CLOSURE`). The gate's up-projection is a one-hot over `(cell_index, field)`
-that selects which slot to overwrite; the down-projection adds the new
-value via residual.
+Layer 7 is FFN-only and runs after Layer 3's dispatch. It is gated by `S_IS_HEAP_WRITE`, a transient flag set by Layer 3 for each op that requires a write-back (`CONS`, `VEC_CREATE`, `VEC_SET`, `SET_CAR`, `SET_CDR`, `CLOSURE`). The gate's up-projection is a one-hot over `(cell_index, field)` that selects which slot to overwrite. The down-projection adds the new value via residual.
 
 ## 5. Per-class encoding spec
 
@@ -302,15 +235,7 @@ value via residual.
 | `OP_BOOL_P` | "                       | TOS = (t == 1 ? 1 : 0), type_tos = 1 |
 | `OP_PROC_P` | "                       | TOS = (t == 3 ? 1 : 0), type_tos = 1 |
 
-**Encoding constraint discovered during implementation review.**
-`apply_ffn_layer` (`weight_matrices.c:3066-3086`) implements
-`y = down · (sigmoid(W_g x + b_g) ⊙ (W_u x + b_u))` — gate has sigmoid,
-**up is purely linear, no activation**. This means the existing
-`add_gated_pair` helper produces `coeff · indicator(opcode == op_id) ·
-(linear_up_value)` per call. An indicator on `S_TYPE_TOS` **cannot be
-synthesised inside the up-projection alone**: the linear up cannot
-collapse a sigmoid difference. Both indicators must come from gates,
-but each neuron only has one gate.
+**Encoding constraint discovered during implementation review.** `apply_ffn_layer` (`weight_matrices.c:3066-3086`) implements `y = down · (sigmoid(W_g x + b_g) ⊙ (W_u x + b_u))` (gate has sigmoid, **up is purely linear, no activation**). This means the existing `add_gated_pair` helper produces `coeff · indicator(opcode == op_id) · (linear_up_value)` per call. An indicator on `S_TYPE_TOS` **cannot be synthesised inside the up-projection alone**. The linear up cannot collapse a sigmoid difference. Both indicators must come from gates, but each neuron only has one gate.
 
 **Therefore: predicates must be encoded as a two-layer composition.**
 Layer 2 (preprocessing) computes a per-type indicator slot via the
@@ -345,12 +270,7 @@ The `S_AD_SPARE2..S_AD_SPARE8` range (slots 121-127) has 7 free dims;
 exactly fits. `S_AD_PROD_GRAD_SV` at 120 stays untouched. No `d_model`
 extension required for stage 1.
 
-**Cost.** Layer 2: 7 new sigmoid-difference precompute slots (each is
-two FFN entries — sign-pair on the SCALE bias, like
-`weight_matrices.c:780-790` already does for `S_CMP_EQ`). Layer 3:
-2 new `add_gated_pair` calls per predicate × 7 predicates = 14 entries.
-**~28 new neurons total**, well inside the FFN budget. No layer count
-change. No `d_model` change.
+**Cost.** Layer 2 adds 7 new sigmoid-difference precompute slots, which are two FFN entries each, as a sign-pair on the SCALE bias, like `weight_matrices.c:780-790` already does for `S_CMP_EQ`. Layer 3 has 2 new `add_gated_pair` calls per predicate, and with 7 predicates, this equals 14 entries. **~28 new neurons total** are well inside the FFN budget. There is no layer count change. There is no `d_model` change.
 
 **Landed Layer 2 construction (`weight_matrices.c §1297-1303`).** The
 seven type-indicator slots are computed in the preprocess FFN by:
@@ -373,25 +293,9 @@ $$
 \sigma\bigl(\text{SCALE}\cdot(x - k - 0.5)\bigr),
 $$
 
-which saturates to $1$ when $x = k$ (the only integer with both
-sigmoids at $+1$ and $0$) and to $0$ for every other integer. With
-$\text{SCALE} = 300$ the off-target leakage is below $\exp(-150) \approx 0$
-in float32. The Layer-2 outputs land in `S_TYPE_IS_*` (dims 121-127),
-which the universal transient-clear in Layer 3 then zeroes; this is
-why the predicate dispatch and the `OP_NULL_P` slot live in the *same*
-cycle as the indicator computation.
+The function saturates to $1$ when $x = k$ (the only integer with both sigmoids at $+1$ and $0$) and to $0$ for every other integer. With $\text{SCALE} = 300$ the off-target leakage is below $\exp(-150) \approx 0$ in float32. The Layer-2 outputs land in `S_TYPE_IS_*` (dims 121-127) which the universal transient-clear in Layer 3 then zeroes. This is why the predicate dispatch and the `OP_NULL_P` slot live in the *same* cycle as the indicator computation.
 
-**Landed Layer 3 dispatch.** Each of the six predicates becomes two
-`add_gated_pair` invocations (the second clears `S_TYPE_TOS` to
-`TYPE_BOOL`). The total budget is therefore 12 gated pairs × 2
-sign-conjugate neurons = 24 FFN-3 neurons, dwarfed by the 2304-wide
-Layer-3 FFN. No `d_model` extension required — the entire stage-1
-"type predicates" lift fits inside the existing residual stream
-because the seven indicator slots reuse Zone D's spare range that
-were previously named `S_AD_SPARE2..S_AD_SPARE8` (the source code
-keeps both enum names as aliases for the same numeric slot, lines
-197-206, so legacy comments mentioning `S_AD_SPARE*` and new comments
-mentioning `S_TYPE_IS_*` refer to the same dimensions).
+**Landed Layer 3 dispatch.** Each of the six predicates becomes two `add_gated_pair` invocations (the second clears `S_TYPE_TOS` to `TYPE_BOOL`). The total budget is therefore 12 gated pairs × 2 sign-conjugate neurons = 24 FFN-3 neurons, dwarfed by the 2304-wide Layer-3 FFN. No `d_model` extension required. The entire stage-1 "type predicates" lift fits inside the existing residual stream because the seven indicator slots reuse Zone D's spare range that were previously named `S_AD_SPARE2..S_AD_SPARE8` (the source code keeps both enum names as aliases for the same numeric slot, lines 197-206, so legacy comments mentioning `S_AD_SPARE*` and new comments mentioning `S_TYPE_IS_*` refer to the same dimensions).
 
 ### 5.2. `OP_NULL_P` (landed)
 
@@ -404,23 +308,11 @@ $$
 \text{TYPE\_TOS}' = \text{TYPE\_BOOL}
 $$
 
-The encoding pattern is identical to §5.1's six predicates: Layer 2
-emits `S_TYPE_IS_NIL` into dim 127, Layer 3 dispatches a single
-`add_gated_pair` to write the residual delta into `S_TOS` and a second
-to clear `S_TYPE_TOS` to `TYPE_BOOL`. Crucially, `OP_NULL_P` uses
-*exactly the same* Layer-2 precompute that `OP_PAIR_P`…`OP_VEC_P` use,
-so the type-predicate family is one indicator computation followed by
-seven mutually-exclusive Layer-3 gates over `S_OPCODE`. Cost: two
-gated pairs in Layer 3, zero new precompute slots. This was the
-unblocking insight for the §5.1 family: once `S_TYPE_IS_NIL` is on
-the residual stream, every type predicate is a single residual write,
-no two-layer composition needed.
+The encoding pattern is identical to §5.1's six predicates: Layer 2 emits `S_TYPE_IS_NIL` into dim 127, Layer 3 dispatches a single `add_gated_pair` to write the residual delta into `S_TOS` and a second to clear `S_TYPE_TOS` to `TYPE_BOOL`. `OP_NULL_P` uses *exactly the same* Layer-2 precompute that `OP_PAIR_P`…`OP_VEC_P` use, so the type-predicate family is one indicator computation followed by seven mutually-exclusive Layer-3 gates over `S_OPCODE`. Cost: two gated pairs in Layer 3, zero new precompute slots. This was the unblocking insight for the §5.1 family: once `S_TYPE_IS_NIL` is on the residual stream, every type predicate is a single residual write, no two-layer composition needed.
 
 ### 5.3. `OP_POPN` (landed)
 
-`POPN n` pops `n` values *below* TOS, keeping TOS at the top. With $n \in
-\{1, 2, 3\}$ — Eshkol's compiler emits exactly this range for let-binding
-cleanup — the residual delta on the four-register file is:
+`POPN n` pops `n` values *below* TOS, keeping TOS at the top. With $n \in \{1, 2, 3\}$ as the range that Eshkol's compiler emits exactly for let-binding cleanup, the residual delta on the four-register file is:
 
 | Operand $n$ | $\text{TOS}'$ | $\text{SOS}'$ | $\text{R2}'$ | $\text{R3}'$ | $\text{DEPTH}'$ |
 |:-:|:-:|:-:|:-:|:-:|:-:|
@@ -444,19 +336,13 @@ same gated-pair shape over `(S_TYPE_SOS, S_TYPE_R2, …)` lanes. Going
 beyond $n = 3$ would require either (a) one additional operand index
 per `n` (linear in budget; trivial), or (b) a RASP-style aggregate
 attention over the stack-depth field with a `≤ n` mask (one extra
-head; encodable but unneeded for the current artifact contract because
+head; encodable but unneeded for the current artefact contract because
 the compiler never emits the larger pop). The landed implementation
 chose (a) for clarity.
 
 ### 5.4. `OP_CONS`, `OP_CAR`, `OP_CDR`, `OP_SET_CAR`, `OP_SET_CDR` (landed)
 
-The landed form uses the 5-field Zone E layout (§3.1) and the existing
-six-layer schedule — Layer 3 computes the operation transients
-(`S_ARENA_TARGET`, `S_ARENA_NEW_KIND`, etc.) and Layer 4 performs the
-arena cell mutation. No Layer 6/7 was needed: the cell fetch happens
-in Layer 2 (which already has a 16-way indicator loop available for
-the AD tape) and the cell write happens in Layer 4 (which already has
-the dual-input AND gating pattern from the AD tape writes).
+The landed form uses the 5-field Zone E layout (§3.1) and the existing six-layer schedule. Layer 3 computes the operation transients (`S_ARENA_TARGET`, `S_ARENA_NEW_KIND`, etc.) and Layer 4 performs the arena cell mutation. No Layer 6/7 was needed: the cell fetch happens in Layer 2 (which already has a 16-way indicator loop available for the AD tape) and the cell write happens in Layer 4 (which already has the dual-input AND gating pattern from the AD tape writes).
 
 **`(cons a b)` — landed form.** Pre-state: `TOS = b, SOS = a`.
 
@@ -494,11 +380,7 @@ this is ≈ 7% of the available width.
 **`(car p)` / `(cdr p)`.** Pre-state: `TOS = pair-ptr`,
 `S_TYPE_TOS = TYPE_PAIR`.
 
-Layer 2 (`weight_matrices.c §arena read block`) loops over the 16
-cells, indicator-gated on `S_TOS = i`, and projects the cell's
-`F_CAR_VAL, F_CDR_VAL, F_CAR_TYPE, F_CDR_TYPE` into the read scratch
-slots `S_ARENA_READ_CAR, S_ARENA_READ_CDR` and the corresponding type
-lanes. Cost: 16 cells × 4 fields × 2 = 128 Layer-2 neurons.
+Layer 2 (`weight_matrices.c §arena read block`) loops over the 16 cells, indicator-gated on `S_TOS = i`, and projects the cell's `F_CAR_VAL, F_CDR_VAL, F_CAR_TYPE, F_CDR_TYPE` into the read scratch slots `S_ARENA_READ_CAR, S_ARENA_READ_CDR` and the corresponding type lanes. The cost is 16 cells times 4 fields times 2, which equals 128 Layer-2 neurons.
 
 Layer 3 then writes the residual:
 
@@ -546,13 +428,7 @@ under one minute for the full traced suite.
 - `OP_SET_CAR` and `OP_SET_CDR` are covered in §5.4 (they share the
   Layer-4 arena-cell-write loop with `OP_CONS`).
 
-The earlier design split here — separate sections for predicates,
-pair construction, and pair mutation — collapsed in the landed
-implementation because all three operations resolve into the *same*
-two pieces of hardware: a Zone-D-resident transient set produced by
-Layer 2 indicators, plus a Layer-4 indicator-gated cell write. The
-section headings are preserved for archaeological clarity but the
-body has been folded.
+The earlier design split here (separate sections for predicates, pair construction, and pair mutation) collapsed in the landed implementation because all three operations resolve into the *same* two pieces of hardware: a Zone-D-resident transient set produced by Layer 2 indicators, plus a Layer-4 indicator-gated cell write. The section headings are preserved for archaeological clarity but the body has been folded.
 
 ### 5.6. `OP_VEC_CREATE`, `OP_VEC_REF`, `OP_VEC_SET`, `OP_VEC_LEN` (landed, bounded)
 
@@ -588,13 +464,7 @@ $$
 \Delta\text{cell}_i.\text{kind}\ =\ \mathbf{1}[i = \text{S\_ARENA\_VEC\_BASE}]\cdot(\text{ARENA\_KIND\_VECTOR} - \text{cell}_i.\text{kind})
 $$
 
-for the header cell, and similar element-cell writes gated by
-`S_ARENA_VEC_HAS_E[k]` for $k \in [0, 4)$. The cell-chain `cdr` field
-is computed inline as `S_ARENA_VEC_BASE + k + 1`. Cost: 16 cells × 5
-fields × 5 (1 header + 4 elements) = 400 Layer-4 neurons; in
-practice the gates are sparse because `S_ARENA_VEC_HAS_E[k]` zeros
-out the unused element writes. The bump pointer `S_ARENA_NEXT`
-increments by `1 + S_ARENA_VEC_LEN` after the write.
+That write covers the header cell; similar element-cell writes are gated by `S_ARENA_VEC_HAS_E[k]` for $k \in [0, 4)$. The cell-chain `cdr` field is computed inline as `S_ARENA_VEC_BASE + k + 1`. The cost is 16 cells times 5 fields times 5 (1 header + 4 elements) which equals 400 Layer-4 neurons. In practice the gates are sparse because `S_ARENA_VEC_HAS_E[k]` zeros out the unused element writes. The bump pointer `S_ARENA_NEXT` increments by `1 + S_ARENA_VEC_LEN` after the write.
 
 **`(vector-ref v i)`.** Pre-state: `TOS = i, SOS = v-ptr`. The chain
 walk needed for unbounded `i` is what §5.6 originally feared and
@@ -606,16 +476,7 @@ $$
 \text{target\_cell} = \text{header\_cell} + 1 + i,\qquad 0 \le i \le 3.
 $$
 
-Layer 2's arena-read indicator loop reads `cell.F_CAR_VAL` (and the
-type) into `S_ARENA_READ_CAR` after Layer 3 has computed the target
-cell index. Layer 3 itself uses a two-tier indicator
-(`add_gated_opcode_index`) keyed on `(S_OPCODE, S_TOS)` — for each
-$i \in [0, 4)$ and each valid header cell index $h \in [0, 16)$, one
-gated pair fires when `S_OPCODE = OP_VEC_REF` and `S_TOS = i` and
-sets `S_ARENA_TARGET = h + 1 + i`. This is $4 \times 16 = 64$ Layer-3
-neurons. The subsequent Layer-4 cycle is unused for this opcode;
-the read result lands in the residual on the *same* cycle because
-Layer 2 already loaded the cell into the read scratch slots.
+Layer 2's arena-read indicator loop reads `cell.F_CAR_VAL` (and the type) into `S_ARENA_READ_CAR` after Layer 3 has computed the target cell index. Layer 3 itself uses a two-tier indicator (`add_gated_opcode_index`) keyed on `(S_OPCODE, S_TOS)` such that for each $i \in [0, 4)$ and each valid header cell index $h \in [0, 16)$ one gated pair fires when `S_OPCODE = OP_VEC_REF` and `S_TOS = i` and sets `S_ARENA_TARGET = h + 1 + i`. This is $4 \times 16 = 64$ Layer-3 neurons. The subsequent Layer-4 cycle is unused for this opcode. The read result lands in the residual on the *same* cycle because Layer 2 already loaded the cell into the read scratch slots.
 
 **`(vector-set! v i x)`.** Combines VEC_REF's target computation with
 the SET_CAR write pattern. The bounded form uses the same
@@ -629,24 +490,11 @@ neurons in addition to those already paid by VEC_REF and SET_CAR.
 `S_TOS = S_ARENA_READ_CAR` gated on `S_OPCODE = OP_VEC_LEN`. One
 gated pair.
 
-**Out-of-bounds and chain.** Programs that index past the bounded
-inline window are not in the artifact contract. The Layer-3
-`S_TOS = i` indicators saturate to zero for $i \ge 4$, leaving the
-residual unchanged — an instructive failure mode where the matrix
-forward path stalls but does not corrupt state. The production VM
-handles unbounded vectors by allocating into the runtime arena
-outside Zone E; programs that mix bounded inline vectors with
-unbounded vectors must keep them disjoint or fall back to the
-production VM entirely.
+**Out-of-bounds and chain.** Programs that index past the bounded inline window are not in the artefact contract. The Layer-3 `S_TOS = i` indicators saturate to zero for $i \ge 4$, leaving the residual unchanged. This is an instructive failure mode where the matrix forward path stalls but does not corrupt state. The production VM handles unbounded vectors by allocating into the runtime arena outside Zone E. Programs that mix bounded inline vectors with unbounded vectors must keep them disjoint or fall back to the production VM entirely.
 
 ### 5.7. `OP_STR_REF`, `OP_STR_LEN` (landed, read-only)
 
-Strings reuse the vector cell layout: a header cell with `car = length`
-and a chain of `ARENA_KIND_VEC_ELEM` cells holding character codes
-(one per element). The only landed string ops are the *reads*, because
-the artifact's program suite uses strings as literal display values
-and function names — no string construction or mutation appears in
-any traced program.
+Strings reuse the vector cell layout: a header cell with `car = length` and a chain of `ARENA_KIND_VEC_ELEM` cells holding character codes (one per element). The only landed string ops are the *reads* because the artefact's program suite uses strings as literal display values and function names. No string construction or mutation appears in any traced program.
 
 `OP_STR_REF` and `OP_STR_LEN` use the same Layer-2 arena read +
 Layer-3 residual write as `OP_VEC_REF` and `OP_VEC_LEN` respectively.
@@ -656,66 +504,25 @@ The only difference is the `S_TYPE_TOS` value set on the result:
 `OP_VEC_REF` writes the cell's `F_CAR_TYPE`, `OP_VEC_LEN` writes
 `TYPE_NUMBER`. The bounded length constraint is the same: $\le 4$.
 
-Dedicated string construction (e.g. `string-append`, `number->string`)
-is left to the production runtime via `OP_NATIVE_CALL`; the artifact
-contract is that *reading* a string already in the arena is in the
-weight path.
+Dedicated string construction (e.g. `string-append`, `number->string`) is left to the production runtime via `OP_NATIVE_CALL`. The artefact contract is that *reading* a string already in the arena is in the weight path.
 
 ### 5.8. Closures and upvalues — `OP_CLOSURE, OP_GET_UPVALUE, OP_SET_UPVALUE, OP_CLOSE_UPVALUE, OP_OPEN_CLOSURE` (landed)
 
-A closure occupies $1 + k$ arena cells: the header
-(`kind = ARENA_KIND_CLOSURE = 4.0`, `car = entry_pc`, `cdr = k`) plus
-$k$ upvalue cells whose `car` carries the upvalue value and whose
-`car_type` carries the upvalue type. The landed bound is $k \le 4$,
-matching `ARENA_MAX_INLINE_VECTOR` and the four-slot MEM register file.
+A closure occupies $1 + k$ arena cells as the header (`kind = ARENA_KIND_CLOSURE = 4.0`, `car = entry_pc`, `cdr = k`) plus $k$ upvalue cells which have a `car` that carries the upvalue value and a `car_type` that carries the upvalue type. The landed bound is $k \le 4$ which matches `ARENA_MAX_INLINE_VECTOR` and the four-slot MEM register file.
 
-The persistent state dimension `S_CUR_CLOSURE` (dim 15, the last
-Zone A register) holds the *currently executing* closure's arena cell
-index, or a sentinel of -100.0 when the program is in top-level
-context.
+The persistent state dimension `S_CUR_CLOSURE` (dim 15, the last Zone A register) provides the arena cell index of the *currently executing* closure, or a sentinel of -100.0 when the program is in top-level context.
 
-**`OP_CLOSURE function-pc`.** Layer 3 emits a header write at
-`S_ARENA_NEXT` with `kind = ARENA_KIND_CLOSURE`, `car_val = operand`
-(= function PC), and `cdr_val = 4` (= upvalue count). The header
-write uses the same Layer-4 indicator-gated cell mutation pattern as
-`OP_CONS`. `S_ARENA_NEXT` increments by 5 to reserve the four
-upvalue cells; the upvalue cells start zero-initialised and are
-written by subsequent `OP_SET_UPVALUE` or `OP_CLOSE_UPVALUE`
-invocations. `S_TOS` is updated to the new closure index and
-`S_TYPE_TOS = TYPE_CLOSURE`.
+**`OP_CLOSURE function-pc`.** Layer 3 emits a header write at `S_ARENA_NEXT` with `kind = ARENA_KIND_CLOSURE`, `car_val = operand` (function PC), and `cdr_val = 4` (upvalue count). The header write uses the same Layer-4 indicator-gated cell mutation pattern as `OP_CONS`. `S_ARENA_NEXT` increments by 5 to reserve the four upvalue cells, which start zero-initialised and are written by subsequent `OP_SET_UPVALUE` or `OP_CLOSE_UPVALUE` invocations. `S_TOS` is updated to the new closure index and `S_TYPE_TOS = TYPE_CLOSURE`.
 
-**`OP_OPEN_CLOSURE`.** Layer 3 writes
-`S_CUR_CLOSURE = S_TOS`, which Layer 4 then preserves through the
-call frame. The reference VM saves and restores `g_current_closure_ptr`
-across `OP_CALL`/`OP_RETURN` (see `weight_matrices.c §g_frames`
-infrastructure); the matrix path uses an `exec_loop_postprocess`
-shim that mirrors the same save/restore at the dispatch loop level.
-This is the one remaining piece of the closure encoding where the
-matrix path leans on a host post-process; the closure cell *contents*
-are entirely weight-encoded, but the *frame discipline* of `S_CUR_CLOSURE`
-during nested calls is handled by the dispatch loop.
+**`OP_OPEN_CLOSURE`.** Layer 3 writes `S_CUR_CLOSURE = S_TOS` and Layer 4 preserves it through the call frame. The reference VM saves and restores `g_current_closure_ptr` across `OP_CALL`/`OP_RETURN` (see `weight_matrices.c §g_frames` infrastructure). The matrix path uses an `exec_loop_postprocess` shim which mirrors the same save and restore at the dispatch loop level. This remains the one piece of the closure encoding where the matrix path leans on a host post-process. The closure cell *contents* are entirely weight-encoded. The *frame discipline* of `S_CUR_CLOSURE` during nested calls is handled by the dispatch loop.
 
-**`OP_GET_UPVALUE k`.** Two-tier read: first, Layer 2 computes the
-existing MEM-backed fallback using the `S_LOADVAL` slot
-(this is the same address-resolution loop that `OP_GET_LOCAL` uses,
-`weight_matrices.c §1261-1262`); then, Layer 4 overwrites `S_TOS`
-from `arena[S_CUR_CLOSURE + 1 + k].car` when `S_CUR_CLOSURE`
-is in range $[0, 16)$. The "in range" check is again a dual-input
-AND: gate weight $\text{SCALE}$ on `S_OPCODE = OP_GET_UPVALUE`,
-$\text{SCALE}$ on `S_OPERAND = k`, plus the `S_CUR_CLOSURE`
-indicator over the closure cell index. Cost: 4 operand values × 16
-closure indices = 64 Layer-4 neurons for the arena read; the MEM
-fallback adds the standard 4-slot lookup from `OP_GET_LOCAL`.
+**`OP_GET_UPVALUE k`.** The two-tier read begins with Layer 2 computing the existing MEM-backed fallback using the `S_LOADVAL` slot. This is the same address-resolution loop that `OP_GET_LOCAL` uses, `weight_matrices.c §1261-1262`. Layer 4 then overwrites `S_TOS` from `arena[S_CUR_CLOSURE + 1 + k].car` when `S_CUR_CLOSURE` is in range $[0, 16)$. The "in range" check is again a dual-input AND. It gates weight $\text{SCALE}$ on `S_OPCODE = OP_GET_UPVALUE`, $\text{SCALE}$ on `S_OPERAND = k`, plus the `S_CUR_CLOSURE` indicator over the closure cell index. The cost is 4 operand values × 16 closure indices = 64 Layer-4 neurons for the arena read. The MEM fallback adds the standard 4-slot lookup from `OP_GET_LOCAL`.
 
 **`OP_SET_UPVALUE k`.** Writes to both the MEM fallback *and* the
 arena cell, gated identically to `OP_GET_UPVALUE`. Cost: 64 Layer-4
 neurons for the arena write + the MEM-write counterpart.
 
-**`OP_CLOSE_UPVALUE k`.** Copies `MEM[k]` into the arena cell
-`arena[S_CUR_CLOSURE + 1 + k]`. Layer 2 reads `MEM[k]` into
-`S_LOADVAL`; Layer 4 writes the arena cell from `S_LOADVAL`. Cost:
-matches `OP_SET_UPVALUE` (the same target arithmetic, different
-source dim).
+**`OP_CLOSE_UPVALUE k`.** Copies `MEM[k]` into the arena cell `arena[S_CUR_CLOSURE + 1 + k]`. Layer 2 reads `MEM[k]` into `S_LOADVAL`. Layer 4 writes the arena cell from `S_LOADVAL`. The cost matches `OP_SET_UPVALUE` (the same target arithmetic, different source dim).
 
 **What stays outside.** The bounded slice covers $k \le 4$ upvalues
 and a single closure depth at a time (the active closure index is a
@@ -725,7 +532,7 @@ chain* rather than by name) requires either a recursive arena walk
 (Looped-Transformer pattern: iterate the dispatch loop with an
 incremented "chain depth" register) or a widened closure header
 with an enclosing-closure pointer. Neither is in the current
-artifact.
+artefact.
 
 ### 5.9. `OP_PACK_REST` (landed, bounded)
 
@@ -741,7 +548,7 @@ Zone E's transient region (`S_ARENA_LIST_BASE`,
 `S_ARENA_LIST_HAS_E[0..3]`, 20 dims total at
 `weight_matrices.c §241-262`). Layer 3 populates:
 
-- `S_ARENA_LIST_BASE = S_ARENA_NEXT` — first pair cell index;
+- `S_ARENA_LIST_BASE = S_ARENA_NEXT`: first pair cell index;
 - `S_ARENA_LIST_E[k] = MEM[n_fixed + k]` for $k \in [0, 4-n_{\text{fixed}})$;
 - `S_ARENA_LIST_T[k] = ` corresponding type tag;
 - `S_ARENA_LIST_CDR[k] = ` next cell index, with the chain closed by
@@ -761,14 +568,7 @@ k$ each get their gate fired by an indicator-pair on
 (the list head pointer) and `S_TYPE_MEM[n_fixed] = TYPE_PAIR`. The
 bump pointer `S_ARENA_NEXT` advances by $4 - n_{\text{fixed}}$.
 
-**Cost.** Per arena cell: 5 fields × 2 sign-conjugate neurons = 10
-Layer-4 neurons; four cells × 10 = 40 neurons, plus the
-indicator-pair budget at Layer 3 for the scratch population. Total
-≈ 80 neurons for `OP_PACK_REST`. The opcode appears in 4 of the 124
-traced programs (variadic-call tests). Unbounded rest-list lengths
-would require looping the dispatch — re-issuing `OP_PACK_REST` with
-an incremented register window — or expanding the
-`S_ARENA_LIST_*` window beyond four slots.
+**Cost.** Per arena cell, 5 fields times 2 sign-conjugate neurons yield 10 Layer-4 neurons. Four cells times 10 equals 40 neurons, plus the indicator-pair budget at Layer 3 for the scratch population. The total is approximately 80 neurons for `OP_PACK_REST`. This opcode appears in 4 of the 124 traced programs, which are variadic-call tests. Unbounded rest-list lengths would require looping the dispatch by re-issuing `OP_PACK_REST` with an incremented register window. Alternatively, it would require expanding the `S_ARENA_LIST_*` window beyond four slots.
 
 ### 5.10. `OP_TAIL_CALL`, plus bounded escape continuations (`OP_CALLCC` / `OP_INVOKE_CC`)
 
@@ -788,9 +588,7 @@ arities $n \in \{0, 1, 2, 3, 4\}$: Layer 3 dispatches one
 - `S_DEPTH ← S_DEPTH - (1 + n)` (depth decrement);
 - `S_CUR_CLOSURE` *not* reset — tail-call reuses the closure frame.
 
-The dual-input AND pattern on `(S_OPCODE, S_OPERAND)` makes each
-arity a 16-neuron block (8 fields × 2 sign-conjugate); the five
-arities together account for ≈ 80 Layer-3 neurons.
+The dual-input AND pattern on `(S_OPCODE, S_OPERAND)` makes each arity a 16-neuron block (8 fields × 2 sign-conjugate). The five arities together account for approximately 80 Layer-3 neurons.
 
 Broader arities require the same arena-list path as `OP_PACK_REST`
 (loop the dispatch, re-issue with shifted register windows) or a
@@ -827,20 +625,11 @@ for non-target cells) and the same again for the restore. The
 exercised programs use bounded `call/cc` for one-shot escape from
 nested computations.
 
-Full R7RS first-class continuations — re-entry, dynamic-wind
-interaction, exception unwinding through `OP_PUSH_HANDLER` /
-`OP_POP_HANDLER` — remain at the host runtime via `OP_NATIVE_CALL`.
-The bounded escape-continuation slice closes the *case that
-arises in the bounded artifact*; it does not claim to solve the
-general continuation problem.
+Full R7RS first-class continuations (re-entry, dynamic-wind interaction, exception unwinding through `OP_PUSH_HANDLER` / `OP_POP_HANDLER`) remain at the host runtime via `OP_NATIVE_CALL`. The bounded escape-continuation slice closes the *case that arises in the bounded artefact*, and it does not claim to solve the general continuation problem.
 
 ### 5.11. AD transcendentals — `OP_AD_DIV`, `OP_AD_POW`, `OP_AD_SIN`, `OP_AD_COS` (landed, table form)
 
-The four "transcendental" AD opcodes were originally delegated to the
-host runtime for *precision*, not for any side-effect reason. The
-landed strict-artifact form table-encodes the verifier-exercised
-input range; broader general-input precision sits behind a separate
-"relaxed precision" build target (see §8 Stage 4).
+The four transcendental AD opcodes were originally delegated to the host runtime for *precision* rather than for any side-effect reason. The landed strict-artefact form table-encodes the verifier-exercised input range, and broader general-input precision sits behind a separate "relaxed precision" build target (see §8 Stage 4).
 
 #### 5.11.1 `AD_SIN`, `AD_COS` — integer-input table
 
@@ -880,9 +669,7 @@ Constants from `weight_matrices.c §305-309`:
 #define DIV_WEIGHT_MAX_DENOM 16
 ```
 
-The forward computes $\ell / d$ for the integer denominator; the
-saved value is $1/d$ (the left-derivative factor). The backward
-rule (`ad_backward_step` at line 1077-1082) gives
+The forward computes $\ell / d$ for the integer denominator, and the saved value is $1/d$ (the left-derivative factor). The backward rule (`ad_backward_step` at line 1077-1082) gives
 
 $$
 \partial L / \partial \ell = \text{grad} \cdot (1/d) = \text{grad} \cdot \text{saved},
@@ -892,16 +679,7 @@ $$
 \partial L / \partial d = \text{grad} \cdot \ell \cdot (-1/d^2).
 $$
 
-The right-side gradient is the interesting one because $d^2$ would
-require a second square activation. The encoding sidesteps this by
-storing $1/d$ as `saved` and computing
-$\text{grad} \cdot \ell \cdot (-(1/d) \cdot (1/d))$ via two
-polarisation products in Layer 1 followed by Layer 5's gradient
-write — but the bounded table simplifies further: for each
-denominator $d \in [1, 16]$, a single gated value $-1/d^2$ is
-precomputed and table-looked-up by the `(opcode, denominator)`
-pair-index. Cost: 16 denominator values × {forward, left-grad,
-right-grad} × 2 sign-pair neurons ≈ 96 Layer-3+5 neurons total.
+The right-side gradient is the interesting one because $d^2$ would require a second square activation. The encoding sidesteps this by storing $1/d$ as `saved` and computing $\text{grad} \cdot \ell \cdot (-(1/d) \cdot (1/d))$ via two polarisation products in Layer 1 followed by Layer 5's gradient write, but the bounded table simplifies further. For each denominator $d \in [1, 16]$, a single gated value $-1/d^2$ is precomputed and table-looked-up by the `(opcode, denominator)` pair-index. Cost: 16 denominator values × {forward, left-grad, right-grad} × 2 sign-pair neurons ≈ 96 Layer-3+5 neurons total.
 
 Verifier coverage includes both `d(x/2)/dx` (where $\ell$ is the AD
 variable) and `d(6/y)/dy` (where $d$ is the AD variable), exercising
@@ -917,9 +695,7 @@ both sides of the binary gradient rule.
 #define AD_POW_WEIGHT_MAX_EXP  4
 ```
 
-The forward computes $b^e$ for the integer pair; the saved value is
-$e \cdot b^{e-1}$ (the base-derivative factor). Backward rule
-(`ad_backward_step §1083-1088`):
+The forward computes $b^e$ for the integer pair. The saved value is $e \cdot b^{e-1}$ (the base-derivative factor). Backward rule (`ad_backward_step §1083-1088`):
 
 $$
 \partial L / \partial b = \text{grad} \cdot e \cdot b^{e-1} = \text{grad} \cdot \text{saved},
@@ -929,11 +705,7 @@ $$
 \partial L / \partial e = \text{grad} \cdot b^e \cdot \log b = \text{grad} \cdot \text{val} \cdot \log b.
 $$
 
-The base gradient uses the standard polarisation product; the
-exponent gradient requires a $\log b$ value, which is table-looked-up
-by the base index. Cost: 8 bases × 4 exponents × 3 fields × 2 = 192
-Layer-3+5 neurons. Traced coverage includes `d(pow(x, 2))/dx` and
-`d(pow(2, y))/dy`.
+The base gradient uses the standard polarisation product. The exponent gradient requires a $\log b$ value, which is table-looked-up by the base index. The cost is 8 bases times 4 exponents times 3 fields times 2, which equals 192 Layer-3+5 neurons. Traced coverage includes `d(pow(x, 2))/dx` and `d(pow(2, y))/dy`.
 
 #### 5.11.4 Other unary AD ops — sigmoid, tanh, exp, log, sqrt, abs, relu
 
@@ -953,9 +725,7 @@ Layer-4 tape append. Each saved-derivative table entry is one
 
 #### 5.11.5 Out-of-scope: general libm precision
 
-Broader transcendental coverage — general $\sin(x)$ for non-integer
-$x$, general $\exp$ / $\log$, general $\text{pow}(a, b)$ — would
-require one of:
+Broader transcendental coverage (general $\sin(x)$ for non-integer $x$, general $\exp$ / $\log$, general $\text{pow}(a, b)$) would require one of:
 
 - **Taylor series**: 5-term Taylor for $\sin$/$\cos$ is IEEE-correct
   to ≈ 3 ULP for $x \in [-\pi, \pi]$; range-reduction is
@@ -965,10 +735,7 @@ require one of:
 - **`exp(b * log a)` composition**, which depends on `AD_EXP` /
   `AD_LOG` covering a wider input range.
 
-None of these match the C runtime's `libm` bit-identically.
-Adopting them requires shifting the agreement contract from
-"bit-identical at every step" to "matches to N ULPs at the AD
-output", which is a different artefact — see §8 Stage 4.
+None of these match the C runtime's `libm` bit-identically. Adopting them requires shifting the agreement contract from "bit-identical at every step" to "matches to N ULPs at the AD output", which is a different artefact (see §8 Stage 4).
 
 ## 6. Genuinely-native operations (out of scope)
 
@@ -984,11 +751,7 @@ transformer cannot represent in its bounded state":
 | `OP_WIND_PUSH`, `OP_WIND_POP` | Bounded wind-depth bookkeeping and stack effects are weight-encoded; running after-thunks during continuation unwinding remains native. |
 | General `OP_DIV`, `OP_MOD` | The exercised exact-integer slice is weight-encoded. Arbitrary IEEE 754 correct rounding remains outside the strict artifact slice unless we add a relaxed-precision build or a much larger lookup/range contract. |
 
-For the artifact contract, the current strict transformer has no
-native-assisted steps on the exercised bounded trace suite. A future
-relaxed-precision build can broaden the AD/IEEE numeric contract; the strict
-build remains intentionally conservative about arbitrary libm and OS/native
-semantics.
+For the artefact contract, the current strict transformer has no native-assisted steps on the exercised bounded trace suite. A future relaxed-precision build can broaden the AD/IEEE numeric contract, and the strict build remains intentionally conservative about arbitrary libm and OS/native semantics.
 
 ## 7. Concrete weight construction recipe
 
@@ -1018,10 +781,7 @@ n = add_heap_write(w, L, n,
     /* type tags to write */      {0,                S_NEW_CAR_TYPE, S_NEW_CDR_TYPE});
 ```
 
-Internally it expands to one gated-pair per (cell, field-in-mask), 16 cells ×
-popcount(mask) gates. Each cell is one indicator over `S_HEAP_FREE = i` which
-saturates to one-hot under `SCALE = 300` — same SCALE the rest of the model
-already uses.
+Internally it expands to one gated-pair per (cell, field-in-mask), 16 cells × popcount(mask) gates. Each cell is one indicator over `S_HEAP_FREE = i` which saturates to one-hot under `SCALE = 300` (same SCALE the rest of the model already uses).
 
 ### 7.1. Layer 6 (cell fetch) construction
 
@@ -1079,11 +839,7 @@ comparison-report.json    8a7917d2b56254f9fad71a4cd5e59284504313e73f99c2b668b461
 opcode-coverage.json      aa0c666ad3c2b7a1034e4a69deee6e271e53261bddb12e07dce52fb55218438f
 ```
 
-Run `scripts/paper/run_paper_suite.sh` after each patch. The historical
-baseline here was 71 traced programs; later stages add tests, so the durable
-contract is `total_programs == output_agreeing_programs ==
-fully_agreeing_programs`, not a fixed count. Different SHAs for traces are OK
-if newly weight-encoded opcodes change state-vector trajectories.
+Run `scripts/paper/run_paper_suite.sh` after each patch. The historical baseline was 71 traced programs, and later stages add tests, so the durable contract is `total_programs == output_agreeing_programs == fully_agreeing_programs` rather than a fixed count. Different SHAs for traces are acceptable when newly weight-encoded opcodes change state-vector trajectories.
 
 - [x] Repurpose `S_AD_SPARE2..S_AD_SPARE8` (slots 121-127) as
   `S_TYPE_IS_NUM/BOOL/PAIR/PROC/STR/VEC/NIL` transient slots
@@ -1138,7 +894,7 @@ if newly weight-encoded opcodes change state-vector trajectories.
 ### Stage 3 — Closures with upvalues, TAIL_CALL, PACK_REST
 *~1 week, ~500k new params*
 
-- [x] Encode artifact-shape `OP_CLOSURE` as an arena closure header
+- [x] Encode artefact-shape `OP_CLOSURE` as an arena closure header
   (`car = entry_pc`, `cdr = reserved upvalue count`)
 - [x] Encode MEM-backed `OP_GET_UPVALUE`, `OP_SET_UPVALUE` fallback
 - [x] Encode arena-path `OP_OPEN_CLOSURE`, `OP_CLOSE_UPVALUE` housekeeping
@@ -1147,7 +903,7 @@ if newly weight-encoded opcodes change state-vector trajectories.
   weight path
 - [x] `OP_PACK_REST` via bounded arena list creation
 - [x] Encode bounded exact integer `OP_DIV`/`OP_MOD` cases exercised by the
-  artifact suite
+  artefact suite
 - [x] Encode exercised `AD_EXP`/`AD_SIGMOID`/`AD_TANH`/`AD_LOG`/`AD_SQRT`
   libm values as bounded AD table paths
 - [x] Encode `AD_SIN`/`AD_COS` integer input table -4..4, with traced
@@ -1165,7 +921,7 @@ if newly weight-encoded opcodes change state-vector trajectories.
   native-delegated / 0 transformer-native-assisted opcodes in the exercised
   coverage set
 - [x] **Acceptance:** Stage 3's bounded closure/upvalue, tail-call, and
-  pack-rest artifact paths plus bounded escape continuations are
+  pack-rest artefact paths plus bounded escape continuations are
   weight-implemented. The exercised trace set has no native-assisted
   transformer steps. The remaining true native boundary is outside this stage:
   `OP_NATIVE_CALL`, full exception/dynamic-wind unwinding, unbounded
@@ -1177,7 +933,7 @@ if newly weight-encoded opcodes change state-vector trajectories.
 
 - [x] Exercised `AD_EXP(0)`, `AD_SIGMOID(0/1)`, `AD_TANH(0)`, `AD_LOG(1)`,
   `AD_SQRT(4)`, and representative `AD_SIN`/`AD_COS` integer inputs -1, 0,
-  and 1 via bounded table gates in the strict artifact build
+  and 1 via bounded table gates in the strict artefact build
 - [x] Exercised `AD_DIV` via positive denominator table gates and both
   numerator/denominator reverse-mode gradient paths
 - [x] Exercised `AD_POW` via positive base/exponent table gates and both
@@ -1190,14 +946,7 @@ if newly weight-encoded opcodes change state-vector trajectories.
 
 ### Stage 0 — Bit-identity fixes (pre-stage 1)
 
-Before any of stages 1-4 could expand the weight-encoded opcode set,
-the **agreement contract had to be tightened from "output matches" to
-"every byte of every step matches"**. The contract change exposed five
-distinct weight-encoding bugs that had been hiding inside the inline
-0.01-tolerance output check. Each fix is documented in commit
-**`7301dc4 fix(paper): bit-identical SDNC agreement — 71/71 full
-per-step state`**; the full narrative is in
-`docs/SDNC.md §6`. Summary table for the milestone log:
+Before any of stages 1-4 could expand the weight-encoded opcode set, the **agreement contract had to be tightened from "output matches" to "every byte of every step matches"**. This change exposed five distinct weight-encoding bugs that had been hiding inside the inline 0.01-tolerance output check. Each fix is documented in commit **`7301dc4 fix(paper): bit-identical SDNC agreement — 71/71 full per-step state`** and the full narrative is in `docs/SDNC.md §6`. Summary table for the milestone log:
 
 | # | Symptom                                                    | Root cause                                                                      | Fix location in `weight_matrices.c`                              |
 |--:|------------------------------------------------------------|--------------------------------------------------------------------------------|-------------------------------------------------------------------|
@@ -1207,26 +956,9 @@ per-step state`**; the full narrative is in
 | 4 | One-cycle PC/register/tos drift after backward finishes    | Cursor-done indicator at `cursor == -1` fires one cycle late                    | `at_done = indicator(cursor, 0.0f)`, lines 1352-1371 + 3744-3779   |
 | 5 | `sigmoid` AD gradient `0.393223852` vs `0.393223763`        | Reference VM multiplied `grad * saved` directly while matrix uses polarisation | `POLARIZATION_PRODUCT` macro in `ad_backward_step`, lines 1064-1096 |
 
-Acceptance after Stage 0 was 71/71 traced programs on both the
-output-agreement and the full-per-step-state-agreement metrics
-(commit `7301dc4`). Stages 1-4 then expanded the weight coverage
-while preserving both metrics, ending at the then-current 123/123 status.
-A later change unified the producer's and consumer's opcode tables into the
-shared `lib/backend/sdnc_isa.h` and appended `OP_SWAP=83` to the ISA
-(outside stages 0-4's own scope); re-verified at the v1.3.6 release SHA
-60f345def on 2026-10-09, current coverage is 127/127 inline, 124/124 traced,
-83 weight-implemented opcodes (`docs/breakdown/COMPUTABLE_TRANSFORMER.md §5,
-§7`).
+Acceptance after Stage 0 was 71/71 traced programs on both the output-agreement and the full-per-step-state-agreement metrics (commit `7301dc4`). Stages 1-4 then expanded the weight coverage while preserving both metrics, ending at the then-current 123/123 status. A later change unified the producer's and consumer's opcode tables into the shared `lib/backend/sdnc_isa.h` and appended `OP_SWAP=83` to the ISA (outside stages 0-4's own scope). Re-verified at the v1.3.6 release SHA 60f345def on 2026-10-09, current coverage is 127/127 inline, 124/124 traced, 83 weight-implemented opcodes (`docs/breakdown/COMPUTABLE_TRANSFORMER.md §5, §7`).
 
-The lesson encoded in this milestone — *bit-identity is a stronger
-contract than approximate agreement, and the agreement metric the
-artifact reports must be the stronger one* — is now folded into the
-`compare_traces.py` exit policy
-(`scripts/paper/compare_traces.py §335`): the script exits non-zero
-when `output_agreeing_programs < total_programs`, and the regenerator
-refuses to ship a new QLMW file if the inline `test()` count of
-failures is nonzero. A future patch that introduces a drift on either
-metric must either revert or fix.
+The lesson encoded in this milestone (*bit-identity is a stronger contract than approximate agreement, and the agreement metric the artefact reports must be the stronger one*) is now folded into the `compare_traces.py` exit policy (`scripts/paper/compare_traces.py §335`). The script exits non-zero when `output_agreeing_programs < total_programs`, and the regenerator refuses to ship a new QLMW file if the inline `test()` count of failures is nonzero. A future patch that introduces a drift on either metric must either revert or fix.
 
 ## 9. Risk & mitigation
 
@@ -1243,47 +975,44 @@ metric must either revert or fix.
 (All papers in `research/papers/content/objects/<sha>/`; full bib at
 `research/vm-transformer-bib.bib`.)
 
-- **graves2014ntm** — Neural Turing Machines (Graves 2014). Read/write
+- **graves2014ntm**: Neural Turing Machines (Graves 2014). Read/write
   heads with content + location addressing. Section 3.3 supplies the
   attention pattern for our Layer 6 cell fetch.
-- **graves2016dnc** — Differentiable Neural Computer (Graves 2016, Nature).
+- **graves2016dnc**: Differentiable Neural Computer (Graves 2016, Nature).
   Linkage matrix for closure capture; cited but not openly cached.
-- **joulin2015stack** — Inferring Algorithmic Patterns with Stack-Augmented
+- **joulin2015stack**: Inferring Algorithmic Patterns with Stack-Augmented
   Recurrent Nets. Push/pop scalars for differentiable stack.
-- **grefenstette2015trans** — Learning to Transduce with Unbounded Memory.
+- **grefenstette2015trans**: Learning to Transduce with Unbounded Memory.
   Continuous stack/queue/dequeue with fully-decoupled dynamics; supplies
   the bit-stable scalar push/pop convention.
-- **bosnjak2017forth** — Programming with a Differentiable Forth Interpreter.
+- **bosnjak2017forth**: Programming with a Differentiable Forth Interpreter.
   Slot-and-sketch model: every opcode is a fixed function on the state.
-- **dehghani2018universal** — Universal Transformer. Parallel-in-time
+- **dehghani2018universal**: Universal Transformer. Parallel-in-time
   recurrent transformer; supplies the looped-block iteration pattern.
-- **giannou2023looped** — Looped Transformers as Programmable Computers.
+- **giannou2023looped**: Looped Transformers as Programmable Computers.
   13-layer transformer emulating a small ISA; precedent for our 6→8 layer
   extension.
-- **lindner2023tracr** — Tracr: Compiled Transformers as a Laboratory for
+- **lindner2023tracr**: Tracr: Compiled Transformers as a Laboratory for
   Interpretability. Gives the RASP-to-attention-head compilation pipeline
   we follow for `CAR`/`CDR`/predicate ops.
-- **liu2022shortcuts** — Transformers Learn Shortcuts to Automata. Krohn-
+- **liu2022shortcuts**: Transformers Learn Shortcuts to Automata. Krohn-
   Rhodes decomposition justifies why O(1)-depth dispatch suffices for any
   finite-state computation, including type-predicate dispatch.
-- **olsson2022induction** — In-context Learning and Induction Heads.
+- **olsson2022induction**: In-context Learning and Induction Heads.
   Mechanistic-interpretability anchor for "the heap is content-addressable
   via attention" claim.
-- **santoro2018rmc** — Relational Memory Core. Multi-head attention over
+- **santoro2018rmc**: Relational Memory Core. Multi-head attention over
   bounded memory; closest existing analogue to our heap bank.
-- **sukhbaatar2015memnn** — End-to-end Memory Networks. Multi-hop reads
+- **sukhbaatar2015memnn**: End-to-end Memory Networks. Multi-hop reads
   over external memory; foundational for the "heap as part of residual
   stream" decision.
-- **weiss2021rasp** — Thinking Like Transformers (RASP). select+aggregate
+- **weiss2021rasp**: Thinking Like Transformers (RASP). select+aggregate
   primitives; our type predicates and indicator gates *are* RASP `aggregate
   (select(== TYPE_PAIR), 1)` instances.
 
 ## 11. What this design does NOT claim
 
-- It does not claim the SDNC becomes Turing-complete via this extension.
-  The bounded heap caps live-cell count at 16 (or whatever `MEM_SIZE` is
-  set to). Programs requiring more cells fall back to the runtime, exactly
-  as today.
+- It does not claim that the SDNC becomes Turing-complete through this extension. The bounded heap limits the live-cell count to 16 (or whatever `MEM_SIZE` is set to). Programs which require more cells revert to the runtime, exactly as they do today.
 - It does not claim bit-identical agreement on transcendentals (stage 4).
 - It does not claim removing `NATIVE_CALL`. `NATIVE_CALL` is the FFI; it
   bridges to OS resources by definition.
@@ -1293,24 +1022,12 @@ metric must either revert or fix.
 
 ## 12. Open questions
 
-- Should the heap be a separate module from the AD tape, or unified? The
-  AD tape is also a bounded memory (8 nodes × 8 fields = 64 dims); the heap
-  bank we propose is 16 × 12 = 192 dims. Unifying them — one bank, multiple
-  views — would save ~30% of weight count but couples two independent
-  contracts. Recommendation: keep separate; cleanliness > compactness.
-- For chained vectors / strings, do we expose the chain-walk to programs
-  (so they can detect "this ref will take 3 cycles") or hide it inside the
-  looped-transformer iteration? Recommendation: hide; emit a "delayed
-  result" indicator and re-issue the same instruction.
-- For the artifact contract, do we ship the new transformer at the SAME
+- Should the heap be a separate module from the AD tape, or unified? The AD tape is also a bounded memory (8 nodes × 8 fields = 64 dims). The heap bank proposed is 16 × 12 = 192 dims. Unifying them (one bank, multiple views) would save ~30% of weight count but couples two independent contracts. The recommendation is to keep them separate: cleanliness matters more than compactness.
+- For chained vectors or strings, the question is whether the chain-walk is exposed to programs (so they can detect "this ref will take 3 cycles") or hidden within the looped-transformer iteration. The recommendation is to hide it. Emit a "delayed result" indicator and re-issue the same instruction.
+- For the artefact contract, do we ship the new transformer at the SAME
   pinned commit (`8235d99`) or bump? Recommendation: new pin, new
   reproducibility-package version; the old pin remains the v1.2.0 anchor.
 
 ---
 
-This design is a **constructive specification**: every entry in §5 maps to
-a specific change to `weight_matrices.c`. Stage 1 is mechanically
-implementable from this document; stage 2 requires the `d_model` extension
-and Layer 6/7 addition; stages 3-4 are scope extensions. Once stage 3 lands,
-24 of the 26 currently-delegated opcodes have been encoded, which closes
-the user's request "all memory operations are in the transformer".
+This design is a **constructive specification** where every entry in §5 maps to a specific change to `weight_matrices.c`. Stage 1 can be built mechanically from this document, stage 2 needs the `d_model` extension and Layer 6/7 addition, and stages 3-4 are scope extensions. Once stage 3 lands, 24 of the 26 currently-delegated opcodes have been encoded, which closes the user's request "all memory operations are in the transformer".

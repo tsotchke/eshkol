@@ -26,14 +26,9 @@ VM WASM 1927KB; WebGPU browser VM dispatch per ADR-0029)
 
 ## 1. Overview
 
-Eshkol's web platform enables compiling Eshkol programs to WebAssembly for
-direct execution in browsers or WASM runtimes. The library provides 97
-host-side bindings (verified by `grep -cE '^\(extern ' lib/web/web.esk`)
-covering DOM manipulation, events, canvas drawing, timers, fetch, local
-storage, and browser window/location APIs — all accessible from Eshkol's
-functional S-expression syntax.
+Eshkol's web platform enables compiling Eshkol programs to WebAssembly for direct execution in browsers or WASM runtimes. The library provides 97 host-side bindings (verified by `grep -cE '^\(extern ' lib/web/web.esk`) covering DOM manipulation, events, canvas drawing, timers, fetch, local storage, and browser window/location APIs, all accessible from Eshkol's functional S-expression syntax.
 
-The design prioritizes simplicity at the language boundary: every browser
+The design prioritises simplicity at the language boundary: every browser
 object is represented as a 32-bit integer handle, every call crosses the
 WASM/JS boundary via host-provided C functions, and there is no hidden
 garbage collection or object graph on the Eshkol side. Programs remain
@@ -66,8 +61,8 @@ Eshkol source (.esk)
 ```
 
 Internally, `eshkol_compile_llvm_ir_to_wasm` (`llvm_codegen.cpp`)
-initializes the WebAssembly LLVM backend, sets the target triple to
-`wasm32-unknown-unknown`, applies standard optimization passes, and emits
+initialises the WebAssembly LLVM backend, sets the target triple to
+`wasm32-unknown-unknown`, applies standard optimisation passes, and emits
 a binary WASM module via `PassManager::run`. The output is a self-contained
 `.wasm` file ready for loading in a browser or WASM host.
 
@@ -80,7 +75,7 @@ WASM target availability is guarded by a compile-time flag:
 ```
 
 If the target is unavailable, `eshkol-run` emits a clear error at compile
-time. The `wasm32` relocation model is `PIC_` — position-independent — as
+time. The `wasm32` relocation model is `PIC_` (position-independent) as
 required by the WASM memory model.
 
 ### 2.2 FFI via `(extern ...)`
@@ -108,11 +103,7 @@ Supported FFI types in the web API:
 
 ### 2.3 The Integer Handle System
 
-JavaScript objects — DOM elements, events, canvas contexts, timers — cannot
-be passed directly across the WASM/JS boundary as arbitrary pointers. The
-web platform solves this with a **handle table**: a JavaScript-side map from
-integer IDs to live JS objects. Eshkol code holds only the integer handle;
-all JS-side operations are dispatched through the host import functions.
+JavaScript objects (DOM elements, events, canvas contexts, and timers) cannot be passed directly across the WASM/JS boundary as arbitrary pointers. The web platform solves this with a **handle table**: a JavaScript-side map from integer IDs to live JS objects. Eshkol code holds only the integer handle, and all JS-side operations are dispatched through the host import functions.
 
 ```
 Eshkol (WASM)              Host (JavaScript)
@@ -193,10 +184,7 @@ Loading in HTML:
 (require web)
 ```
 
-The browser web platform is a single module (`lib/web/web.esk`); there is
-no `web.http` sub-module. For server-side HTTP client / server work, use
-the agent FFI surface documented in
-[`AGENT_FFI.md`](AGENT_FFI.md) (`agent.http`, `agent.http_server`).
+The browser web platform is a single module (`lib/web/web.esk`), and there is no `web.http` sub-module. For server-side HTTP client / server work, use the agent FFI surface documented in [`AGENT_FFI.md`](AGENT_FFI.md) (`agent.http`, `agent.http_server`).
 
 ---
 
@@ -274,11 +262,7 @@ global state.
 (web-query-selector-all css-selector) -> i32 ; NodeList handle
 ```
 
-`web-create-element` and `web-create-text-node` always return a valid handle
-(assuming host memory is available). `web-get-element-by-id` and
-`web-query-selector` return `0` when the query matches nothing.
-`web-query-selector-all` returns a handle to a NodeList object; traverse it
-using `web-get-children-count` and `web-get-child-at`.
+`web-create-element` and `web-create-text-node` always return a valid handle, assuming host memory is available. `web-get-element-by-id` and `web-query-selector` return `0` when the query matches nothing. `web-query-selector-all` returns a handle to a NodeList object, which can be traversed using `web-get-children-count` and `web-get-child-at`.
 
 Example:
 
@@ -310,9 +294,7 @@ Example:
 (web-get-child-at   node index)            -> i32  ; 0 if out of range
 ```
 
-`web-clone-node` with `deep=1` performs a recursive deep clone of the subtree;
-`deep=0` clones only the element itself without children. The returned handle
-references a detached node not yet inserted into any document.
+`web-clone-node` with `deep=1` performs a recursive deep clone of the subtree. `deep=0` clones only the element itself without children. The returned handle references a detached node not yet inserted into any document.
 
 Traversal example:
 
@@ -363,9 +345,7 @@ attribute does not exist or the buffer is too small.
 (web-get-text-content element buf buflen)  -> i32
 ```
 
-Prefer `web-set-text-content` over `web-set-inner-html` whenever the content
-is plain text — it avoids XSS injection and is faster. Use `web-set-inner-html`
-only when constructing markup programmatically from trusted data.
+Prefer `web-set-text-content` over `web-set-inner-html` whenever the content is plain text, which avoids XSS injection and is faster. Use `web-set-inner-html` only when constructing markup programmatically from trusted data.
 
 ```scheme
 ;; Safe: text content
@@ -486,10 +466,7 @@ See Section 7 for the full event programming model and examples.
 (web-cancel-animation-frame  request-id)             -> void
 ```
 
-Timers accept a callback handle (WASM function table index) and a delay in
-milliseconds. `web-request-animation-frame` schedules the callback before the
-next browser repaint; it is the correct mechanism for animations (see
-Section 6.2 for a canvas animation example).
+Timers accept a callback handle (WASM function table index) and a delay in milliseconds. `web-request-animation-frame` schedules the callback before the next browser repaint, and it is the correct mechanism for animations (see Section 6.2 for a canvas animation example).
 
 ```scheme
 ;; One-shot delay
@@ -570,9 +547,7 @@ returns its length. The `default-string` is the pre-filled text.
 (web-set-hash  hash-string) -> void ; set hash without navigation
 ```
 
-`web-set-href` triggers a full navigation; `web-set-hash` updates only the
-fragment portion of the URL without reloading the page, making it suitable
-for single-page application routing.
+`web-set-href` triggers a full navigation. `web-set-hash` updates only the fragment portion of the URL without reloading the page, making it suitable for single-page application routing.
 
 ```scheme
 ;; Client-side routing by hash
@@ -594,9 +569,7 @@ for single-page application routing.
 (web-storage-clear)                 -> i32
 ```
 
-`web-storage-get` returns `-1` when the key is absent. The value is written
-into the caller-supplied buffer; check the return value to detect missing
-keys before using the buffer contents.
+`web-storage-get` returns `-1` when the key is absent. The value is written into the caller-supplied buffer, so the return value should be checked to detect missing keys before using the buffer contents.
 
 ```scheme
 (web-storage-set "theme" "dark")
@@ -619,10 +592,7 @@ keys before using the buffer contents.
 (web-fetch url method body) -> i32  ; promise-handle
 ```
 
-`web-fetch` initiates an asynchronous HTTP request and returns a promise
-handle. The actual response processing depends on the host glue layer's
-promise resolution mechanism. The `body` argument is a string (used for POST
-requests); pass an empty string `""` for GET requests.
+`web-fetch` initiates an asynchronous HTTP request and returns a promise handle. The actual response processing depends on the host glue layer's promise resolution mechanism. The `body` argument is a string (used for POST requests), and an empty string `""` should be passed for GET requests.
 
 ```scheme
 ;; GET request
@@ -696,9 +666,7 @@ longer needed. See Section 4 for full lifecycle guidance.
 
 ### 6.1 Obtaining a Context
 
-The Canvas 2D API operates on a context handle obtained from a `<canvas>`
-element. The canvas element must exist in the DOM; for WASM applications the
-element is typically defined in the HTML file and referenced by ID.
+The Canvas 2D API operates on a context handle obtained from a `<canvas>` element. The canvas element must exist in the DOM, and for WASM applications the element is typically defined in the HTML file and referenced by ID.
 
 ```scheme
 (define canvas (web-get-element-by-id "game-canvas"))
@@ -804,9 +772,7 @@ handle must reference a WASM-exported function.
 
 ### 7.1 Registering Listeners
 
-`web-add-event-listener` binds a named DOM event to a WASM function. The
-third argument is a function table index in the WASM module; the host glue
-layer must translate DOM event objects to event handles before invoking it.
+`web-add-event-listener` binds a named DOM event to a WASM function. The third argument is a function table index in the WASM module, and the host glue layer must translate DOM event objects to event handles before invoking it.
 
 ```scheme
 (define (on-click event)
@@ -869,7 +835,7 @@ layer must translate DOM event objects to event handles before invoking it.
 
 The following example demonstrates a self-contained interactive application
 combining DOM construction, event handling, local storage persistence, and
-canvas visualization.
+canvas visualisation.
 
 ```scheme
 ;;; counter-app.esk — Interactive counter with canvas visualisation
@@ -1054,7 +1020,7 @@ synchronous layout). Batch all reads first, then perform all writes:
 ### 9.3 Animation Frames vs Intervals
 
 Use `web-request-animation-frame` instead of `web-set-interval` for visual
-updates. The browser synchronizes RAF callbacks with the display refresh
+updates. The browser synchronises RAF callbacks with the display refresh
 cycle (typically 60 fps or the display's native rate) and automatically
 suspends them when the tab is not visible, reducing CPU and battery usage.
 
@@ -1179,16 +1145,7 @@ A missing stub otherwise surfaces only at page load, as
 
 ## 11. Server-Side Counterparts — The Agent FFI
 
-The `lib/web/web.esk` surface documented above is the *client-in-the-
-browser* path: an Eshkol program is compiled to WASM, the browser
-fulfils every `(extern …)` declaration as a host import, and the
-fetch / DOM / canvas calls go through the JavaScript runtime. A
-complementary set of surfaces — the **agent FFI** — handles the
-inverse direction: Eshkol programs running natively on the host
-that need to make HTTPS calls, accept loopback HTTP requests, talk
-WebSocket framing, or drive local subprocesses. These surfaces are
-documented in full at [`AGENT_FFI.md`](AGENT_FFI.md); this section
-summarises how they relate to the browser path.
+The `lib/web/web.esk` surface documented above is the *client-in-the-browser* path. An Eshkol program is compiled to WASM, the browser fulfils every `(extern …)` declaration as a host import, and the fetch / DOM / canvas calls go through the JavaScript runtime. A complementary set of surfaces, the **agent FFI**, handles the inverse direction. Eshkol programs running natively on the host that need to make HTTPS calls, accept loopback HTTP requests, talk WebSocket framing, or drive local subprocesses are covered by these surfaces. They are documented in full at [`AGENT_FFI.md`](AGENT_FFI.md), and this section summarises how they relate to the browser path.
 
 ### 11.1 Two paths to "an Eshkol program that does HTTP"
 
@@ -1223,13 +1180,13 @@ the surrounding JavaScript glue resolves to a `fetch()` wrapper.
 In the native build, `qllm_http_get` resolves through one of two
 mechanisms:
 
-- **AOT** — `eshkol-run` scans the AST for `(require agent.…)`
+- **AOT**: `eshkol-run` scans the AST for `(require agent.…)`
   before `process_requires` inlines it (`eshkol-run.cpp §requires_agent_ffi`,
   line 1620). When set, the link step splices
   `ESHKOL_HOST_AGENT_FFI_LINK_ARGS` from `build_config.h.in:15`
   into the link command so the agent archive, libcurl, sqlite3,
   and pcre2 are all pulled in.
-- **JIT / REPL** — `lib/repl/repl_jit.cpp` attaches a
+- **JIT / REPL**: `lib/repl/repl_jit.cpp` attaches a
   `DynamicLibrarySearchGenerator::GetForCurrentProcess` to the
   main JITDylib. Because `eshkol-run` itself was linked with
   `-force_load` against `libeshkol-agent-ffi.a`, every agent
@@ -1259,7 +1216,7 @@ The two paths have asymmetric trust:
 
 Use the browser path (`--wasm`) when:
 
-- The artifact is a static page or PWA distributed to end
+- The artefact is a static page or PWA distributed to end
   users — no install of the Eshkol toolchain.
 - The user agent is the trust boundary; you want the
   browser's sandbox to apply.
@@ -1291,14 +1248,14 @@ wiring, see [`AGENT_FFI.md`](AGENT_FFI.md).
 
 ## 12. See Also
 
-- `lib/web/web.esk` — Full source for all 97 extern declarations
-- `exe/eshkol-run.cpp` — `--wasm` flag handling and WASM file emission
-- `lib/backend/llvm_codegen.cpp` (`eshkol_compile_llvm_ir_to_wasm`) — LLVM
+- `lib/web/web.esk`: Full source for all 97 extern declarations
+- `exe/eshkol-run.cpp`: `--wasm` flag handling and WASM file emission
+- `lib/backend/llvm_codegen.cpp` (`eshkol_compile_llvm_ir_to_wasm`): LLVM
   WebAssembly backend integration
-- [Agent FFI](AGENT_FFI.md) — native HTTP / SQLite / subprocess / fs-watch
+- [Agent FFI](AGENT_FFI.md): native HTTP / SQLite / subprocess / fs-watch
   surfaces; the server-side counterpart to this browser path
-- [Compilation Guide](COMPILATION_GUIDE.md) — General compiler flags and
+- [Compilation Guide](COMPILATION_GUIDE.md): General compiler flags and
   build pipeline
-- [Getting Started](GETTING_STARTED.md) — Installation and first programs
-- [FFI and Extern Declarations](COMPILER_ARCHITECTURE.md) — The `extern`
+- [Getting Started](GETTING_STARTED.md): Installation and first programs
+- [FFI and Extern Declarations](COMPILER_ARCHITECTURE.md): The `extern`
   form and FFI type system

@@ -1,11 +1,6 @@
 # Tutorial 4: The Consciousness Engine
 
-Eshkol's consciousness engine integrates three computational frameworks —
-logic programming, active inference, and global workspace theory — into a
-small set of compiler builtins. This tutorial shows you how to use each
-one. Every form below matches the actual argument shape the compiler
-expects (see `lib/backend/logic_workspace_codegen.cpp` and
-`lib/core/{logic,inference,workspace}.cpp`).
+Eshkol's consciousness engine integrates three computational frameworks (logic programming, active inference, and global workspace theory) into a small set of compiler builtins. This tutorial shows you how to use each one. Every form below matches the actual argument shape the compiler expects (see `lib/backend/logic_workspace_codegen.cpp` and `lib/core/{logic,inference,workspace}.cpp`).
 
 ---
 
@@ -85,11 +80,7 @@ propagation to infer hidden states from observations.
 
 ### Factor Graphs
 
-A factor graph has a fixed number of variables; each variable has a fixed
-number of discrete states; factors connect groups of variables and carry
-a conditional probability table (CPT). The signature is
-`(make-factor-graph num-vars dims-tensor)` — two arguments — where
-`dims-tensor` gives the number of states for each variable.
+A factor graph has a fixed number of variables. Each variable has a fixed number of discrete states. Factors connect groups of variables and carry a conditional probability table (CPT). The signature is `(make-factor-graph num-vars dims-tensor)` with two arguments, where `dims-tensor` gives the number of states for each variable.
 
 ```scheme
 ;; Three variables, each with two discrete states.
@@ -110,10 +101,7 @@ a conditional probability table (CPT). The signature is
 (fg-infer! fg 10)
 ```
 
-After `fg-infer!`, each variable's belief vector is converged (modulo the
-iteration bound). The runtime stores beliefs internally; you read them out
-indirectly through `free-energy` and `expected-free-energy`, or directly
-through `fg-marginal` (a system builtin, not in the core 22).
+After `fg-infer!`, the belief vector for each variable is converged, modulo the iteration bound. The runtime stores beliefs internally. You read them out indirectly through `free-energy` and `expected-free-energy`, or directly through `fg-marginal` (a system builtin, not in the core 22).
 
 ### Free Energy
 
@@ -147,10 +135,7 @@ actually clamped.
 
 ### Learning with CPT Updates
 
-`fg-update-cpt!` rewrites the CPT of an existing factor (referenced by
-its insertion index — the same order in which `fg-add-factor!` was
-called). After updating a factor, the message cache is reset so the next
-`fg-infer!` reconverges from the new CPT.
+`fg-update-cpt!` rewrites the CPT of an existing factor referenced by its insertion index, which follows the order in which `fg-add-factor!` was called. After updating a factor, the message cache is reset so the next `fg-infer!` reconverges from the new CPT.
 
 <!-- doc-example: skip fragment: fg is an assumed factor graph from earlier on the page -->
 ```scheme
@@ -161,21 +146,13 @@ called). After updating a factor, the message cache is reset so the next
 (fg-infer! fg 10)
 ```
 
-`fg-observe!` is the related primitive for clamping a variable to a
-specific observed state (closer in spirit to "evidence" than "learning");
-it also resets the message cache so subsequent `fg-infer!` calls see the
-clamp.
+`fg-observe!` is the related primitive for clamping a variable to a specific observed state, closer in spirit to "evidence" than "learning". It also resets the message cache so subsequent `fg-infer!` calls see the clamp.
 
 ---
 
 ## Part 3: Global Workspace Theory
 
-The workspace implements a cognitive architecture where specialised
-modules compete for global broadcast via softmax competition. The
-signature is `(make-workspace dim max-modules)` — `dim` is the
-dimensionality of each module's content vector; `max-modules` is the
-maximum number of modules the workspace can hold (the runtime hard-caps
-at 16, regardless of what you pass).
+The workspace implements a cognitive architecture where specialised modules compete for global broadcast via softmax competition. The signature is `(make-workspace dim max-modules)` with `dim` defining the dimensionality of each module's content vector and `max-modules` setting the maximum number of modules the workspace can hold (the runtime hard-caps at 16, regardless of what you pass).
 
 ### Creating a Workspace
 
@@ -253,12 +230,7 @@ The real power is combining logic + inference + workspace:
 
 ## The Consciousness Engine Builtins
 
-The user-visible 22-builtin surface (logic + inference + workspace, plus
-predicates). Two further primitives — `fg-observe!` and
-`kb-query-prefix` — are emitted by the parser as dedicated ops too,
-and `fg-marginal`, `fg-entropy`, `kb-retract!` reach the runtime through
-`SystemCodegen`; refer to
-`docs/breakdown/CONSCIOUSNESS_ENGINE.md` for the full surface.
+The user-visible 22-builtin surface comprises logic, inference, workspace, and predicates. Two further primitives, `fg-observe!` and `kb-query-prefix`, are also emitted by the parser as dedicated ops. `fg-marginal`, `fg-entropy`, and `kb-retract!` reach the runtime through `SystemCodegen`. Consult `docs/breakdown/CONSCIOUSNESS_ENGINE.md` for the full surface.
 
 | Builtin | Arity | Description |
 |---|---|---|

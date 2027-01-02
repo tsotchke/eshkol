@@ -1,7 +1,6 @@
 # Tutorial 16: Hash Tables
 
-Eshkol provides mutable hash tables with FNV-1a hashing and open
-addressing — O(1) average lookup and insertion.
+Eshkol provides mutable hash tables with FNV-1a hashing and open addressing, which yields O(1) average lookup and insertion.
 
 ---
 

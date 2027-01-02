@@ -21,17 +21,7 @@ uses floating-point inputs.
 
 ## Jacobian conjecture counterexample
 
-Source: "A counterexample to the Jacobian conjecture", research note dated
-July 20, 2026, <https://www.ulam.ai/research/jacobian.pdf>. The extracted PDF
-text carries no author line; the note credits the explicit formula to an
-announcement by L. Alpöge. Its Theorem 3.1 states that the map `F = (P, Q, R)`
-below has `det Jac F = -2` and that
-`F(0, 0, -1/4) = F(1, -3/2, 13/2) = F(-1, 3/2, 13/2) = (-1/4, 0, 0)`, so `F` is
-a Keller map that is not injective, hence not a polynomial automorphism of
-`C^3`; by stabilization `(x, y, z, u_4, ..., u_n) -> (F(x, y, z), u_4, ..., u_n)`
-it gives a counterexample in every dimension `n >= 3`. The note also shows the
-image of `F` is Zariski open with complement of codimension two, and gives the
-families of Theorem 5.1.
+Source: "A counterexample to the Jacobian conjecture", research note dated July 20, 2026, <https://www.ulam.ai/research/jacobian.pdf>. The extracted PDF text carries no author line. The note credits the explicit formula to an announcement by L. Alpöge. Theorem 3.1 states that the map `F = (P, Q, R)` below has `det Jac F = -2` and that `F(0, 0, -1/4) = F(1, -3/2, 13/2) = F(-1, 3/2, 13/2) = (-1/4, 0, 0)`, so `F` is a Keller map that is not injective, hence not a polynomial automorphism of `C^3`. By stabilisation `(x, y, z, u_4, ..., u_n) -> (F(x, y, z), u_4, ..., u_n)` it gives a counterexample in every dimension `n >= 3`. The note also shows the image of `F` is Zariski open with complement of codimension two. It gives the families of Theorem 5.1.
 
 `examples/mathematics_jacobian_counterexample.esk` verifies the map
 
@@ -54,12 +44,7 @@ so this grid is larger than the bound in every variable.
 The Theorem 5.1 family is also checked for two parameter choices, with the
 predicted determinant `-2c lambda^2`.
 
-The AD determinant checks use a tolerance of `1e-9`, including when the input
-vector contains exact rationals: the AD carrier is inexact internally. The
-separate determinant identity uses explicit polynomial partial derivatives
-and exact rational arithmetic over the degree-bounded grid. These are two
-different checks; the tolerance-based AD result is not the exact-arithmetic
-identity certificate.
+The AD determinant checks use a tolerance of `1e-9`, including when the input vector contains exact rationals, because the AD carrier is inexact internally. The separate determinant identity uses explicit polynomial partial derivatives and exact rational arithmetic over the degree-bounded grid. These are two different checks. The tolerance-based AD result is not the exact-arithmetic identity certificate.
 
 The exact-grid argument is a complete proof of the identity, not a sample: a
 polynomial in `(x, y, z)` of degree at most `(8, 7, 2)` in the three variables
@@ -72,7 +57,7 @@ program passes all 12 checks in JIT, AOT and VM.
 
 Source: A. Fawzi, M. Balog, A. Huang et al., "Discovering faster matrix
 multiplication algorithms with reinforcement learning", Nature 610, 47–53
-(2022), <https://doi.org/10.1038/s41586-022-05172-4>; factorizations published
+(2022), <https://doi.org/10.1038/s41586-022-05172-4>; factorisations published
 at <https://github.com/google-deepmind/alphatensor>. Over `F_2` the paper's
 rank-47 decomposition of the 4x4 multiplication tensor improves on the rank 49
 of Strassen's algorithm applied recursively; the rank 23 for 3x3 equals
@@ -80,7 +65,7 @@ Laderman's 1976 bound and is included as a second, smaller witness.
 
 `examples/mathematics_alphatensor_3x3_gf2.esk` and
 `examples/mathematics_alphatensor_gf2.esk` contract the public rank-23 3x3 and
-rank-47 4x4 factorizations over `F_2`. Factor rows and columns are represented
+rank-47 4x4 factorisations over `F_2`. Factor rows and columns are represented
 as exact integer bit masks. Because the map is bilinear, expansion on every
 pair of matrix units is a complete exact tensor check: 81 pairs for 3x3 and
 256 pairs for 4x4. Both programs print exactly those counts at `60f345def`
@@ -96,13 +81,7 @@ discoveries from program search with large language models", Nature 625,
 published at <https://github.com/google-deepmind/funsearch>. FunSearch found a
 cap set of size 512 in `F_3^8`, larger than the previously best known 496.
 
-`examples/mathematics_funsearch_cap_set.esk` implements the public explicit
-construction of 512 points in `AG(8,3)`. It enumerates the 3^8 ambient points,
-selects the four construction classes, and checks every unordered pair against
-the third point on its affine line. The resulting 130,816 exact pair checks
-must find no third point in the set; at `60f345def` the program prints
-`Exact pair checks: 130816` and passes. This certifies that the 512 points form
-a cap; it does not rerun FunSearch or bound the maximum cap size in `AG(8,3)`.
+`examples/mathematics_funsearch_cap_set.esk` implements the public explicit construction of 512 points in `AG(8,3)`. It enumerates the 3^8 ambient points, selects the four construction classes, and checks every unordered pair against the third point on its affine line. The resulting 130,816 exact pair checks must find no third point in the set. At `60f345def` the program prints `Exact pair checks: 130816` and passes. This certifies that the 512 points form a cap. It does not rerun FunSearch or bound the maximum cap size in `AG(8,3)`.
 
 ## Running the family
 

@@ -3,11 +3,7 @@
 *The `core.blc` module — a pure-Eshkol implementation of John Tromp's
 Binary Lambda Calculus (BLC).*
 
-Eshkol is a compiled R7RS Scheme, and Scheme is lambda calculus with a
-concrete syntax. The `core.blc` module makes that lineage explicit: it
-encodes De Bruijn-indexed lambda terms as bit strings, decodes them back,
-and reduces them to normal form — all in ordinary Eshkol, with terms
-represented as plain s-expressions.
+Eshkol is a compiled R7RS Scheme, and Scheme is lambda calculus with a concrete syntax. The `core.blc` module makes that lineage explicit. It encodes De Bruijn-indexed lambda terms as bit strings, decodes them back, and reduces them to normal form. All this happens in ordinary Eshkol, with terms represented as plain s-expressions.
 
 Load it on demand:
 
@@ -130,12 +126,7 @@ These were cross-checked by parsing Tromp's De Bruijn term for `U` and
 re-encoding it with `blc-encode`: the result reproduces the bit string
 exactly. Round-tripping `(blc-encode (blc-U))` also returns `blc-U-bits`.
 
-**Step-cap note.** All demonstrations above reach normal form in well under
-100 reduction steps, far below `blc-max-steps`. `U` is a genuine general
-interpreter, so running it on programs that themselves loop, or on large
-inputs, can increase term size and exceed the step cap — in which case
-`blc-eval` signals `"no normal form within step bound"` rather than hanging,
-exactly as for any divergent term.
+**Step-cap note.** All demonstrations above reach normal form in well under 100 reduction steps, far below `blc-max-steps`. `U` is a genuine general interpreter, so running it on programs that themselves loop, or on large inputs, can increase term size and exceed the step cap. In that case `blc-eval` signals `"no normal form within step bound"` rather than hanging, exactly as for any divergent term.
 
 ### BLC8 byte I/O
 
@@ -172,13 +163,7 @@ variable occurrences is `4V-1` columns wide).
 
 ### Normal-order reduction
 
-`blc-eval` uses **normal-order** (leftmost-outermost) reduction, which is
-required for BLC faithfulness: it reaches a normal form whenever one
-exists, even when a subterm that would diverge is ultimately discarded.
-Eager/applicative order is *wrong* for BLC — it can loop on terms that
-have a perfectly good normal form. Divergent terms are capped at
-`blc-max-steps` reductions, after which `blc-eval` signals
-`"no normal form within step bound"` rather than hanging.
+`blc-eval` uses **normal-order** (leftmost-outermost) reduction, which BLC faithfulness requires: it reaches a normal form whenever one exists, even when a subterm that would diverge is ultimately discarded. Eager/applicative order is *wrong* for BLC. It can loop on terms that have a perfectly good normal form. Divergent terms are capped at `blc-max-steps` reductions. After this, `blc-eval` signals `"no normal form within step bound"` rather than hanging.
 
 The reducer implements De Bruijn `shift`/`subst` directly; a single beta
 contraction of `(app (lam B) N)` is
@@ -209,8 +194,7 @@ Evaluation — combinators reduce as expected:
                                                    ; => (lam (var 1))
 ```
 
-Normal-order in action — a divergent argument is discarded, not evaluated,
-so evaluation terminates (applicative order would loop forever):
+Here normal-order reduction discards a divergent argument rather than evaluating it, so evaluation terminates where applicative order would loop forever:
 
 <!-- doc-example: skip fragment: depends on `(require core.blc)`, shown earlier on this page, which is not repeated in this fence -->
 ```scheme

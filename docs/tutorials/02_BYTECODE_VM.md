@@ -42,8 +42,7 @@ eshkol> :quit
 Goodbye!
 ```
 
-Every expression is JIT-compiled to native code and executed. Definitions
-persist across evaluations — you can incrementally build up a program.
+Every expression is JIT-compiled to native code and executed. Definitions persist across evaluations. You can incrementally build up a program.
 
 ### Hot Reload
 
@@ -76,13 +75,13 @@ $ eshkol-run program.esk -o program
 $ ./program
 ```
 
-Add optimization:
+Add optimisation:
 
 ```bash
 $ eshkol-run program.esk -o program -O 2
 ```
 
-Optimization levels: 0 (none), 1 (basic), 2 (full), 3 (aggressive).
+Optimisation levels: 0 (none), 1 (basic), 2 (full), 3 (aggressive).
 
 ---
 
@@ -108,21 +107,15 @@ The `.eskb` file is a section-based binary container:
 
 The bytecode VM is a hybrid register+stack machine:
 
-- **64 core opcodes** — arithmetic, control flow, function calls, data structures
-- **555+ native call IDs** — builtins accessible from bytecode via `OP_NATIVE_CALL`
-- **Arena memory** — same OALR system as the native backend, zero GC
-- **Closure support** — first-class functions with captured environments
-- **Tail call optimization** — proper tail calls for unbounded recursion
+- **64 core opcodes**: arithmetic, control flow, function calls, data structures
+- **555+ native call IDs**: builtins accessible from bytecode via `OP_NATIVE_CALL`
+- **Arena memory**: same OALR system as the native backend, zero GC
+- **Closure support**: first-class functions with captured environments
+- **Tail call optimisation**: proper tail calls for unbounded recursion
 
 ### Runtime evaluation environments
 
-ESKB images emitted by the v1.4 writer carry optional top-level binding
-metadata. The VM rebuilds that environment on load, allowing `eval` with
-`interaction-environment` to resolve and mutate live user bindings, including
-boxed bindings. Older images remain loadable; they support literal and builtin
-evaluation but fail closed for source names whose metadata was not persisted.
-The supported persisted surface is the top-level interaction environment;
-nested lexical `eval` environments are not serialized and remain unsupported.
+ESKB images emitted by the v1.4 writer carry optional top-level binding metadata. The VM rebuilds that environment on load, allowing `eval` with `interaction-environment` to resolve and mutate live user bindings, including boxed bindings. Older images remain loadable. They support literal and builtin evaluation but fail closed for source names whose metadata was not persisted. The supported persisted surface is the top-level interaction environment. Nested lexical `eval` environments are not serialised and remain unsupported.
 
 ### Browser project files
 
@@ -200,13 +193,7 @@ Most features work in both backends. Key differences:
 | GPU acceleration | Yes (Metal/CUDA) | No |
 | XLA backend | Yes | No |
 
-API availability and differentiation algorithm are separate questions. The VM's
-gradient and Jacobian operators use forward carrier passes, while Hessians use
-higher-order seeded AD passes. The separate `reverse-gradient` operator records
-supported scalar arithmetic on a Wengert tape. These paths have their own
-operation and carrier limits; their presence does not establish general tensor
-reverse-mode parity or guarantee a diagnostic for every unsupported composition.
-The dispatch and implementations are in `lib/backend/vm_native.c`.
+API availability and differentiation algorithm are separate questions. The VM's gradient and Jacobian operators use forward carrier passes, while Hessians use higher-order seeded AD passes. The separate `reverse-gradient` operator records supported scalar arithmetic on a Wengert tape. These paths have their own operation and carrier limits. Their presence does not establish general tensor reverse-mode parity or guarantee a diagnostic for every unsupported composition. The dispatch and implementations are in `lib/backend/vm_native.c`.
 
 ---
 

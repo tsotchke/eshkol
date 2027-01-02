@@ -16,15 +16,9 @@ sources:
   - cmake/EshkolImageIO.cmake
   - exe/eshkol-repl.cpp
 ---
-# Upgrading to v1.4.0-connection
+# Upgrading to v1.4.1-connection
 
-What a program, a build or a contributor workflow meets as it moves across
-v1.3.4-evolve, v1.3.5-evolve, v1.3.6-evolve, and v1.4.0-connection. Sections
-1-9 record the v1.3.4-to-v1.3.5 changes; section 10 records v1.3.5-to-v1.3.6;
-section 11 records what v1.4.0-connection adds on top of v1.3.6-evolve. Each
-section states what is true now and what, if anything, to do about it. The
-complete list of changes is in [CHANGELOG.md](../CHANGELOG.md); the release
-summary is [RELEASE_NOTES.md](../RELEASE_NOTES.md).
+What a program, a build or a contributor workflow meets as it moves across v1.3.4-evolve, v1.3.5-evolve, v1.3.6-evolve, v1.4.0-connection, and v1.4.1-connection. Sections 1-9 record the v1.3.4-to-v1.3.5 changes, section 10 records v1.3.5-to-v1.3.6, section 11 records v1.3.6-to-v1.4.0, and section 12 records what v1.4.1-connection adds on top of v1.4.0-connection. Each section states what is true now and what, if anything, to do about it. The complete list of changes is in [CHANGELOG.md](../CHANGELOG.md), and the release summary is [RELEASE_NOTES.md](../RELEASE_NOTES.md).
 
 Every program on this page was run on the release compiler, on the JIT
 (`eshkol-run -r`) and as an AOT binary, with identical output.
@@ -42,6 +36,7 @@ Every program on this page was run on the release compiler, on the JIT
 9. [Contributors](#9-contributors)
 10. [Upgrading from v1.3.5-evolve to v1.3.6-evolve](#10-upgrading-from-v135-evolve-to-v136-evolve)
 11. [Upgrading from v1.3.6-evolve to v1.4.0-connection](#11-upgrading-from-v136-evolve-to-v140-connection)
+12. [Upgrading from v1.4.0-connection to v1.4.1-connection](#12-upgrading-from-v140-connection-to-v141-connection)
 
 ## 1. The type checker sees more of your program
 
@@ -120,9 +115,7 @@ interval and Taylor-model modules:
 3
 ```
 
-An argument with nothing in common with the seed, such as a string passed to a
-parameter seeded with `0`, is still reported. Nothing to do, unless you had
-added an annotation or a `the` only to silence one of these warnings; it can go.
+An argument with nothing in common with the seed, such as a string passed to a parameter seeded with `0`, is still reported. There is nothing to do unless you had added an annotation or a `the` only to silence one of these warnings. It can go.
 
 ## 3. A procedure variable means its current value
 
@@ -150,15 +143,9 @@ procedure's name all behave that way.
 12
 ```
 
-**What to do.** A program that relied on `map`, `apply` or `derivative` using a
-procedure's first binding after a reassignment gets the current one; bind the
-first procedure to its own name if that is what you meant. Bindings that are
-never reassigned keep direct calls, so this costs nothing where nothing
-changes. See [the binding reference](reference/language/binding-mutation-and-scope.md#procedure-bindings-that-change).
+**What to do.** A program that relied on `map`, `apply` or `derivative` using a procedure's first binding after a reassignment gets the current one. Bind the first procedure to its own name if that is what you meant. Bindings that are never reassigned keep direct calls, so this costs nothing where nothing changes. See [the binding reference](reference/language/binding-mutation-and-scope.md#procedure-bindings-that-change).
 
-A user procedure may share its name with a C math library routine (`exp`,
-`log`, `tanh`, ...) and with the tensor activations that use one; both work in
-the same program, in either order.
+A user procedure may share its name with a C math library routine (`exp`, `log`, `tanh`, ...) and with the tensor activations that use one. Both work in the same program, in either order.
 
 ## 4. Differentiation
 
@@ -205,17 +192,8 @@ The complete AD support matrix, including nesting, is
 
 ## 5. Language and error behavior
 
-- **Arity is checked as an error.** A call with too few or too many arguments
-  raises a catchable arity condition on native and VM. This includes an
-  `apply` call that spreads too many values into a fixed-arity procedure.
-  Check calls that previously depended on an ignored argument or an implicit
-  value; catch the condition with `guard` when the call is intentionally
-  dynamic.
-- **Macros use hygienic lexical bindings.** `syntax-rules` renames introduced
-  binders consistently. A local binding shadows a builtin with the same
-  spelling, including names that have specialized lowering. Remove any
-  workaround that depends on accidental capture; use an explicit parameter
-  when a macro needs a caller binding.
+- **Arity is checked as an error.** A call with too few or too many arguments raises a catchable arity condition on native and VM. This includes an `apply` call that spreads too many values into a fixed-arity procedure. Check calls that previously depended on an ignored argument or an implicit value. Catch the condition with `guard` when the call is intentionally dynamic.
+- **Macros use hygienic lexical bindings.** `syntax-rules` renames introduced binders consistently. A local binding shadows a builtin with the same spelling, including names that have specialised lowering. Remove any workaround that depends on accidental capture. Use an explicit parameter when a macro needs a caller binding.
 - **The empty-list pattern matches only the empty list.** A `syntax-rules`
   pattern `()` no longer matches a one-element list such as `(x)`. Add the
   intended one-element pattern if a macro accepted both shapes.
@@ -223,12 +201,7 @@ The complete AD support matrix, including nesting, is
   `begin`, including one emitted by a macro or nested in a top-level
   `with-region`, bind at the program level on native and VM. Rename a binding
   if it previously depended on being scoped to that `begin`.
-- **Number input follows one R7RS grammar.** Program literals, `read`, and
-  `string->number` recognize the same rectangular and polar complex forms,
-  radix and exactness prefixes, and rational parts. `string->number` accepts
-  radices 2, 8, 10, and 16. Invalid exactness requests return `#f` through
-  `string->number` and raise in program source or `read`; audit data files that
-  relied on a formerly accepted nonstandard spelling or radix.
+- **Number input follows one R7RS grammar.** Program literals, `read`, and `string->number` recognise the same rectangular and polar complex forms, radix and exactness prefixes, and rational parts. `string->number` accepts radices 2, 8, 10, and 16. Invalid exactness requests return `#f` through `string->number` and raise in program source or `read`. Audit data files that relied on a formerly accepted nonstandard spelling or radix.
 - **Caught conditions do not write to stderr.** A `guard` handler owns its
   condition. If a program parsed the runtime's former stderr line after a
   caught error, log the condition explicitly in the handler. An uncaught
@@ -263,9 +236,7 @@ rules.
   it is the system default, select a supported one (`CC=gcc-13 CXX=g++-13`, or
   Clang 21). See
   [Supported host compilers](platform/BUILD_NOTES.md#supported-host-compilers).
-- **`roundeven`.** Scheme `round` is ties-to-even. Where the platform C library
-  lacks the C23 `roundeven`, the runtime supplies it; the configure step prints
-  which one is used.
+- **`roundeven`.** Scheme `round` is ties-to-even. Where the platform C library lacks the C23 `roundeven`, the runtime supplies it. The configure step prints which one is used.
 - **Python bindings.** The extension requires the Python *development*
   component (headers and the embedding library), not only the interpreter, and
   on ELF platforms the build makes the archives it links position-independent
@@ -398,14 +369,7 @@ What a program, a build or a contributor workflow written against
 v1.3.6-evolve meets on v1.4.0-connection. The complete list is the
 `[1.4.0-connection]` section of [CHANGELOG.md](../CHANGELOG.md).
 
-- **Linear network, TLS, and Unix-domain socket handles (`core.net`,
-  `core.io.event_loop`, `core.http`, `core.ws`).** TCP/UDP sockets, Unix domain
-  sockets, OpenSSL TLS sessions (Linux and macOS), and HTTP/WebSocket handlers
-  run on the shipped event loop under static linear resource ownership. Every
-  handle must be explicitly closed or transferred; leaving a linear handle
-  unconsumed or using it twice is rejected at compile time. Existing HTTP code
-  that did not use `core.net` linear handles continues to run unchanged.
-  Windows sockets and Windows Schannel TLS are planned for v1.4.1.
+- **Linear network, TLS, and Unix-domain socket handles (`core.net`, `core.io.event_loop`, `core.http`, `core.ws`).** TCP/UDP sockets, Unix domain sockets, OpenSSL TLS sessions (Linux and macOS), and HTTP/WebSocket handlers run on the shipped event loop under static linear resource ownership. Every handle must be explicitly closed or transferred. Leaving a linear handle unconsumed or using it twice is rejected at compile time. Existing HTTP code that did not use `core.net` linear handles continues to run unchanged. Windows sockets and Windows Schannel TLS are planned for v1.4.1.
 - **Agent runtime streaming SSE, structured subprocesses, and WAL persistence.**
   Streaming SSE client/server endpoints, structured subprocess ownership
   cleanup, and durable write-ahead-logged (WAL) agent memory are available in
@@ -442,6 +406,42 @@ v1.3.6-evolve meets on v1.4.0-connection. The complete list is the
 - **Standalone Embedding SDK remains v1.4.1.** Projects embedding Eshkol from
   C/C++ via CMake should continue following [BUILD_INTEGRATION.md](BUILD_INTEGRATION.md)
   until the packaged `libeshkol` Embedding SDK ships in v1.4.1.
+
+## 12. Upgrading from v1.4.0-connection to v1.4.1-connection
+
+What a program, a build, or an embedding consumer written against
+v1.4.0-connection meets on v1.4.1-connection. The full change list is the
+`[1.4.1-connection]` section of [CHANGELOG.md](../CHANGELOG.md).
+
+- **OALR Object Memory ABI v2 is now the default (`ESHKOL_MEMORY_ABI_V2=ON`, ADR-0012 Stages 0–6).**
+  Heap objects now use 32-byte, 16-byte-aligned headers with startup-verified
+  layout descriptors (`eshkol_layout_verify_startup()`). Recompile cached
+  `.eskb` bytecode artefacts and native `.o` objects produced by v1.4.0: the
+  VM and persistence layer reject cross-ABI `.eskb` / knowledge-base payloads
+  fail-closed rather than misreading header offsets. Inspect the active ABI
+  with `eshkol-run --abi-fingerprint`. If a downstream build needs the legacy
+  8-byte header during migration, pass `-DESHKOL_MEMORY_ABI_V2=OFF` at CMake
+  configure time.
+- **Packaged C/C++ Embedding SDK (`Eshkol::ffi` and `Eshkol::eshkol`).**
+  Installing Eshkol (`cmake --install <build> --prefix <prefix>`) now exports
+  public headers, `EshkolConfig.cmake`, `EshkolFfiLink.cmake`, and the static
+  runtime/FFI archive closure so downstream CMake projects consume
+  `find_package(Eshkol REQUIRED)` and link `Eshkol::ffi` directly without
+  vendoring the Eshkol source tree.
+- **Executable MIR & zero-LLVM ISO C11 AOT build (`-DESHKOL_ENABLE_LLVM=OFF`, ADR-0067).**
+  Environments without LLVM can configure with `-DESHKOL_ENABLE_LLVM=OFF` to
+  build `eshkol-portable` (`--compile-c11`, `--mir-run`) and the bytecode VM
+  from a standard C11/C++20 toolchain. Standard builds keep LLVM enabled by
+  default and add `--emit-mir` / `--emit-c11` on `eshkol-run`.
+- **Introspective offline CLI and REPL documentation.**
+  `eshkol-run` now provides `--describe`, `--doc <name>`, `--doc-search <query>`,
+  `--spec <topic|list>`, `--doc-pack-hash`, and `--json`, generated directly
+  from `tests/coverage/language_surface.json` (`1,840` declared constructs,
+  `1,144` builtins, `1,097` VM-table builtins). Contributors who add or rename
+  builtins must regenerate `language_surface.json` (`scripts/gen_language_surface.py`),
+  the embedded CLI doc pack (`scripts/gen_cli_doc_pack.py`), and `docs/api/`
+  (`scripts/gen_api_docs.py`).
+- **Stricter cross-engine parity and linker error propagation.** `eshkol-run -r -n` now propagates fatal link errors instead of falling back to JIT. `(symbol? '?x)` returns `#f` consistently across JIT, AOT, VM, and WASM (`(logic-var? '?x)` is `#t`). `(apply values ...)` and first-class `values`/`call-with-values` work uniformly across all four engines. Lexical bindings of `owned`, `move`, and `match` shadow the built-in forms.
 
 Troubleshooting steps are collected in
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md); the full change list is

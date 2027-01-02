@@ -20,18 +20,9 @@
 
 **Current Release:** v1.4.0-connection (2026-12-04). See [`../../RELEASE_NOTES.md`](../../RELEASE_NOTES.md) for the release record.
 
-v1.4.0-connection is the systems profile of the language: linear networking with
-TLS, HTTP/1.1, WebSocket and Server-Sent Events; a write-ahead log with atomic
-persistence; collective parallel operations; subprocess sandboxing;
-shared-library tail transfer; WebGPU browser VM dispatch (ADR-0029) with a
-457KB site WASM and 1927KB VM WASM; and exact-rational tensors. The surface
-counts 1,702 total language constructs and 1,144 builtins, with a 1,007-row VM
-parity manifest (1,007 vm-supported, 0 native-only-justified, 0 gap). The
-release also carries the full mathematics programme and 395 top-level
-machine-checked Lean 4.12.0 theorems across 12 standalone proof files
-(0 `sorry`, 0 custom axioms), plus 86 verified examples.
+v1.4.0-connection is the systems profile of the language: linear networking with TLS, HTTP/1.1, WebSocket and Server-Sent Events; a write-ahead log with atomic persistence; collective parallel operations; subprocess sandboxing; shared-library tail transfer; WebGPU browser VM dispatch (ADR-0029) with a 457KB site WASM and 1927KB VM WASM; and exact-rational tensors. The surface counts 1,702 total language constructs and 1,144 builtins, with a 1,007-row VM parity manifest (1,007 vm-supported, 0 native-only-justified, 0 gap). The release also carries the full mathematics programme and 395 top-level machine-checked Lean 4.12.0 theorems across 12 standalone proof files (0 `sorry`, 0 custom axioms), plus 86 verified examples.
 
-The remainder of this document is organised as: (1) a recap of features delivered across the shipped lines (`v1.0-foundation`, `v1.1-accelerate`, `v1.2-scale`/`v1.2.1-scale`, the `v1.3-evolve` series, and `v1.4.0-connection`); (2) the forward roadmap for `v1.4.1` and beyond; and (3) long-term vision items that remain research-scope.
+The remainder of this document is organised as (1) a recap of features delivered across the shipped lines (`v1.0-foundation`, `v1.1-accelerate`, `v1.2-scale`/`v1.2.1-scale`, the `v1.3-evolve` series, and `v1.4.0-connection`), (2) the forward roadmap for `v1.4.1` and beyond, and (3) long-term vision items that remain research-scope.
 
 ---
 
@@ -82,7 +73,7 @@ The remainder of this document is organised as: (1) a recap of features delivere
 - 5-phase compilation: macro expansion → parsing → type checking → LLVM IR → optimization
 - AOT compiler (`eshkol-run`) and JIT REPL (`eshkol-repl`)
 - Function cache for lambda deduplication
-- Tail call optimization
+- Tail call optimisation
 
  **Standard Library**
 - List operations (map, filter, fold, take, drop, zip, etc.)
@@ -190,8 +181,7 @@ v1.4.0-connection systems profile.
 
 ### v1.4.5-accelerate — the device runtime (PLANNED)
 
-The full accelerator story (XLA device runtime); accelerator development may
-run in parallel with v1.4.1 but publishes after it.
+v1.4.5 carries the full accelerator story: the XLA device runtime. Accelerator development may run in parallel with v1.4.1 but publishes after it.
 
 ### v1.5.0-intelligence (PLANNED)
 
@@ -201,7 +191,7 @@ forward work beyond v1.4.0-connection and are not part of the current release.
 ### Research track
 
 **Bytecode VM as transformer**
-- Stage 3 of the VM memory-ops → weight-matrix programme: lift the remaining 24 of 26 delegated opcodes into analytic weight constructions; raise `d_model` from 128 to 256; add Layers 6/7. See [`VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md`](VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md).
+- Stage 3 of the VM memory-ops → weight-matrix programme will lift the remaining 24 of 26 delegated opcodes into analytic weight constructions, raise `d_model` from 128 to 256, and add Layers 6/7. See [`VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md`](VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md).
 
 ---
 
@@ -211,14 +201,14 @@ forward work beyond v1.4.0-connection and are not part of the current release.
 
 **Numerical Libraries** (Beyond v1.3)
 - Differential equation solvers (ODE, PDE, SDE)
-- Optimization algorithms (BFGS, L-BFGS, Adam, etc.)
+- Optimisation algorithms (BFGS, L-BFGS, Adam, etc.)
 - Monte Carlo methods (MCMC, Hamiltonian MC)
 - Signal processing (FFT, filtering, wavelets)
 - Statistical distributions and sampling
 
-**Visualization**
+**Visualisation**
 - 2D plotting via OpenGL/Metal
-- 3D scientific visualization
+- 3D scientific visualisation
 - Interactive notebooks (Jupyter-style)
 - Real-time data streaming
 
@@ -228,9 +218,9 @@ forward work beyond v1.4.0-connection and are not part of the current release.
 - High-level layer API (Dense, Conv2D, LSTM)
 - Automatic model parallelism
 - Distributed training (multi-GPU, multi-node)
-- Model serialization and deployment
+- Model serialisation and deployment
 
-**Specialized Algorithms**
+**Specialised Algorithms**
 - Bayesian inference (variational, MCMC)
 - Reinforcement learning primitives
 - Meta-learning and few-shot learning
@@ -321,7 +311,7 @@ Eshkol development is open to contributions. Priority areas:
 - Performance benchmarking
 
 **Advanced contributions:**
-- LLVM optimization passes
+- LLVM optimisation passes
 - Type system enhancements
 - GPU backend development
 - FFI bindings for popular libraries

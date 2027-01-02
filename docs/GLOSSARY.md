@@ -73,13 +73,10 @@ type checker's ownership analysis. [Type system](breakdown/TYPE_SYSTEM.md#owners
 `call-with-…` form, which closes the handle on normal return and on a raise
 without transferring ownership. [API reference](API_REFERENCE.md#sockets--tls)
 
-**Builtin.** A procedure provided by the compiler and runtime rather than a
-library module; the count is taken from `tests/coverage/language_surface.json`.
+**Builtin.** A procedure provided by the compiler and runtime rather than a library module. The count is taken from `tests/coverage/language_surface.json`.
 [Language reference](reference/language/INDEX.md)
 
-**Bytecode VM.** Eshkol's second execution engine, which runs compiled ESKB
-bytecode; it is used by the browser REPL and embedded profiles and is checked
-against the native engine for parity. [Bytecode VM](breakdown/BYTECODE_VM.md)
+**Bytecode VM.** Eshkol's second execution engine runs compiled ESKB bytecode. It is used by the browser REPL and embedded profiles and is checked against the native engine for parity. [Bytecode VM](breakdown/BYTECODE_VM.md)
 
 ## C
 
@@ -109,8 +106,7 @@ called through it. [Architecture](ESHKOL_V1_ARCHITECTURE.md)
 barrier across ranks over sockets, reduced in rank order so the same inputs give
 the same bits on every run. [Feature matrix](FEATURE_MATRIX.md#connection--systems-v140-connection)
 
-**Completion oracle.** The set of criteria in `.icc/completion-oracles.yaml`
-that a release target must meet; each criterion is graded from evidence.
+**Completion oracle.** The criteria in `.icc/completion-oracles.yaml` that a release target must meet. Each criterion is graded from evidence.
 [Release process](platform/RELEASE_PROCESS.md)
 
 **Connection handle.** A socket, TLS session or HTTP server as a tracked runtime
@@ -127,8 +123,7 @@ acceptable. [Type system](breakdown/TYPE_SYSTEM.md#the-type-relation)
 **Construct.** One entry of the language surface: a special form, builtin or
 syntax the coverage gate must see executed. [Test coverage](TEST_COVERAGE.md)
 
-**Continuation.** The rest of a computation captured as a value by `call/cc`;
-Eshkol's continuations are re-entrant and multi-shot. [Continuations](reference/language/continuations.md)
+**Continuation.** The rest of a computation captured as a value by `call/cc`. Eshkol's continuations are re-entrant and multi-shot. [Continuations](reference/language/continuations.md)
 
 **Custom VJP.** A user-supplied vector-Jacobian product that tells reverse-mode
 AD how to differentiate through an operation. [AD tape](reference/stdlib/ad_tape.md)
@@ -138,8 +133,7 @@ AD how to differentiate through an operation. [AD tape](reference/stdlib/ad_tape
 **DBSP.** Incremental dataflow over Z-sets, in which a query updates its answer
 from changes rather than recomputing. [DBSP](reference/stdlib/dbsp.md)
 
-**Deep walk.** Evacuating an object together with everything it points to when
-it leaves a region; heap subtypes are marked `[DEEPWALK]` or `[LEAF]`.
+**Deep walk.** Evacuating an object together with everything it points to when it leaves a region. Heap subtypes are marked `[DEEPWALK]` or `[LEAF]`.
 [Memory management](breakdown/MEMORY_MANAGEMENT.md)
 
 **Differential testing.** Running the same program on two engines, or against a
@@ -179,13 +173,9 @@ arena when the region ends. [Memory management](breakdown/MEMORY_MANAGEMENT.md)
 states what is true now and carries no release narrative.
 [Writing documentation](DOCUMENTATION.md#3-evergreen-wording)
 
-**Evidence path.** A directory where a gate writes or reads its trace records
-(`TRACE_DIR`, `ICC_TRACE_DIR`); a relative value is relative to the repository
-root. [Release process](platform/RELEASE_PROCESS.md)
+**Evidence path.** A directory where a gate writes or reads its trace records (`TRACE_DIR`, `ICC_TRACE_DIR`). A relative value is relative to the repository root. [Release process](platform/RELEASE_PROCESS.md)
 
-**Exactness.** Whether a number is exact (integer, rational) or inexact
-(floating point); Eshkol preserves exactness through arithmetic and, where
-possible, through differentiation. [Numeric tower](reference/language/numeric-tower.md)
+**Exactness.** A number can be exact (integer, rational) or inexact (floating point). Eshkol preserves exactness through arithmetic and, where possible, through differentiation. [Numeric tower](reference/language/numeric-tower.md)
 
 ## F
 
@@ -214,9 +204,7 @@ dynamic and a mismatch is a warning unless `--strict-types` is given.
 
 ## H
 
-**Heap subtype.** The kind of a heap-allocated object (bignum, rational,
-closure, tensor, ...), recorded in its header; all subtypes are defined in one
-place. [Type system](breakdown/TYPE_SYSTEM.md)
+**Heap subtype.** The kind of a heap-allocated object (bignum, rational, closure, tensor, ...) recorded in its header, with all subtypes defined in one place. [Type system](breakdown/TYPE_SYSTEM.md)
 
 **High-risk construct.** A language construct the parity gate weights
 separately because a divergence there is most likely to change an answer.
@@ -234,9 +222,7 @@ integers. [i128](reference/language/i128.md)
 grades documentation claims, architecture invariants and release readiness.
 [Contributing](../CONTRIBUTING.md)
 
-**Import glue.** The JavaScript functions a WebAssembly build imports from its
-host; Eshkol generates the flat-AD part from one source and checks it for
-freshness. [Web platform](breakdown/WEB_PLATFORM.md)
+**Import glue.** The JavaScript functions a WebAssembly build imports from its host. Eshkol generates the flat-AD part from one source and checks it for freshness. [Web platform](breakdown/WEB_PLATFORM.md)
 
 **Inferred slot.** A variable whose type the checker infers from what flows into
 it: a named-`let` parameter, a `do` variable, a recursive procedure's result.
@@ -293,9 +279,7 @@ not change its answer does not. [Testing](TESTING.md)
 **Multi-shot continuation.** A continuation that can be resumed more than once.
 [Continuations](reference/language/continuations.md)
 
-**musttail.** The LLVM marker that guarantees a tail call reuses its frame;
-Eshkol uses it where the target allows and the tail-transfer dispatcher
-elsewhere. [Tail calls](reference/language/tail-calls.md)
+**musttail.** The LLVM marker that guarantees a tail call reuses its frame. Eshkol uses it where the target allows and the tail-transfer dispatcher elsewhere. [Tail calls](reference/language/tail-calls.md)
 
 ## N
 
@@ -375,13 +359,10 @@ to a bounded length and decided rather than estimated (ADR-0017).
 an admission ticket and the stream's own deadline, with explicit cleanup.
 [API reference](API_REFERENCE.md#http-websocket--server-sent-events)
 
-**Sheaf.** Data assigned to the pieces of a site that agrees on overlaps;
-`core.sheaf` computes its cohomology by Cech descent.
+**Sheaf.** Data assigned to the pieces of a site that agrees on overlaps. `core.sheaf` computes its cohomology by Cech descent.
 [Mathematics guide](guide/MATHEMATICS.md)
 
-**Silent-wrong.** A wrong value, derivative or memory outcome produced with no
-diagnostic and a zero exit status; an open silent-wrong ledger entry blocks a
-release. [Contributing](../CONTRIBUTING.md)
+**Silent-wrong.** A wrong value, derivative or memory outcome produced with no diagnostic and a zero exit status. An open silent-wrong ledger entry blocks a release. [Contributing](../CONTRIBUTING.md)
 
 **Site.** A finite category with a Grothendieck topology — the covers over which
 a sheaf is defined. [Mathematics guide](guide/MATHEMATICS.md)
@@ -402,9 +383,7 @@ code is generated. [`eshkol-run`](reference/runtime/eshkol-run.md)
 
 ## T
 
-**Subprocess confinement.** Launching a subprocess under Darwin Seatbelt or
-Linux seccomp with Landlock; a platform offering no confinement mechanism
-refuses the launch rather than running unconfined.
+**Subprocess confinement.** Launching a subprocess under Darwin Seatbelt or Linux seccomp with Landlock. A platform offering no confinement mechanism refuses the launch rather than running unconfined.
 [Feature matrix](FEATURE_MATRIX.md#connection--systems-v140-connection)
 
 **Tagged value.** The runtime representation of every Eshkol value: a type tag,
@@ -413,12 +392,9 @@ flags and a payload. [Type system](breakdown/TYPE_SYSTEM.md#tagged-value-represe
 **Tail-transfer dispatcher.** The portable lowering of mutual tail calls on
 targets where `musttail` cannot be used. [Tail calls](reference/language/tail-calls.md)
 
-**TLS session.** An encrypted connection from `core.tls`, created from a
-client or server context and closed with `tls-session-close`; `tls-available?`
-reports whether a build carries TLS at all. [API reference](API_REFERENCE.md#sockets--tls)
+**TLS session.** An encrypted connection from `core.tls`, created from a client or server context and closed with `tls-session-close`. `tls-available?` reports whether a build carries TLS at all. [API reference](API_REFERENCE.md#sockets--tls)
 
-**Topos.** A category behaving like a universe of sets; `core.topos` builds the
-presheaf topos over a site and decides its internal language.
+**Topos.** A category behaving like a universe of sets. `core.topos` builds the presheaf topos over a site and decides its internal language.
 [Mathematics guide](guide/MATHEMATICS.md)
 
 **Tape.** The record of operations that reverse-mode AD replays backwards.
@@ -469,5 +445,4 @@ framing for text and binary payloads.
 
 ## Z
 
-**Z-set.** A collection whose elements carry integer weights, so insertions and
-deletions are both changes; the data type of DBSP. [DBSP](reference/stdlib/dbsp.md)
+**Z-set.** A collection whose elements carry integer weights, so that insertions and deletions are both changes. This is the data type of DBSP. [DBSP](reference/stdlib/dbsp.md)

@@ -15,24 +15,15 @@ sources:
 
 Eshkol's correctness is defended by two layers of automated tests:
 
-1. **Functional gates** — shell-driven suites in `scripts/` that build the
+1. **Functional gates**: shell-driven suites in `scripts/` that build the
    compiler and run corpora of `.esk` programs under both execution paths
    (`-r` JIT and AOT). The flagship is the **SICP full-book gate**.
-2. **Adversarial harnesses** — the permanent pillars introduced in
+2. **Adversarial harnesses**: the permanent pillars introduced in
    v1.3.0-evolve and extended since, whose job is to *find* bugs, not just
-   confirm known-good behavior. Each emits [ICC](https://github.com/tsotchke) trace events that a
+   confirm known-good behaviour. Each emits [ICC](https://github.com/tsotchke) trace events that a
    readiness oracle consumes, so a green release requires them to pass.
 
-Every root-cause fix ships with a dedicated regression gate wired into the
-readiness oracle. The gates of this kind include, since v1.3.4:
-`iter_scope_partial_reclaim` (resident-loop flat RSS with persistent mutation),
-`resident_longrun_flat` (SW-57: the same claim measured at two tick horizons and
-gated on the *slope*, on the arena's exact byte counter rather than peak RSS —
-see `tests/memory/resident_longrun_flat_gate.sh`),
-`parallel_map_scope_reclaim_race` (deterministic + ThreadSanitizer-clean
-`parallel-map`), the 25-check gradient-through-callable suite, the Ozaki-II
-exact/fast GEMM correctness gates, `i128` native+VM parity, and the
-`31_tensor_matmul` VM-parity corpus.
+Every root-cause fix ships with a dedicated regression gate wired into the readiness oracle. The gates of this kind include, since v1.3.4: `iter_scope_partial_reclaim` (resident-loop flat RSS with persistent mutation), `resident_longrun_flat` (SW-57: the same claim measured at two tick horizons and gated on the *slope*, on the arena's exact byte counter rather than peak RSS, see `tests/memory/resident_longrun_flat_gate.sh`), `parallel_map_scope_reclaim_race` (deterministic + ThreadSanitizer-clean `parallel-map`), the 25-check gradient-through-callable suite, the Ozaki-II exact/fast GEMM correctness gates, `i128` native+VM parity, and the `31_tensor_matmul` VM-parity corpus.
 
 Since v1.3.5 the set also includes the assurance-gate family (every
 `scripts/check_*.py` and `scripts/gate_*.py`, each with its own `--self-test`),
@@ -59,7 +50,7 @@ gate (`scripts/check_surface_counts.py`), the changelog completeness gate
 gate (`scripts/check_doc_front_matter.py`), and the release invariant probes
 (`scripts/run_release_invariant_probes.sh`). Each is described below.
 
-All harnesses honor the `BUILD_DIR` environment variable (default `build/`), so
+All harnesses honour the `BUILD_DIR` environment variable (default `build/`), so
 you can point them at any built tree:
 
 ```bash
@@ -100,12 +91,7 @@ It writes `scripts/icc_traces/ctest_gate.jsonl`: one `kind:"ctest"` event per
 test, one per named **group**, the `ctest_suite_green` roll-up, and the
 canonical `kind:"test_result"` events the ICC architecture invariants read.
 
-A *group* is a regex over test names with its own roll-up event, so one
-criterion gates a whole pillar and stays correct as tests are added to it. The
-groups are declared in `CTEST_GATE_GROUPS` at the top of the script. **A group
-whose regex matches no configured test is reported `ABSENT` and fails the
-gate** — a pillar cannot quietly stop being covered because its tests were
-renamed or configured out.
+A *group* is a regex over test names with its own roll-up event, so one criterion gates a whole pillar and stays correct as tests are added to it. The groups are declared in `CTEST_GATE_GROUPS` at the top of the script. **A group whose regex matches no configured test is reported `ABSENT` and fails the gate** (a pillar cannot quietly stop being covered because its tests were renamed or configured out).
 
 To gate a new pillar: give it CTest entries with a shared name prefix, add one
 `CTEST_GATE_GROUPS` line, and add one `runtime_event` criterion with
@@ -113,11 +99,7 @@ To gate a new pillar: give it CTest entries with a shared name prefix, add one
 
 ### Oracle binding gate
 
-`scripts/check_oracle_bindings.py` is the source-level companion to the CTest
-gate. It extracts registered test names and labels from `CMakeLists.txt`,
-`cmake/**/*.cmake` and `tests/**/CMakeLists.txt`, then fails if an oracle action's `ctest -R` or
-`ctest -L` selector matches nothing. It also checks that script paths named by
-oracle actions exist; directly invoked scripts must be executable.
+`scripts/check_oracle_bindings.py` serves as the source-level companion to the CTest gate. It extracts registered test names and labels from `CMakeLists.txt`, `cmake/**/*.cmake` and `tests/**/CMakeLists.txt`, then fails if an oracle action's `ctest -R` or `ctest -L` selector matches nothing. The tool also checks that script paths named by oracle actions exist. Directly invoked scripts must be executable.
 
 Run it without building the compiler:
 
@@ -139,7 +121,7 @@ Eight criteria are wired this way (since v1.3.4). Five read CTest directly — t
 harnesses that judge the same cut: `vm_surface_regression_suite` (kind
 `vm_surface`), `vm_parity_gate` (kind `vm_parity`) and `event_loop_works`
 (kind `eshkol_smoke`). Publication requires independent final-source release
-evidence of <!-- release-record:ctest -->CTest **1,931/1,931**<!-- /release-record -->; the
+evidence of <!-- release-record:ctest -->CTest **1,936/1,936**<!-- /release-record -->; the
 value-position and compound-accessor regression is green. Superseded CTest
 figures that older documents quote: 541/541 and 198/198, each measured on an
 earlier commit; and 183/183, superseded by 190/190 for the v1.3.4-evolve cut
@@ -177,15 +159,7 @@ criterion green. The AOT lane checks 50 assertions, including cycle rejection
 at construction and after mutation, and compiles the Bell export example.
 The compiler-free driver self-test rejects eight deliberately invalid results.
 
-The independent `quantum_circuit_export_qiskit_oracle` lane is enabled by
-`ESHKOL_QUANTUM_CIRCUIT_QISKIT_ORACLE=ON`. It requires the documented Python
-extras and fails if they are missing. It covers 25 gate kinds and 134 exports,
-including 100 deterministic generated circuits, with parser, operator,
-statevector and measurement/reset checks. Its separate
-`quantum-circuit-interoperability` oracle consumes the executed CTest event;
-it is not a dependency of default compiler readiness. The
-[static circuit reference](reference/stdlib/quantum_circuit.md) gives commands,
-tolerances and scope. Neither lane executes quantum hardware.
+The independent `quantum_circuit_export_qiskit_oracle` lane is enabled by `ESHKOL_QUANTUM_CIRCUIT_QISKIT_ORACLE=ON`. It requires the documented Python extras and fails if they are missing. It covers 25 gate kinds and 134 exports, including 100 deterministic generated circuits, with parser, operator, statevector and measurement/reset checks. Its separate `quantum-circuit-interoperability` oracle consumes the executed CTest event. It is not a dependency of default compiler readiness. The [static circuit reference](reference/stdlib/quantum_circuit.md) gives commands, tolerances and scope. Neither lane executes quantum hardware.
 
 ### ABI semantic inventory dependency
 
@@ -241,18 +215,11 @@ Trace: `scripts/icc_traces/v14_nlab_conformance.jsonl`.
 
 ## The five adversarial harnesses
 
-The ICC oracle wiring for every pillar lives in
-`.icc/completion-oracles.yaml`; the per-harness CI census (what runs per-PR,
-what is nightly, what needs special hardware, and what is deliberately
-unwired) is `docs/design/PILLAR_CI_INVENTORY.md`.
+The ICC oracle wiring for every pillar lives in `.icc/completion-oracles.yaml`. The per-harness CI census, which covers what runs per-PR, what is nightly, what needs special hardware, and what is deliberately unwired, is `docs/design/PILLAR_CI_INVENTORY.md`.
 
 ### P1 — Multi-path differential harness + fuzzer
 
-**What:** Eshkol has several execution paths that must agree on every
-deterministic program: identical program + identical input must produce an
-identical (exit code, normalized stdout) on every axis — `jit`, `jit-nocache`
-(`ESHKOL_JIT_CACHE=0`), `aot-o0`, and `aot-o2`. Any divergence is a bug by
-definition, so no external oracle is needed.
+**What:** Eshkol has several execution paths that must agree on every deterministic program: identical program plus identical input must produce an identical exit code and normalised stdout on every axis. The axes are `jit`, `jit-nocache` (`ESHKOL_JIT_CACHE=0`), `aot-o0`, and `aot-o2`. Any divergence is a bug by definition, so no external oracle is needed.
 
 ```bash
 # Run the curated corpus across all native axes
@@ -268,10 +235,7 @@ Trace: `scripts/icc_traces/differential_fuzz.jsonl` (`kind=differential_smoke`).
 
 ### P2 — Feature-pair edge matrix
 
-**What:** generates programs that *compose* pairs of language features (AD ×
-closures, `set!` × TCO, quasiquote × match, …) and classifies each probe under
-both `-r` and AOT as `PASS`, `ASSERT-FAIL` (wrong value — a compiler bug),
-`CRASH`, `COMPILE-ERR`, or `HANG`.
+**What:** generates programs that *compose* pairs of language features (AD × closures, `set!` × TCO, quasiquote × match, …) and classifies each probe under both `-r` and AOT as `PASS`, `ASSERT-FAIL` (wrong value, a compiler bug), `CRASH`, `COMPILE-ERR`, or `HANG`.
 
 ```bash
 BUILD_DIR=build scripts/run_edge_matrix.sh
@@ -324,30 +288,14 @@ For v1.4.0-connection, release qualification requires
 The release workflow rechecks parity at the final SHA. The v1.3.5-evolve
 differential passed 388 checks and the v1.3.6-evolve preparation snapshot
 recorded 411/411. The current manifest has **1,007 rows — 1,007
-`vm-supported`, 0 `native-only-justified`, 0 `gap`** (zero-waiver parity); verified behavioral divergences are
+`vm-supported`, 0 `native-only-justified`, 0 `gap`** (zero-waiver parity); verified behavioural divergences are
 explicit `gap` rows with reproducible programs under `tests/vm_parity/found/`.
 Superseded figures that older documents quote: 338/338 (the 2026-09-11
 documentation cut) and 188/188 (commit `afbaaf5b`); 184/184 is superseded by
 188/188, because it counted the corpus differential rather than the full
 manifest gate.
 
-**Engine differential floors are exact.** `scripts/run_engine_parity_coverage.py`
-measures how many language-surface constructs have differential evidence
-(native and VM both ran the program and agreed) and grades the result against
-the floors in `tests/vm_parity/ENGINE_PARITY_BASELINE.json`. Each floor is
-stored as its integer counts (`differential_floor_numerator` /
-`differential_floor_denominator`, and the `high_risk_` pair) beside the
-unrounded float they divide to. `scripts/check_engine_parity_threshold.py`
-defines `exact_fraction()` and `record_fraction()`, the coverage runner
-imports them, and every comparison is a `fractions.Fraction` comparison
-(integer cross-multiplication, no epsilon). A float that disagrees with its
-own counts is rejected as a malformed baseline, as is a floor above the
-corpus ceiling; a baseline or trace that carries only floats is read at the
-float's exact binary value. Failure messages print counts, for example
-`154/473 (32.56%)`. The recorded floors are 321/1,139 overall and 155/473
-high-risk, with 5 dispositioned divergent programs and 215 programs that ran
-clean on both engines. `check_engine_parity_threshold.py --self-test` runs in
-the `assurance-gates` CI job (since v1.3.5).
+**Engine differential floors are exact.** `scripts/run_engine_parity_coverage.py` measures how many language-surface constructs have differential evidence where native and VM both ran the program and agreed, then grades the result against the floors in `tests/vm_parity/ENGINE_PARITY_BASELINE.json`. Each floor is stored as its integer counts (`differential_floor_numerator` / `differential_floor_denominator`, and the `high_risk_` pair) beside the unrounded float they divide to. `scripts/check_engine_parity_threshold.py` defines `exact_fraction()` and `record_fraction()`, the coverage runner imports them, and every comparison is a `fractions.Fraction` comparison (integer cross-multiplication, no epsilon). A float that disagrees with its own counts is rejected as a malformed baseline, as is a floor above the corpus ceiling; a baseline or trace that carries only floats is read at the float's exact binary value. Failure messages print counts, for example `154/473 (32.56%)`. The recorded floors are 321/1,139 overall and 155/473 high-risk, with 5 dispositioned divergent programs and 215 programs that ran clean on both engines. `check_engine_parity_threshold.py --self-test` runs in the `assurance-gates` CI job (since v1.3.5).
 
 ```bash
 BUILD_DIR=build scripts/run_vm_parity.sh
@@ -373,30 +321,11 @@ Per-file divergences are tracked in `tests/wasm_diff/EXCLUSIONS.tsv`
 
 ### Guard coverage gate (ESH-0101)
 
-**What:** R7RS `guard` on every engine, graded against a **hand-authored
-golden** rather than against another engine. `guard` previously had two kinds
-of coverage and neither was complete: `tests/error_handling/*.esk` are
-compiled AOT and run by `scripts/run_error_handling_tests.sh`, so no `guard`
-program was ever executed under `-r` or on the VM; and the harnesses that do
-run several engines (P1 differential, P5 parity) compare the engines to *each
-other*, so a clause form both backends get wrong the same way passes by
-agreement. That blind spot is why `(test => receiver)` and the test-only
-`(test)` clause — two of the three cond-clause shapes R7RS 4.2.7 allows inside
-`guard` — were silently wrong on native *and* on the VM (`SW-78`, `SW-79`).
+**What:** R7RS `guard` on every engine, graded against a **hand-authored golden** rather than against another engine. `guard` previously had two kinds of coverage and neither was complete. `tests/error_handling/*.esk` are compiled AOT and run by `scripts/run_error_handling_tests.sh`, so no `guard` program was ever executed under `-r` or on the VM. The harnesses that do run several engines (P1 differential, P5 parity) compare the engines to *each other*, so a clause form both backends get wrong the same way passes by agreement. That blind spot is why `(test => receiver)` and the test-only `(test)` clause, two of the three cond-clause shapes R7RS 4.2.7 allows inside `guard`, were silently wrong on native *and* on the VM (`SW-78`, `SW-79`).
 
-Each case in `tests/error_handling/guard_coverage/` carries a
-`<case>.expected` golden and runs on five axes: `jit` (`-r`), `aot-o0`,
-`aot-o2` (two optimization levels, because the ESH-0102 lineage was an
-`-O1`+-only crash), `vm-src` and `vm-eskb`. `fatal/*.esk` are fail-closed
-probes: an unhandled `raise`, an unmatched guard's re-raise, and an uncaught
-`error` must each exit nonzero, print a diagnostic on stderr, and never reach
-their `MUST-NOT-PRINT` sentinel. Any `(case, axis)` pair that is not required
-is declared — with a mandatory justification — in
-`tests/error_handling/guard_coverage/ENGINES.tsv`, and the gate fails on a
-stale or unjustified row, so an engine losing a form must be written down.
+Each case in `tests/error_handling/guard_coverage/` carries a `<case>.expected` golden and runs on five axes: `jit` (`-r`), `aot-o0`, `aot-o2` (two optimisation levels, because the ESH-0102 lineage was an `-O1`+-only crash), `vm-src` and `vm-eskb`. `fatal/*.esk` are fail-closed probes: an unhandled `raise`, an unmatched guard's re-raise, and an uncaught `error` must each exit nonzero, print a diagnostic on stderr, and never reach their `MUST-NOT-PRINT` sentinel. Any `(case, axis)` pair that is not required is declared (with a mandatory justification) in `tests/error_handling/guard_coverage/ENGINES.tsv`, and the gate fails on a stale or unjustified row, so an engine losing a form must be written down.
 
-`guard` in **tail position** is deliberately out of scope here; that is
-`SW-58` and is pinned by `tests/tco/guard_tail_context/`.
+`guard` in **tail position** is deliberately out of scope here. That is `SW-58` and is pinned by `tests/tco/guard_tail_context/`.
 
 ```bash
 BUILD_DIR=build scripts/run_guard_coverage.sh
@@ -418,7 +347,7 @@ would have been caught here first. Each axis names the escape it closes.
 
 **What (eight axes):**
 
-1. **Binding-form** — every automatic-differentiation operator
+1. **Binding-form**: every automatic-differentiation operator
    (`gradient`/`jacobian`/`hessian`/`laplacian`/`curl`/`divergence`/`derivative`)
    is exercised with its differentiation *point* built in every construction
    form — numeric literal, `#(…)` literal, `(vector …)`, `(list …)`,
@@ -427,28 +356,18 @@ would have been caught here first. Each axis names the escape it closes.
    closed-form ground truth *and* against every other form. Closes a class where
    the point was classified from its AST node kind rather than its runtime value
    (crash or silent-zero the moment the value diverged from the node kind).
-2. **Indirection** — the same operators reached `direct` / through a function
+2. **Indirection**: the same operators reached `direct` / through a function
    parameter / `curried` / stored in a `let` / threaded through two wrapper
    frames must be byte-identical. Closes a gradient-through-callable arity class.
-3. **Arity sweep** — driven from `tests/coverage/language_surface.json`: every
-   builtin registered on *both* the native and VM backends is called at its
-   documented arity (type-correct args) plus one wrong-arity and one wrong-type
-   call, native vs VM, asserting value parity or the same clean error. A
-   shrink-only baseline (`tests/escape_matrix/arity_parity_baseline.json`)
-   grandfathers known parity gaps; a *new* divergence fails. Closes a
-   VM-vs-native special-form class.
-4. **Property oracles** — reference-free invariants that run on every substrate
-   *independently* (so a shared normalizer can never hide a shared defect):
+3. **Arity sweep**: driven from `tests/coverage/language_surface.json`. Every builtin registered on *both* the native and VM backends is called at its documented arity (type-correct args) plus one wrong-arity and one wrong-type call, native vs VM, asserting value parity or the same clean error. A shrink-only baseline (`tests/escape_matrix/arity_parity_baseline.json`) grandfathers known parity gaps. A *new* divergence fails. Closes a VM-vs-native special-form class.
+4. **Property oracles**: reference-free invariants that run on every substrate
+   *independently* (so a shared normaliser can never hide a shared defect):
    `number->string`∘`string->number` identity over diverse doubles,
    `read`∘`write` round-trip for data, and exact algebraic identities. Closes a
-   float-printing class a lossy-normalized cross-implementation differential had
+   float-printing class a lossy-normalised cross-implementation differential had
    missed.
-5. **Concurrency fuzz** — seeded `parallel-map` worker corpora (scope-op-heavy,
-   allocating, string, mixed-`#f` closures) at input sizes straddling the pool
-   threshold `{4,15,16,17,64}`, repeated 20×, each compared to the serial-`map`
-   oracle in the same program. Closes a shared-arena scope-stack race; the
-   nightly runs the same corpus under ThreadSanitizer.
-6. **Five-way surface agreement** — a static ratchet cross-checking every
+5. **Concurrency fuzz**: seeded `parallel-map` worker corpora (scope-op-heavy, allocating, string, mixed-`#f` closures) at input sizes straddling the pool threshold `{4,15,16,17,64}`, repeated 20×, each compared to the serial-`map` oracle in the same program. This closes a shared-arena scope-stack race. The nightly runs the same corpus under ThreadSanitizer.
+6. **Five-way surface agreement**: a static ratchet cross-checking every
    builtin across doc mention ↔ manifest entry ↔ native registration ↔ VM
    dispatch ↔ module provide list, against a shrink-only baseline
    (`tests/escape_matrix/five_way_baseline.json`). Closes a
@@ -462,11 +381,11 @@ would have been caught here first. Each axis names the escape it closes.
    `five_way_surface.py --self-test` checks those resolution rules on
    synthetic surfaces, so a weakened rule fails the axis instead of turning it
    green by excusing everything; the axis runs it before the gate.
-7. **Fault injection** — a matrix that injects missing / unopenable / malformed
+7. **Fault injection**: a matrix that injects missing / unopenable / malformed
    source, a bad `(require …)`, a broken `--lib`, a bad output path, an
    undefined symbol, and a hang into the `-r` and AOT drivers, asserting a
    nonzero exit and a naming diagnostic. Closes an exit-0-masking class.
-8. **Memory profiles** — workload shapes (AD-training step loop, resident KB
+8. **Memory profiles**: workload shapes (AD-training step loop, resident KB
    tick, proof-search churn, `parallel-map` batch) × `{auto-scope, with-region}`,
    asserting the machine-independent invariant that peak RSS is *flat* in the
    iteration count (a leak scales RSS with work). Extends P4.
@@ -478,24 +397,13 @@ BUILD_DIR=build scripts/run_p8_escape.sh --quick
 BUILD_DIR=build scripts/run_p8_escape.sh --full
 ```
 
-Generators and gates live in `scripts/p8/`; corpora are generated into a
-per-run temp dir (seeded, disk-capped, removed on exit). Trace kind:
-`escape_matrix` (roll-up `p8_escape_matrix_green`). The full JIT+AOT+VM sweep,
-the ThreadSanitizer concurrency lane, and the packaging lanes (Homebrew
-build-from-source, Linux install smoke) run in
-`.github/workflows/adversarial-nightly.yml`. Bugs a generator surfaces but that
-are not yet fixed are quarantined (tracked-open) and recorded under
-`tests/escape_matrix/found/`, flipping to a hard gate automatically when fixed.
+Generators and gates live in `scripts/p8/`. Corpora are generated into a per-run temp dir which is seeded, disk-capped, and removed on exit. The trace kind is `escape_matrix` (roll-up `p8_escape_matrix_green`). The full JIT+AOT+VM sweep, the ThreadSanitizer concurrency lane, and the packaging lanes (Homebrew build-from-source, Linux install smoke) run in `.github/workflows/adversarial-nightly.yml`. Bugs a generator surfaces but that are not yet fixed are quarantined (tracked-open) and recorded under `tests/escape_matrix/found/`, flipping to a hard gate automatically when fixed.
 
 ---
 
 ## Language-coverage instrumentation
 
-With `ESHKOL_LANGUAGE_COVERAGE_TRACE_DIR` set, the compiler instruments every
-executed operation node and the runtime writes one record per site the first
-time it runs; `scripts/run_language_coverage.sh` turns those records into the
-executable language-coverage figure. The instrumentation records each site
-once (since v1.3.5):
+With `ESHKOL_LANGUAGE_COVERAGE_TRACE_DIR` set, the compiler instruments every executed operation node and the runtime writes one record per site the first time it runs. `scripts/run_language_coverage.sh` turns those records into the executable language-coverage figure. The instrumentation records each site once (since v1.3.5):
 
 - **Native code.** Each instrumented site owns a private `i8` guard global.
   Generated code loads it, compares it with 0 and branches, with the branch
@@ -503,13 +411,8 @@ once (since v1.3.5):
   `eshkol_language_coverage_exec_op` and `exec_call` hooks. The unsynchronised
   store is a benign race: the runtime still deduplicates records, so a race
   costs at most a redundant hook call, never a lost or duplicated record.
-- **Fork.** The runtime detects a fork through a `pthread_atfork` child
-  handler that bumps a generation counter, not through a per-call `getpid()`;
-  a forked child gets its own trace stream.
-- **VM.** The native-dispatch, call and form markers consult direct-mapped
-  first-sighting tables (4,096 slots each, keyed by the builtin row or the
-  31-bit head-symbol hash) before entering the runtime. A colliding key only
-  costs a later redundant call; it cannot suppress a record.
+- **Fork.** The runtime detects a fork through a `pthread_atfork` child handler that bumps a generation counter. It does not rely on a per-call `getpid()` check. A forked child receives its own trace stream.
+- **VM.** The native-dispatch, call and form markers consult direct-mapped first-sighting tables (4,096 slots each, keyed by the builtin row or the 31-bit head-symbol hash) before entering the runtime. A colliding key only costs a later redundant call. It cannot suppress a record.
 - **Exit.** `emergency-exit` flushes coverage before `_exit`, which bypasses
   C++ destructors.
 
@@ -541,11 +444,7 @@ release gates (e.g. `stress-budget`, `ad-oracle`). A release is "ready" only
 when the required oracles report their green verdicts, which is how the
 adversarial layer is enforced rather than merely available.
 
-For v1.3.5-evolve the Release workflow regenerates the full evidence battery
-from the tagged commit and binds the ICC readiness verdict to that exact
-checkout; publication requires `ready` at 100. The gate figures are in
-`docs/TEST_COVERAGE.md` and in the "Final verification" section of
-`RELEASE_NOTES.md`.
+For v1.3.5-evolve the Release workflow regenerates the full evidence battery from the tagged commit and binds the ICC readiness verdict to that exact checkout. Publication requires `ready` at 100. The gate figures are in `docs/TEST_COVERAGE.md` and in the "Final verification" section of `RELEASE_NOTES.md`.
 
 ---
 
@@ -553,21 +452,9 @@ checkout; publication requires `ready` at 100. The gate figures are in
 
 ### Split silent-wrong ledger and generated API reference
 
-The editable silent-wrong ledger is split into one YAML mapping per entry at
-`.icc/ledger/entries/SW-NNN.yaml` (or the corresponding entry ID), with
-top-level fields in `.icc/ledger/meta.yaml`. `scripts/gen_silent_wrong_ledger.py`
-rebuilds the committed `.icc/silent-wrong-ledger.yaml` aggregate; its stable
-order manifest preserves the historical byte stream. Run the generator after
-adding an entry, then run `--check`. Duplicate IDs across entry files fail
-during generation and are also covered by the aggregate integrity gate.
+The editable silent-wrong ledger is split into one YAML mapping per entry at `.icc/ledger/entries/SW-NNN.yaml` (or the corresponding entry ID) and top-level fields in `.icc/ledger/meta.yaml`. `scripts/gen_silent_wrong_ledger.py` rebuilds the committed `.icc/silent-wrong-ledger.yaml` aggregate, and its stable order manifest preserves the historical byte stream. Run the generator after adding an entry and then run `--check`. Duplicate IDs across entry files fail during generation and are also covered by the aggregate integrity gate.
 
-`docs/api/` remains a committed generated artifact for consumers, but pull
-requests do not regenerate or update it. The assurance job runs
-`python3 scripts/gen_api_docs.py --check` to verify generator health. After a
-change reaches `master`, `.github/workflows/regenerate-api-docs.yml` regenerates
-the pages and commits them only when they differ, under the repository's
-approved identity. Its commit uses `[skip ci]`; the next pull request still
-runs the normal required contexts.
+The `docs/api/` path remains a committed generated artefact for consumers, yet pull requests do not regenerate or update it. The assurance job runs `python3 scripts/gen_api_docs.py --check` to verify generator health. Once a change reaches `master`, `.github/workflows/regenerate-api-docs.yml` regenerates the pages and commits them only when they differ, under the repository's approved identity. Its commit uses `[skip ci]`, and the next pull request still runs the normal required contexts.
 
 Three release doctrines that used to live only as prose are now enforced,
 self-testing CI gates:
@@ -588,7 +475,7 @@ self-testing CI gates:
   run rather than only when someone thinks to ask. Motivating incident:
   PR #429 once broke this file's parse by dropping a list-item opener
   while adding a criterion.
-- **`scripts/gate_no_silent_wrong.py --self-test`** — the existing
+- **`scripts/gate_no_silent_wrong.py --self-test`**: the existing
   no-open-silent-wrong gate gained a self-test mode; it graded the ledger
   already but had never actually been wired into any CI workflow before
   this wave.
@@ -601,15 +488,7 @@ self-testing CI gates:
   in the v1.3.5 wave added public headers without regenerating
   `docs/api/`, leaving six headers with no generated page at all.
 
-Each gate's self-test feeds it deliberately-broken fixtures (malformed
-YAML, a duplicate id, a missing required field) plus one well-formed one,
-generated into a repo-local temp directory and cleaned up immediately, and
-asserts the gate goes red on every broken fixture and green on the good
-one. Re-run directly for this documentation wave against commit `6d8e5c4e`
-(all three `--self-test` PASS; both non-self-test invocations against the
-real repo files also PASS — the ledger currently carries 87 entries across
-7 buckets, and every oracle's declared criteria count matches its graded
-count):
+Each gate's self-test feeds it deliberately-broken fixtures (malformed YAML, a duplicate id, and a missing required field) plus one well-formed one, generated into a repo-local temp directory and cleaned up immediately, and asserts the gate goes red on every broken fixture and green on the good one. Re-run directly for this documentation wave against commit `6d8e5c4e` (all three `--self-test` PASS, both non-self-test invocations against the real repo files also PASS, the ledger currently carries 87 entries across 7 buckets, and every oracle's declared criteria count matches its graded count):
 
 ```bash
 python3 scripts/check_ledger_integrity.py --self-test   # PASS
@@ -623,16 +502,11 @@ Both non-self-test gates are wired into the `eshkol-compiler-readiness`
 oracle alongside the pre-existing `no_open_silent_wrong` criterion, added
 as `ctest` entries next to the repo's other Python-based validators, and
 run in a fast `assurance-gates` CI job (pure Python over checked-out
-files, no build step) modeled on the existing surface-manifest job.
+files, no build step) modelled on the existing surface-manifest job.
 
 ### Wave 2 (#465) and the release-machinery gates (#493, #485, #500, #503)
 
-The `assurance-gates` job has since grown well past those three. It builds
-nothing — it is pure Python over the checked-out files — which is why it is
-the one required context that runs on every PR shape, docs-only included.
-Every gate runs its own `--self-test` first (deliberately broken fixtures it
-must go red on, plus a good fixture it must go green on), so the job proves
-each gate CAN fail before it reports that nothing failed.
+The `assurance-gates` job has since grown well past those three. It builds nothing, being pure Python over the checked-out files, which is why it is the one required context that runs on every PR shape, docs-only included. Every gate runs its own `--self-test` first (deliberately broken fixtures it must go red on, plus a good fixture it must go green on), so the job proves each gate CAN fail before it reports that nothing failed.
 
 - **`scripts/check_self_verdicts.py`** scans harness output for a
   self-reported failure hiding behind an overall PASS verdict. In this job
@@ -661,27 +535,12 @@ each gate CAN fail before it reports that nothing failed.
   list that is temporarily narrower than intended cannot read as "nothing to
   fix", and it reports `NO_DATA` rather than PASS when neither source is
   readable.
-- **`scripts/check_doc_claims_residual.py`** (#493) requires every ICC
-  `doc-typed-claims` "wrong" finding to be either allowlisted in
-  `.icc/doc-claims-allowlist.yaml` or an open, maintainer-tracked DOC-DEBT
-  ledger entry — zero unexplained remainder. It is a completion-oracle
-  criterion and runs with ICC rather than in the fast job.
-- **`scripts/check_surface_counts.py`** (#492) is the drift checker for the
-  language-surface counts quoted across README, FEATURE_MATRIX, the
-  architecture model and every `docs/reference/*/INDEX.md`. It reads the
-  canonical totals from `tests/coverage/coverage_policy.json` and
-  `tests/coverage/language_surface.json` and fails on any mismatch. It also
-  grades the release-facing documents against the release record; see
-  [Release evidence and documentation gates](#release-evidence-and-documentation-gates).
+- **`scripts/check_doc_claims_residual.py`** (#493) requires every ICC `doc-typed-claims` "wrong" finding to be either allowlisted in `.icc/doc-claims-allowlist.yaml` or an open, maintainer-tracked DOC-DEBT ledger entry, with zero unexplained remainder. It is a completion-oracle criterion and runs with ICC rather than in the fast job.
+- **`scripts/check_surface_counts.py`** (#492) is the drift checker for the language-surface counts quoted across README, FEATURE_MATRIX, the architecture model and every `docs/reference/*/INDEX.md`. It reads the canonical totals from `tests/coverage/coverage_policy.json` and `tests/coverage/language_surface.json` and fails on any mismatch. It also grades the release-facing documents against the release record, see [Release evidence and documentation gates](#release-evidence-and-documentation-gates).
 - **`scripts/check_package_manifest.py`** and
   **`scripts/check_diagnostic_corpus.py`** check packaging-manifest and
   diagnostic-corpus integrity.
-- **`scripts/check_ps1_encoding.py`** (#503) fails any tracked `*.ps1`/`*.psm1`
-  carrying a non-ASCII byte without a UTF-8 BOM. PowerShell 5.1 decodes a
-  BOM-less script in the system ANSI code page while pwsh 7 assumes UTF-8, so
-  a file that parses cleanly under pwsh 7 can throw a cascade of parse errors
-  on a real 5.1 host. Execution could not have caught this; reading the files'
-  own bytes can.
+- **`scripts/check_ps1_encoding.py`** (#503) fails any tracked `*.ps1` or `*.psm1` carrying a non-ASCII byte without a UTF-8 BOM. PowerShell 5.1 decodes a BOM-less script in the system ANSI code page while pwsh 7 assumes UTF-8, so a file that parses cleanly under pwsh 7 can throw a cascade of parse errors on a real 5.1 host. Execution could not have caught this, but reading the files' own bytes can.
 - **`scripts/gate_exhaustive_dispatch.py --no-trace`** (#500) enforces that a
   `switch` over a closed enum may not carry a `default:`. Primary enforcement
   is the compiler (`-Werror=switch -Werror=switch-enum`, or the
@@ -700,16 +559,7 @@ each gate CAN fail before it reports that nothing failed.
 
 ### Release evidence and documentation gates
 
-- **Documentation claims are ranked and held to a quota** (v1.4.0, phase 1).
-  `scripts/doc_truth_ratchet.py` ranks every claim `icc doc-typed-claims`
-  extracts from `docs/` as verified, unverified, table-contradicted or
-  contradicted, per document. `doc_truth_ratchet_phase1` re-indexes the tree
-  in a private ICC state inside the build directory, writes
-  `<build>/doc_truth/ranking.json` and `comparison.json`, and reports each
-  document against `docs/reports/doc_truth/quota.json` without failing;
-  `doc_truth_ratchet_unit` pins the ranking order, the comparison and the
-  phase-2 `--enforce` behaviour. The generated summary and the phase-2 plan
-  are in [reports/DOC_TRUTH_RANKING.md](reports/DOC_TRUTH_RANKING.md).
+- **Documentation claims are ranked and held to a quota** (v1.4.0, phase 1). `scripts/doc_truth_ratchet.py` ranks every claim `icc doc-typed-claims` extracts from `docs/` as verified, unverified, table-contradicted or contradicted, per document. `doc_truth_ratchet_phase1` re-indexes the tree in a private ICC state inside the build directory, writes `<build>/doc_truth/ranking.json` and `comparison.json`, and reports each document against `docs/reports/doc_truth/quota.json` without failing. `doc_truth_ratchet_unit` pins the ranking order, the comparison and the phase-2 `--enforce` behaviour. The generated summary and the phase-2 plan are in [reports/DOC_TRUTH_RANKING.md](reports/DOC_TRUTH_RANKING.md).
 - **Image codecs keep the bytes and pixels of the previous system codecs.**
   `image_codecs_test` decodes the fixtures in `tests/core/image_fixtures` and
   encodes deterministic images, comparing against goldens recorded from
@@ -718,17 +568,7 @@ each gate CAN fail before it reports that nothing failed.
   encoder/decoder pair and a mutation pass. `image_io_language_test`
   runs `tests/v1_2_edge_cases/image_io_test.esk` through `eshkol-run -r`.
 
-- **Evidence paths are absolute before first use** (#695).
-  `scripts/lib/evidence_paths.sh` fixes the meaning of a relative evidence
-  path once: a relative `TRACE_DIR` or `ICC_TRACE_DIR` is relative to the
-  repository root and is made absolute (`eshkol_evidence_abs_var`) before any
-  producer uses it, because tools change directory (`ctest --test-dir build
-  --output-junit P` resolves a relative `P` inside `build/`). Every script
-  that reads either variable from its environment sources the helper.
-  `tests/toolchain/test_v1_3_release_evidence_recipe.py` checks that every
-  environment-reading script normalises before use, the helper's contract,
-  and the producers' own prologue against a stub `ctest` given a relative
-  `TRACE_DIR`; `scripts/run_v1_3_release_producers.sh` runs it first.
+- **Evidence paths are absolute before first use** (#695). The helper at `scripts/lib/evidence_paths.sh` fixes the meaning of a relative evidence path once. A relative `TRACE_DIR` or `ICC_TRACE_DIR` is relative to the repository root. It is made absolute (`eshkol_evidence_abs_var`) before any producer uses it. This happens because tools change directory. `ctest --test-dir build --output-junit P` resolves a relative `P` inside `build/`. Every script that reads either variable from its environment sources the helper. `tests/toolchain/test_v1_3_release_evidence_recipe.py` checks that every environment-reading script normalises before use, checks the helper's contract, and checks the producers' own prologue against a stub `ctest` given a relative `TRACE_DIR`. `scripts/run_v1_3_release_producers.sh` runs it first.
 - **The release record is the single source of release facts** (#696).
   `tests/coverage/release_record.json` holds the tag, the previous tag, the
   release date, the status label and the CTest and VM-parity totals.
@@ -753,32 +593,7 @@ each gate CAN fail before it reports that nothing failed.
   never a pass. It runs, with `--self-test`, in the `assurance-gates` CI job,
   which checks out full history; a pull request passes its own number as
   `--pending-pr`.
-- **Documentation examples execute** (#697).
-  `scripts/doc_audit/check_doc_examples.py` runs every fenced example in the
-  scopes named by `GATED_SCOPES` in `scripts/doc_audit/extract_examples.py`
-  on the JIT (`eshkol-run -r`) and as an AOT binary, with a per-example time
-  limit, and compares every `;; =>` annotation and pasted output block with
-  what the build printed. It composes the existing `scripts/doc_audit/`
-  harness (`extract_examples.py`, `check_expected.py`,
-  `check_output_blocks.py`, `run_examples.py`); it names no documentation
-  path itself, so a page joins the gate by an entry in `GATED_SCOPES` and a
-  baseline refresh. Nothing is skipped by heuristic: an example that cannot
-  run carries an HTML-comment marker on the line above its fence,
-  `<!-- doc-example: KIND TOKEN: text -->`, where `KIND` is `skip` (not
-  executed; the token is a reason from a closed set), `run-only` (executed,
-  must exit 0, output not compared), `known-defect` (the token names an open
-  ledger entry; the example still runs, and the gate fails the day it
-  passes), `file` (the block is also a file that later examples on the page
-  read; not an exclusion) or `output` (`output stdout:` marks a pasted output
-  block further from its example). An unparseable marker is a failure. The
-  number of marked examples per file is ratcheted in
-  `scripts/doc_audit/example_gate_baseline.json` in both directions: a count
-  above the baseline fails, and a count below it fails until the baseline is
-  lowered with `--update-baseline`. CTest registers `doc_example_gate_selftest`
-  and `doc_example_gate_tutorials`; the completion oracle reads criterion
-  `doc_examples_tutorials_clean`; CI runs the self-test in `assurance-gates`
-  and the gate itself on one Linux and one macOS lane; and
-  `scripts/run_v1_3_release_producers.sh` runs it for release evidence.
+- **Documentation examples execute** (#697). `scripts/doc_audit/check_doc_examples.py` runs every fenced example in the scopes named by `GATED_SCOPES` in `scripts/doc_audit/extract_examples.py` on the JIT (`eshkol-run -r`) and as an AOT binary, with a per-example time limit, and compares every `;; =>` annotation and pasted output block with what the build printed. It composes the existing `scripts/doc_audit/` harness (`extract_examples.py`, `check_expected.py`, `check_output_blocks.py`, `run_examples.py`). It names no documentation path itself, so a page joins the gate by an entry in `GATED_SCOPES` and a baseline refresh. Nothing is skipped by heuristic: an example that cannot run carries an HTML-comment marker on the line above its fence, `<!-- doc-example: KIND TOKEN: text -->`, where `KIND` is `skip` (not executed, the token is a reason from a closed set), `run-only` (executed, must exit 0, output not compared), `known-defect` (the token names an open ledger entry, the example still runs, and the gate fails the day it passes), `file` (the block is also a file that later examples on the page read, not an exclusion) or `output` (`output stdout:` marks a pasted output block further from its example). An unparseable marker is a failure. The number of marked examples per file is ratcheted in `scripts/doc_audit/example_gate_baseline.json` in both directions: a count above the baseline fails, and a count below it fails until the baseline is lowered with `--update-baseline`. CTest registers `doc_example_gate_selftest` and `doc_example_gate_tutorials`. The completion oracle reads criterion `doc_examples_tutorials_clean`. CI runs the self-test in `assurance-gates` and the gate itself on one Linux and one macOS lane. `scripts/run_v1_3_release_producers.sh` runs it for release evidence.
 - **Documentation front matter.** `scripts/check_doc_front_matter.py` is a
   build-free gate over every tracked page under `docs/` (except the generated
   `docs/api/`) and the root project pages. A page that opens with a front
@@ -794,25 +609,8 @@ each gate CAN fail before it reports that nothing failed.
   runs, with `--self-test`, in `assurance-gates`, and the oracle reads
   criterion `doc_front_matter_valid`
   ([ADR 0019](design/adr/0019-evergreen-documentation-architecture.md)).
-- **Release invariants are measured before grading** (#693,
-  [ADR 0014](design/adr/0014-release-invariant-contracts.md)).
-  `scripts/run_release_invariant_probes.sh` runs four probes (ABI layout pin,
-  object-header ratchet, closed-enum dispatch, AD exactness with its live
-  finite-difference counter) and writes `test_result` receipts before the
-  ICC architecture grade; the VM parity gate supplies its own aggregate
-  receipt. `test_release_invariant_contracts`, `test_release_probe_receipts`
-  and `wasm_flat_ad_import_test` are CTests. The browser flat-AD WASM import
-  glue is generated from one fragment and one core-key manifest
-  (`scripts/generate_wasm_import_glue.py`, `scripts/wasm_core_import_keys.json`),
-  and the import test checks its freshness, its required keys and its
-  runtime behavior.
-- **Measured outcomes are distinct from infrastructure failure.** A smoke or
-  release probe emits a `test_result` receipt only for a measured `PASS` or
-  `FAIL`; an infrastructure failure (a signal from the environment, a
-  harness timeout) is counted as `INFRA`, reported as "no verdict obtained",
-  and emits no result that could be read as a verdict
-  (`scripts/lib/icc_probe.sh`, on the taxonomy in
-  `scripts/lib/harness_outcome.sh`).
+- **Release invariants are measured before grading** (#693, [ADR 0014](design/adr/0014-release-invariant-contracts.md)). `scripts/run_release_invariant_probes.sh` runs four probes (ABI layout pin, object-header ratchet, closed-enum dispatch, AD exactness with its live finite-difference counter) and writes `test_result` receipts before the ICC architecture grade. The VM parity gate supplies its own aggregate receipt. `test_release_invariant_contracts`, `test_release_probe_receipts` and `wasm_flat_ad_import_test` are CTests. The browser flat-AD WASM import glue is generated from one fragment and one core-key manifest (`scripts/generate_wasm_import_glue.py`, `scripts/wasm_core_import_keys.json`). The import test checks its freshness, its required keys and its runtime behaviour.
+- **Measured outcomes are distinct from infrastructure failure.** A smoke or release probe emits a `test_result` receipt only for a measured `PASS` or `FAIL`. An infrastructure failure (a signal from the environment, a harness timeout) is counted as `INFRA`, reported as "no verdict obtained", and emits no result that could be read as a verdict (`scripts/lib/icc_probe.sh`, on the taxonomy in `scripts/lib/harness_outcome.sh`).
 - **Continuation engines fail closed.** `scripts/run_continuation_tests.sh`
   normalises each expected and actual transcript and fails the case when a
   normalisation fails, on the expected transcript and on each of the JIT, AOT
@@ -823,18 +621,7 @@ each gate CAN fail before it reports that nothing failed.
 - **Harnesses honour `BUILD_DIR`.** Test harnesses resolve the compiler, the
   VM and the runtime from the selected build directory and pair a copied
   compiler with its own runtime, so a run measures the build it names.
-- **Checked scratch writes** (#700). `scripts/lib/checked_write.sh` gives
-  test and gate scripts one rule for generated files and scratch paths:
-  `eshkol_install_tmp` and `eshkol_install_checked` write a here-doc or
-  generated program to a private temp file beside the target and install it
-  with one `mv` only if it is present and non-empty, so a reader sees the old
-  file or the complete new one; `eshkol_require_output_file_path` requires an
-  absolute, non-symlinked path before a redirect; `eshkol_checked_rm` refuses
-  an empty path, a relative path or `/`; `eshkol_resolve_trusted_command` and
-  `eshkol_command_available` resolve a command through `PATH` and require a
-  regular executable file. `.icc/modularity-justifications.json` records the
-  accepted justification for every source file above the 2,000-line
-  modularity threshold, each tied to an ADR or a tracked boundary task.
+- **Checked scratch writes** (#700). `scripts/lib/checked_write.sh` gives test and gate scripts one rule for generated files and scratch paths. `eshkol_install_tmp` and `eshkol_install_checked` write a here-doc or generated program to a private temp file beside the target and install it with one `mv` only if it is present and non-empty. A reader sees the old file or the complete new one. `eshkol_require_output_file_path` requires an absolute, non-symlinked path before a redirect. `eshkol_checked_rm` refuses an empty path, a relative path or `/`. `eshkol_resolve_trusted_command` and `eshkol_command_available` resolve a command through `PATH` and require a regular executable file. `.icc/modularity-justifications.json` records the accepted justification for every source file above the 2,000-line modularity threshold. Each is tied to an ADR or a tracked boundary task.
 
 ### Pillar harnesses armed in CI (#470, ADR-0010 section 2.5)
 
@@ -884,7 +671,7 @@ rather than an indistinguishable FAIL. Pinned by
   context, and the location constants the backend embeds — is never the
   absolute host path. The gate
   (`scripts/check_artifact_paths.py`, with a `--self-test`) reads shipped
-  artifacts as bytes and fails on any home-directory path; it also runs as
+  artefacts as bytes and fails on any home-directory path; it also runs as
   the third layer of `scripts/check_disclosure.py`, and takes a freshly built
   binary with `--artifact`.
 - **`tests/memory/vm_region_flat_rss_test.sh`**,
@@ -977,43 +764,23 @@ pull request.
 
 ## CI: docs-only PRs now actually report required contexts (#455)
 
-`paths-ignore` on the `pull_request` trigger meant GitHub never started
-the main CI workflow for a docs-only PR (this documentation wave included)
-— so 8 of the repo's 9 required branch-protection contexts never reported
-a status for that PR's head SHA, and a required context with no status
-blocks a PR forever. The docs-only decision moved into a fast `changes`
-job (git diff against the PR's merge-base over the same path list the old
-`paths-ignore` used: `**/*.md`, `docs/**`, `notes/**`, `press/**`,
-`.swarm/**`, `LICENSE`), with every heavy job gated on its `docs_only`
-output. A docs-only PR now gets every required context reported as
-skipped (satisfying branch protection); a PR touching any non-doc file
-still runs the full matrix exactly as before. `paths-ignore` remains on
-the `push` trigger, where it only reduces CI load rather than blocking a
-merge.
+`paths-ignore` on the `pull_request` trigger meant GitHub never started the main CI workflow for a docs-only PR (this documentation wave included). So 8 of the repo's 9 required branch-protection contexts never reported a status for that PR's head SHA, and a required context with no status blocks a PR forever. The docs-only decision moved into a fast `changes` job (git diff against the PR's merge-base over the same path list the old `paths-ignore` used: `**/*.md`, `docs/**`, `notes/**`, `press/**`, `.swarm/**`, `LICENSE`), with every heavy job gated on its `docs_only` output. A docs-only PR now gets every required context reported as skipped (satisfying branch protection). A PR touching any non-doc file still runs the full matrix exactly as before. `paths-ignore` remains on the `push` trigger, where it only reduces CI load rather than blocking a merge.
 
 ## CI: a build-impact classifier derived from the real build, not a second path list
 
-The docs-only predicate above answers one narrow question — "does this
-touch only documentation" — but plenty of PRs are just as inert to the
-build and test suite without touching `docs/`. Two examples that shipped
-before this classifier existed: #624 touched only
-`lib/backend/eshkol_compiler.c`, the standalone hosted compiler source that
-was already excluded from build inputs and has since been retired; #618 and #619
-each touched a single test shell script. All three ran the full 25-job cross-platform matrix anyway,
-because nothing in `changes` could tell a build-irrelevant source edit
-from a real one.
+The docs-only predicate above answers one narrow question, "does this touch only documentation", but plenty of PRs are just as inert to the build and test suite without touching `docs/`. Two examples that shipped before this classifier existed: #624 touched only `lib/backend/eshkol_compiler.c`, the standalone hosted compiler source that was already excluded from build inputs and has since been retired; #618 and #619 each touched a single test shell script. All three ran the full 25-job cross-platform matrix anyway, because nothing in `changes` could tell a build-irrelevant source edit from a real one.
 
 `scripts/ci_change_class.py` closes that gap. Given a PR's changed-file
 list, it classifies the change as one of:
 
-- **`docs`** — the exact pre-existing docs-only predicate above, byte-for-
+- **`docs`**: the exact pre-existing docs-only predicate above, byte-for-
   byte (kept as its own class rather than folded into `non-build` so this
   section's semantics never drift from `changes`' original behaviour).
-- **`non-build`** — every changed file is consumed by neither the build
+- **`non-build`**: every changed file is consumed by neither the build
   nor CI/tests, and none is a workflow file. The `changes` job's
   `docs_only` output is `true` for this class too (see below), so the
   heavy matrix is skipped exactly as it already is for `docs`.
-- **`tests-only`** — every changed file is under `tests/`, or is a script
+- **`tests-only`**: every changed file is under `tests/`, or is a script
   CI actually runs as a test (discovered from real `add_test`/
   `add_custom_target` COMMAND arguments in `CMakeLists.txt` and real
   workflow `test_command`/`run:` references — never a hand-typed list), or
@@ -1023,42 +790,12 @@ list, it classifies the change as one of:
   lanes that execute the documentation example gate.
   This class now drives a REDUCED lane set rather than the full matrix —
   see "CI: the lane plan" below.
-- **`full`** — anything else, including every `.github/workflows/**`
+- **`full`**: anything else, including every `.github/workflows/**`
   change unconditionally.
 
-Critically, "what the build consumes" is **derived**, not maintained by
-hand as a second path list that could drift from `CMakeLists.txt` the
-same way the `docs-only-required-context-stubs` matrix twice drifted from
-branch protection's required contexts (see
-`scripts/check_required_context_consistency.py`). The script parses
-`CMakeLists.txt` and every `cmake/*.cmake` it `include()`s for the real
-`file(GLOB[_RECURSE] ...)` source globs, the `list(APPEND|REMOVE_ITEM|
-FILTER ... EXCLUDE REGEX ...)` mutations that add to or exclude from
-them, explicit `set(<VAR> path...)` source lists, `add_executable`/
-`add_library`/`target_sources` arguments, `target_include_directories`
-(an entire directory such as `inc/` is a build input the moment a header
-under it can be `#include`d), `configure_file` inputs, and
-`add_custom_command` COMMAND/DEPENDS arguments — which is how a generated-
-header producer or the precompiled-stdlib step (`lib/stdlib.esk` plus
-every `.esk` module it transitively `(require)`s) is picked up without a
-single filename typed into the classifier. "What CI/tests consume" comes
-from the same real sources: every workflow's matrix `test_command` field
-and `run:` steps, `add_test`/`add_custom_target` in `CMakeLists.txt`,
-`tests/**`, and `.icc/**` (read throughout the assurance gates). When a
-configured build's `build/compile_commands.json` is available, the
-script cross-checks that every real translation unit is in its derived
-build-input set and fails loud on a gap — see
-`scripts/ci_change_class.py --self-test`, which exercises that check
-against a synthetic fixture tree.
+"What the build consumes" is **derived**, not maintained by hand as a second path list that could drift from `CMakeLists.txt` the same way the `docs-only-required-context-stubs` matrix twice drifted from branch protection's required contexts (see `scripts/check_required_context_consistency.py`). The script parses `CMakeLists.txt` and every `cmake/*.cmake` it `include()`s for the real `file(GLOB[_RECURSE] ...)` source globs, the `list(APPEND|REMOVE_ITEM| FILTER ... EXCLUDE REGEX ...)` mutations that add to or exclude from them, explicit `set(<VAR> path...)` source lists, `add_executable`/`add_library`/`target_sources` arguments, `target_include_directories` (an entire directory such as `inc/` is a build input the moment a header under it can be `#include`d), `configure_file` inputs, and `add_custom_command` COMMAND/DEPENDS arguments. This is how a generated-header producer or the precompiled-stdlib step (`lib/stdlib.esk` plus every `.esk` module it transitively `(require)`s) is picked up without a single filename typed into the classifier. "What CI/tests consume" comes from the same real sources: every workflow's matrix `test_command` field and `run:` steps, `add_test`/`add_custom_target` in `CMakeLists.txt`, `tests/**`, and `.icc/**` (read throughout the assurance gates). When a configured build's `build/compile_commands.json` is available, the script cross-checks that every real translation unit is in its derived build-input set and fails loud on a gap. See `scripts/ci_change_class.py --self-test`, which exercises that check against a synthetic fixture tree.
 
-The `changes` job wires this in without changing any existing job's `if:`
-condition: `docs_only` is `true` for `docs` **or** `non-build` impact (the
-classes where the heavy matrix has nothing to gain from running, joined
-later by `equivalent` — see below), and the job additionally exposes the
-raw `impact` class as its own output and in the run's step summary.
-`docs-only-required-context-stubs` therefore also covers non-build PRs,
-using the exact same stub-matrix mechanism described above — it needs no
-changes of its own.
+The `changes` job wires this in without changing any existing job's `if:` condition. `docs_only` is `true` for `docs` **or** `non-build` impact. These are the classes where the heavy matrix has nothing to gain from running. They are joined later by `equivalent` (see below). The job also exposes the raw `impact` class as its own output and in the run's step summary. `docs-only-required-context-stubs` therefore also covers non-build PRs, using the exact same stub-matrix mechanism described above, and needs no changes of its own.
 
 ## CI: the lane plan — a `tests-only` change runs only the lanes that can see it
 
@@ -1078,18 +815,15 @@ discipline the build-impact classifier applies to `CMakeLists.txt`.
 
 The rules, in the order they are applied:
 
-- **Direct reference** — a changed file whose exact path appears in a
+- **Direct reference**: a changed file whose exact path appears in a
   lane's `test_command` (or in an advisory job's own steps) activates that
   lane. An edit to `scripts/run_gpu_tests.sh` reaches exactly the lanes
   that run it.
-- **`tests/gpu/**`** — the lanes declaring `gpu_enabled: 'ON'`, and
+- **`tests/gpu/**`**: the lanes declaring `gpu_enabled: 'ON'`, and
   nothing else.
-- **`tests/xla/**`** — the lanes declaring `xla_enabled: 'ON'`.
-- **`tests/vm_parity/**`** — that corpus is executed by `pillars-fast`
-  (via `scripts/run_vm_parity.sh`), which is not matrix-gated and runs on
-  every non-inert PR regardless; one portable lane is added alongside it
-  so the corpus is also exercised against a real compiler build.
-- **Anything else under `tests/`** — the first portable ("lite") lane of
+- **`tests/xla/**`**: the lanes declaring `xla_enabled: 'ON'`.
+- **`tests/vm_parity/**`**: that corpus is executed by `pillars-fast` (via `scripts/run_vm_parity.sh`), which is not matrix-gated and runs on every non-inert PR regardless. One portable lane is added alongside it so the corpus is also exercised against a real compiler build.
+- **Anything else under `tests/`**: the first portable ("lite") lane of
   each OS family in declaration order: today `linux-x64-lite`,
   `macos-arm64-lite` and `windows-arm64-lite`, each of which runs the
   whole `scripts/run_all_tests.sh` suite on its platform.
@@ -1100,22 +834,9 @@ skipped on a `tests-only` change that cannot reach them.
 
 ### Why the lanes are gated per STEP, not per JOB
 
-This is the load-bearing detail, and it is the one place where the
-obvious implementation is the wrong one. A lane that is not selected
-still INSTANTIATES as a matrix leg; only its build and test steps are
-skipped, via a `LANE_ACTIVE` job-level `env` the leg computes from
-`active_lanes`. Its first step always runs and states in the log, and in
-the run summary, that the lane was skipped and why.
+This is the load-bearing detail, and it is the one place where the obvious implementation is the wrong one. A lane that is not selected still INSTANTIATES as a matrix leg, with only its build and test steps skipped via a `LANE_ACTIVE` job-level `env` the leg computes from `active_lanes`. Its first step always runs and states in the log, and in the run summary, that the lane was skipped and why.
 
-Skipping the JOB instead would be a permanent merge block. A skipped
-matrix job never instantiates its per-leg names: they collapse to a
-single check run under the literal, unresolved `${{ matrix.name }}`
-string, so every required context that leg would have reported is ABSENT
-from the head SHA — and branch protection cannot resolve a required
-context that no check run ever reports. That is precisely the failure
-`docs-only-required-context-stubs` exists to work around for the
-docs-only path. Gating steps keeps the entire required-context set intact
-by construction, on every impact class, with no stub list to maintain.
+Skipping the JOB instead would be a permanent merge block. A skipped matrix job never instantiates its per-leg names. They collapse to a single check run under the literal, unresolved `${{ matrix.name }}` string, so every required context that leg would have reported is ABSENT from the head SHA, and branch protection cannot resolve a required context that no check run ever reports. That is precisely the failure `docs-only-required-context-stubs` exists to work around for the docs-only path. Gating steps keeps the entire required-context set intact by construction, on every impact class, with no stub list to maintain.
 
 `scripts/check_required_context_consistency.py` enforces this rather than
 trusting it: a MATRIX job whose job-level `if:` references
@@ -1146,21 +867,9 @@ Reuse requires both of these checks:
 1. **Tree identity.** `scripts/ci_equivalent_head.py` must report identical
    Git trees for the current PR head and the reference commit. A matching
    patch ID across different trees is insufficient.
-2. **Complete verification.** `scripts/ci_reference_run.py` checks the latest
-   run of this CI workflow for the reference SHA. It must have completed
-   successfully, with the full set of 28 required and advisory jobs passing.
-   Only the two standing conditional job records, `matrix.name` and
-   `llvm-sdk-cache-keepalive (${{ matrix.arch }})`, may be skipped. API pages
-   must be complete, and job records must belong to that run and commit.
-   A partial retry may retain earlier successful jobs from the same run;
-   every latest job result must still pass. An incomplete, failed, cancelled,
-   or reuse-only reference run cannot qualify.
+2. **Complete verification.** `scripts/ci_reference_run.py` checks the latest run of this CI workflow for the reference SHA. It must have completed successfully, with the full set of 28 required and advisory jobs passing. Only the two standing conditional job records, `matrix.name` and `llvm-sdk-cache-keepalive (${{ matrix.arch }})`, may be skipped. API pages must be complete, and job records must belong to that run and commit. A partial retry may retain earlier successful jobs from the same run. Every latest job result must still pass. An incomplete, failed, cancelled, or reuse-only reference run cannot qualify.
 
-The verified path sets `impact=equivalent`. The matrix is skipped and the
-existing required-context stubs run; these are reference-based checks, not
-new test executions. Always-on fast checks still execute on the current
-head. The summary names the verified reference tree. Failed lookups or proof
-checks fall back to the normal impact classification and matrix plan.
+The verified path sets `impact=equivalent`. The matrix is skipped and the existing required-context stubs run. These are reference-based checks rather than new test executions. Always-on fast checks still execute on the current head. The summary names the verified reference tree. Failed lookups or proof checks fall back to the normal impact classification and matrix plan.
 
 For the v1.3.6 release, apply a label only after reviewing the full-tree
 proof and all reference lane outcomes. Remove it before changing source.
@@ -1176,7 +885,7 @@ lookup failures under the runner's Bash settings. Patch identity remains
 available in the standalone equivalence helper for diagnostics only.
 
 The native compiler builds procedure-source lists in registration order. Executable
-and library entry points call small initialization functions, and each cell
+and library entry points call small initialisation functions, and each cell
 constructor reads the current allocation arena. `procedure_metadata_aot_ir`
 checks the generated executable IR and runs the procedure identity fixture.
 For native indirect closure calls it also checks that only one helper per argument

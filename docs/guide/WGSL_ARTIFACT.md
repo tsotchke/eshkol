@@ -26,21 +26,6 @@ binding layouts, dispatch limit, status schema, and error bounds. Regenerate
 the entire WGSL/manifest pair when changing coefficients. Do not edit the
 embedded numeric literals in place.
 
-The browser chain is producer → evaluator → consumer. All three pipelines use
-one caller-owned `GPUDevice`. The producer writes resident f32 samples, the
-evaluator reads those samples and writes 32-byte results, and the consumer
-compacts each result to 16 bytes. One command encoder and one queue submission
-perform the demonstrated chain; only its final compact buffer is read back.
-The demo separately benchmarks warm submissions after pipeline compilation.
+The browser chain is producer → evaluator → consumer. All three pipelines use one caller-owned `GPUDevice`. The producer writes resident f32 samples, the evaluator reads those samples and writes 32-byte results, and the consumer compacts each result to 16 bytes. One command encoder and one queue submission perform the demonstrated chain. Only its final compact buffer is read back. The demo separately benchmarks warm submissions after pipeline compilation.
 
-Error categories are distinct. Native AD grid disagreement estimates the
-coefficient derivation path. The exponential Taylor remainder is bounded
-analytically on `|e|≤0.2`; this is the approximation error. Each coefficient
-is rounded to f32 when WGSL is compiled, with a separate weighted coefficient
-conversion bound. The Chrome demo reports the observed difference between GPU
-outputs and separate-operation f32 Horner, plus total deployed error against
-the analytic law. The former is an empirical rounding-path comparison, not a
-worst-case bound; it may vary by adapter and contraction behavior.
-The deployed absolute tolerances are 2e-6 Pa for value, 1e-5 Pa/strain for
-first derivative, and 5e-5 Pa/strain² for second derivative. They apply only
-inside the declared envelope with finite input and the fixed parameters.
+Error categories are distinct. Native AD grid disagreement estimates the coefficient derivation path. The exponential Taylor remainder is bounded analytically on `|e|≤0.2` as the approximation error. Each coefficient is rounded to f32 when WGSL is compiled, with a separate weighted coefficient conversion bound. The Chrome demo reports the observed difference between GPU outputs and separate-operation f32 Horner, plus total deployed error against the analytic law. The former is an empirical rounding-path comparison, not a worst-case bound, and may vary by adapter and contraction behaviour. The deployed absolute tolerances are 2e-6 Pa for value, 1e-5 Pa/strain for first derivative, and 5e-5 Pa/strain² for second derivative. They apply only inside the declared envelope with finite input and the fixed parameters.

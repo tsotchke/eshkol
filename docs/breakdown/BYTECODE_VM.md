@@ -2,11 +2,11 @@
 
 ## Overview
 
-Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 73-opcode instruction set (`OP_COUNT = 73` in `lib/backend/vm_core.c`): 64 base opcodes (0–63) plus nine extended opcodes (64–72) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise, the popped tail call, and coverage binding reads (`OP_LANGUAGE_COVERAGE_READ = 72`). The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artifact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:
+Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 73-opcode instruction set (`OP_COUNT = 73` in `lib/backend/vm_core.c`): 64 base opcodes (0–63) plus nine extended opcodes (64–72) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise, the popped tail call, and coverage binding reads (`OP_LANGUAGE_COVERAGE_READ = 72`). The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artefact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:
 
-1. **WebAssembly execution** — the browser REPL at eshkol.ai
-2. **Weight matrix compilation** — programs compile to transformer neural network weights (see [Computable Transformer](COMPUTABLE_TRANSFORMER.md))
-3. **Portable bytecode** — ESKB binary format for cross-platform distribution
+1. **WebAssembly execution**: the browser REPL at eshkol.ai
+2. **Weight matrix compilation**: programs compile to transformer neural network weights (see [Computable Transformer](COMPUTABLE_TRANSFORMER.md))
+3. **Portable bytecode**: ESKB binary format for cross-platform distribution
 
 ## Architecture
 
@@ -40,14 +40,7 @@ eshkol_vm.c (hub)
     └─ vm_prelude_cache.h — pre-compiled VM prelude and canonical stdlib bootstrap
 ```
 
-`vm_run.c` holds the dispatch loop itself — the fetch/decode step and the two
-dispatch mechanisms (computed-goto threading on GCC/Clang, a `switch` loop
-everywhere else). The interpreter helpers and shared opcode bodies live in the
-five responsibility modules beside it; each shared opcode body is written
-once and called from both dispatch mechanisms. Arithmetic, local-variable,
-string-accessor, call,
-call/cc, and other handlers whose two paths intentionally differ remain
-inline in `vm_run.c`; the decomposition does not change those semantics.
+The file `vm_run.c` contains the dispatch loop, comprising the fetch and decode step alongside the two dispatch mechanisms, which are computed-goto threading on GCC and Clang plus a `switch` loop elsewhere. Interpreter helpers and shared opcode bodies reside in the five responsibility modules adjacent to it, where each shared opcode body is written once and called from both dispatch mechanisms. Arithmetic, local-variable, string-accessor, call, call/cc, and other handlers whose two paths intentionally differ remain inline in `vm_run.c`, and the decomposition does not change those semantics.
 
 The surrounding responsibilities have stable owners as well: builtin
 trampolines and native dispatch are in `vm_native.c`, error objects and their
@@ -98,8 +91,10 @@ in `eshkol_vm.c`, and VM instance creation/destruction is in
 | 70 | TAIL_CALL_POPN | Tail call that first pops a counted operand window |
 | 71 | LANGUAGE_COVERAGE_FORM | Opt-in execution marker at the head of a compiled `(name ...)` form, carrying the head symbol's stable hash; never emitted by normal compilation |
 
-The SDNC weight-matrix artifact adds canonical opcodes 64-82 for bounded
-reverse-mode AD tape construction, backward propagation, and gradient reads.
+In its separate standalone ISA built on top of the 64 base opcodes, the SDNC
+weight-matrix artefact assigns opcodes 64-82 to bounded reverse-mode AD tape
+construction, backward propagation, and gradient reads (distinct from the host
+VM's runtime extended opcodes 64-72 above).
 Those 19 AD opcodes are documented in [SDNC](../SDNC.md) and implemented in
 `lib/backend/weight_matrices.c`.
 
@@ -153,19 +148,9 @@ their exact UTF-8 bytes by `scripts/build-wasm-repl.sh`:
 - `core.list.query`
 - `core.list.transform`
 
-They use the normal VM module compiler, including import aliases, exports,
-privacy, and per-compilation cache tracking. Product WASM has no filesystem or
-general source loader. A module outside this five-module set fails compilation
-before the program runs; it is not treated as a successful no-op. The generated
-header records source hashes and can be checked with
-`python3 scripts/generate_wasm_embedded_modules.py --output build/generated/vm_embedded_modules.h --check`.
+They use the normal VM module compiler, including import aliases, exports, privacy, and per-compilation cache tracking. Product WASM has no filesystem or general source loader. A module outside this five-module set fails compilation before the program runs, and it is not treated as a successful no-op. The generated header records source hashes and can be checked with `python3 scripts/generate_wasm_embedded_modules.py --output build/generated/vm_embedded_modules.h --check`.
 
-The WASM execute-and-diff lane admits fixtures from
-`tests/vm_parity/corpus/` by default. A fixture that requires a host file,
-descriptor, or another unavailable host capability must have an explicit
-`EXCLUDED` row in `tests/wasm_diff/EXCLUSIONS.tsv` with its individual reason.
-The row emits an `EXCLUDED` trace event; it is not a blanket corpus skip.
-Stdlib-only fixtures remain in the supported corpus and must match desktop.
+The WASM execute-and-diff lane admits fixtures from `tests/vm_parity/corpus/` by default. A fixture that requires a host file, descriptor, or another unavailable host capability must have an explicit `EXCLUDED` row in `tests/wasm_diff/EXCLUSIONS.tsv` with its individual reason. The row emits an `EXCLUDED` trace event. It is not a blanket corpus skip. Stdlib-only fixtures remain in the supported corpus and must match desktop.
 
 ## VM Parity Manifest
 

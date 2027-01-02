@@ -8,12 +8,7 @@
 
 ## Overview
 
-`eshkol-pkg` is the official package manager for Eshkol. It manages project manifests, fetches
-dependencies from git-based registries, invokes `eshkol-run` to compile projects, and provides
-a publishing workflow for sharing packages. The tool is self-contained: the only external
-dependency is a POSIX shell and `git` on `PATH`. No network daemon, no lock-file resolver, no
-virtual environment — each project has a flat `eshkol_deps/` directory with symlinks into a
-shared user-level cache at `~/.eshkol/cache/packages/`.
+`eshkol-pkg` is the official package manager for Eshkol. It manages project manifests, fetches dependencies from git-based registries, invokes `eshkol-run` to compile projects, and provides a publishing workflow for sharing packages. The tool is self-contained: the only external dependency is a POSIX shell and `git` on `PATH`. No network daemon, no lock-file resolver, no virtual environment. Each project has a flat `eshkol_deps/` directory with symlinks into a shared user-level cache at `~/.eshkol/cache/packages/`.
 
 The manifest format is TOML, parsed by a minimal custom implementation (~170 lines) with no
 third-party dependencies. It supports tables, key-value pairs, quoted strings, integers, floats,
@@ -60,9 +55,7 @@ entry       = "src/main.esk"    # Relative path to the main compilation unit (re
 sources     = ["src/*.esk"]     # Glob patterns for additional source files (informational).
 ```
 
-All fields except `entry` are optional but recommended. The `name` field is used directly as the
-output binary filename under `build/`. The `sources` array is recorded in the manifest for
-documentation and tooling purposes; the compiler invocation uses only `entry`.
+All fields except `entry` are optional but recommended. The `name` field is used directly as the output binary filename under `build/`. The `sources` array is recorded in the manifest for documentation and tooling purposes. The compiler invocation uses only `entry`.
 
 ### [dependencies]
 
@@ -75,11 +68,7 @@ numerics  = "1.2.0"
 my-lib    = "https://github.com/example/my-lib.git"
 ```
 
-Each dependency is a key-value pair where the key is the package name and the value is either a
-version string (for registry packages) or a full `https://` git URL (for direct git packages).
-The distinction is made at install time: if the version value contains `://`, it is treated as a
-git URL; otherwise, the registry URL
-`https://github.com/tsotchke/<name>.git` is used.
+Each dependency is a key-value pair where the key is the package name and the value is either a version string for registry packages or a full `https://` git URL for direct git packages. The distinction is made at install time. If the version value contains `://`, it is treated as a git URL. Otherwise, the registry URL `https://github.com/tsotchke/<name>.git` is used.
 
 The wildcard version `*` is the default when a version is omitted with `eshkol-pkg add`. It
 instructs the installer to clone the default branch without any version pinning.
@@ -168,8 +157,7 @@ eshkol-pkg build
 
 **Synopsis:** `eshkol-pkg run`
 
-Equivalent to `eshkol-pkg build && ./build/<name>`. The build step is always performed;
-there is no incremental build cache. If the build fails the binary is not executed.
+Equivalent to `eshkol-pkg build && ./build/<name>`. The build step is always performed, and there is no incremental build cache. If the build fails, the binary is not executed.
 
 **Example:**
 ```sh
@@ -195,8 +183,7 @@ Reads the `[dependencies]` table from `eshkol.toml` and installs each dependency
 3. Creates a symlink `./eshkol_deps/<name> -> ~/.eshkol/cache/packages/<name>/` if not already
    present. The symlink is not updated on repeat installs.
 
-A shallow clone (`--depth 1`) is always used to minimise download size. Stderr from git is
-redirected to `/dev/null`; only warnings from `eshkol-pkg` itself appear in the terminal.
+A shallow clone (`--depth 1`) is always used to minimise download size. Stderr from git is redirected to `/dev/null`. Only warnings from `eshkol-pkg` itself appear in the terminal.
 
 **Example:**
 ```sh
@@ -238,10 +225,7 @@ eshkol-pkg add experimental-pkg
 
 **Synopsis:** `eshkol-pkg remove <package>`
 
-Removes the named dependency from `eshkol.toml` and deletes `./eshkol_deps/<package>` (the
-local symlink or directory). The shared cache at `~/.eshkol/cache/packages/<package>/` is not
-deleted; use `eshkol-pkg clean` or remove the cache directory manually if disk reclamation is
-needed.
+Removes the named dependency from `eshkol.toml` and deletes `./eshkol_deps/<package>` (the local symlink or directory). The shared cache at `~/.eshkol/cache/packages/<package>/` is not deleted. To reclaim cached package space, remove the cache directory manually (`eshkol-pkg clean` only removes the project's `build/` directory).
 
 Returns exit code 1 if the package is not present in `eshkol.toml`.
 
@@ -261,10 +245,7 @@ Searches the local package cache at `~/.eshkol/cache/packages/` for directories 
 contains `<query>` as a substring (case-sensitive). For each match, reads `eshkol.toml` from
 the cached package directory and prints the name, version, and description.
 
-**Note:** The search is entirely local; it does not query any remote registry. Packages that
-have not yet been installed or cloned will not appear. To discover packages not yet in the
-cache, browse the registry directly at `ESHKOL_REGISTRY` (default:
-https://github.com/tsotchke/eshkol-registry.git).
+**Note:** The search is entirely local. It does not query any remote registry. Packages that have not yet been installed or cloned will not appear. To discover packages not yet in the cache, browse the registry directly at `ESHKOL_REGISTRY` (default: https://github.com/tsotchke/eshkol-registry.git).
 
 **Example:**
 ```sh
@@ -286,8 +267,7 @@ eshkol-pkg search foobar
 
 **Synopsis:** `eshkol-pkg publish`
 
-Prints step-by-step instructions for submitting a package to the community registry. The tool
-does not push to git or open a pull request automatically; the workflow is manual.
+Prints step-by-step instructions for submitting a package to the community registry. The tool does not push to git or open a pull request automatically. The workflow is manual.
 
 **Output:**
 ```
@@ -410,9 +390,7 @@ my-project/
             └── src/
 ```
 
-The global cache is shared across all projects on the same machine. Packages in the cache are
-never updated automatically; to update a dependency, delete its cache directory and re-run
-`eshkol-pkg install`.
+The global cache is shared across all projects on the same machine. Packages in the cache are never updated automatically. To update a dependency, delete its cache directory and re-run `eshkol-pkg install`.
 
 ---
 
@@ -532,8 +510,8 @@ ESHKOL_REGISTRY=https://gitlab.example.com/internal/eshkol-registry.git eshkol-p
 
 ## See Also
 
-- `eshkol-run(1)` — the Eshkol compiler and execution driver
-- `tools/pkg/eshkol_pkg.cpp` — complete package manager source (941 lines)
-- `docs/breakdown/README.md` — Eshkol architecture overview
-- `CONTRIBUTING.md` — guidelines for contributing packages and compiler changes
+- `eshkol-run(1)`: the Eshkol compiler and execution driver
+- `tools/pkg/eshkol_pkg.cpp`: complete package manager source (941 lines)
+- `docs/breakdown/README.md`: Eshkol architecture overview
+- `CONTRIBUTING.md`: guidelines for contributing packages and compiler changes
 - Registry: https://github.com/tsotchke/eshkol-registry.git

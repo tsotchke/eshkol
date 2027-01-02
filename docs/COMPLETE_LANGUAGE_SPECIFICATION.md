@@ -2,10 +2,7 @@
 
 **Status:** Comprehensive implementation documentation from source code
 
-**Specified release:** `v1.4.0-connection` (2026-12-13), RELEASE CANDIDATE. The
-canonical surface is 1,702 declared constructs with 1,144 built-in functions and
-122 special forms; see [FEATURE_MATRIX.md](FEATURE_MATRIX.md) for the
-per-feature matrix.
+**Specified release:** `v1.4.1-connection` (2026-12-23), PREPARED FOR PUBLICATION. The canonical surface is 1,840 declared constructs with 1,144 built-in functions and 122 special forms. See [FEATURE_MATRIX.md](FEATURE_MATRIX.md) for the per-feature matrix.
 
 ---
 
@@ -116,27 +113,9 @@ These types store data directly in the `eshkol_tagged_value_t` struct (no heap a
 - **Comparison:** Uses pointer equality (fast)
 - **Example:** `(symbol? 'x)` => `#t`
 
-**Vertical-line (`|...|`) syntax, R7RS 7.1.1.** All four Eshkol readers
-(native tokenizer, VM tokenizer, native runtime `read`, VM runtime `read`)
-accept the full `<symbol element>` alphabet between bars: any character
-except `|` and `\`, the mnemonic escapes `\a \b \t \n \r`, `\|`, and the
-inline hex escape `\x<hex>;`; plus `\\` as a superset R7RS does not
-require but every other Scheme accepts. The bars request a **verbatim**
-spelling, so `#!fold-case` does not apply inside them — `|Foo|` stays
-`Foo` where bare `Foo` folds to `foo`. `.` is the one name where bars
-change meaning: bare `.` is the dotted-pair delimiter (§3.x), so `(a . b)`
-is a dotted pair, while `(a |.| b)` is an ordinary 3-element list whose
-middle element is the symbol named `"."`.
+**Vertical-line (`|...|`) syntax, R7RS 7.1.1.** All four Eshkol readers (native tokenizer, VM tokenizer, native runtime `read`, VM runtime `read`) accept the full `<symbol element>` alphabet between bars: any character except `|` and `\`, the mnemonic escapes `\a \b \t \n \r`, `\|`, and the inline hex escape `\x<hex>;`, plus `\\` as a superset R7RS does not require but every other Scheme accepts. The bars request a **verbatim** spelling, so `#!fold-case` does not apply inside them. `|Foo|` stays `Foo` where bare `Foo` folds to `foo`. `.` is the one name where bars change meaning. Bare `.` is the dotted-pair delimiter (§3.x), so `(a . b)` is a dotted pair, while `(a |.| b)` is an ordinary 3-element list whose middle element is the symbol named `"."`.
 
-`write` emits bars when, and only when, a name cannot be spelled bare
-under the R7RS 7.1.1 `<identifier>` grammar (a name that would otherwise
-read back as a number, contains whitespace, is the bare dot, or collides
-with a claimed token such as `->` or `+inf.0`); ordinary names (`foo`,
-`with->arrow`, `...`, `+`, `+soup+`, a leading-colon name like `:key`)
-print bare exactly as before. `display` never emits bars — it is a
-`write`-only concern. See `inc/eshkol/core/symbol_syntax.h` (the shared
-predicate/escaper both the native and VM writers call, so their decisions
-are byte-identical) and `tests/features/pipe_symbol_test.esk`.
+`write` emits bars when, and only when, a name cannot be spelled bare under the R7RS 7.1.1 `<identifier>` grammar. A name that would otherwise read back as a number, contains whitespace, is the bare dot, or collides with a claimed token such as `->` or `+inf.0` triggers this. Ordinary names (`foo`, `with->arrow`, `...`, `+`, `+soup+`, a leading-colon name like `:key`) print bare exactly as before. `display` never emits bars. Bar emission is a `write`-only concern. See `inc/eshkol/core/symbol_syntax.h` (the shared predicate/escaper both the native and VM writers call, so their decisions are byte-identical) and `tests/features/pipe_symbol_test.esk`.
 
 #### 2.1.7 `DUAL_NUMBER` (Forward-mode AD)
 - **Type Tag:** `ESHKOL_VALUE_DUAL_NUMBER` (6)
@@ -260,8 +239,7 @@ struct {
 - **Initial Capacity:** 16 buckets
 - **Syntax:** `(make-hash-table)`
 - **Operations:** `hash-set!`, `hash-ref`, `hash-has-key?`, `hash-remove!`, `hash-keys`, `hash-values`, `hash-count`, `hash-clear!`
-- **SRFI-125 aliases (also wired at `lib/backend/llvm_codegen.cpp:12694-12704`):**
-  `hash-table-ref`, `hash-table-ref/default`, `hash-table-set!`, `hash-table-contains?`, `hash-table-exists?`, `hash-table-delete!`, `hash-table-keys`, `hash-table-values`, `hash-table-size`, `hash-table-clear!`. The `hash-table-*` and `hash-*` names are interchangeable; tutorial 16 uses the SRFI-125 form. There is no variadic `(hash key1 val1 ...)` literal constructor; build a table with `make-hash-table` and `hash-set!`.
+- **SRFI-125 aliases (wired in `lib/backend/hash_codegen.cpp` and `lib/backend/vm_native.c`):** `hash-table-ref`, `hash-table-ref/default`, `hash-table-set!`, `hash-table-contains?`, `hash-table-exists?`, `hash-table-delete!`, `hash-table-keys`, `hash-table-values`, `hash-table-size`, `hash-table-clear!`. The `hash-table-*` and `hash-*` names are interchangeable, and tutorial 16 uses the SRFI-125 form. There is no variadic `(hash key1 val1 ...)` literal constructor. Instead, build a table with `make-hash-table` and `hash-set!`.
 - **Example:**
   ```scheme
   (define h (make-hash-table))
@@ -329,35 +307,11 @@ All callable objects share type tag 9 with subtype in header:
   }
   ```
 
-A procedure declares at most `ESHKOL_MAX_PARAMETERS` (4096) parameters; a
-wider declaration is refused where it is written. A procedure applied as a
-VALUE -- a closure passed, stored or returned, rather than called by name --
-may have at most `ESHKOL_MAX_VALUE_CALL_PARAMETERS` (255) fixed parameters
-before its rest parameter, because such a call dispatches on the arity the
-callee reports; applying a wider one raises. One call spells out at most
-`ESHKOL_MAX_CALL_ARGUMENTS` (65535) arguments. All three constants are in
-`inc/eshkol/eshkol.h` and both engines enforce them.
+A procedure declares at most `ESHKOL_MAX_PARAMETERS` (4096) parameters, and a wider declaration is refused where it is written. A procedure applied as a VALUE (a closure passed, stored or returned, rather than called by name) may have at most `ESHKOL_MAX_VALUE_CALL_PARAMETERS` (255) fixed parameters before its rest parameter, because such a call dispatches on the arity the callee reports, and applying a wider one raises. One call spells out at most `ESHKOL_MAX_CALL_ARGUMENTS` (65535) arguments. All three constants are in `inc/eshkol/eshkol.h` and both engines enforce them.
 
-`apply` reaches those same bounds through its argument list and adds no bound
-of its own. A procedure with a rest parameter is applied to a list of any
-length: the dispatch stages the fixed arguments in a window as wide as the
-fixed parameter counts it dispatches on, and the rest list is the original
-list's own tail, advanced past that procedure's fixed count. The tail is
-shared rather than copied, so a long list costs nothing beyond the staged
-prefix and no element is dropped or duplicated. Practical note beside the
-ceilings: the
-compiler's own cost for a very wide call is linear in the argument count, but
-the code generator's output for one is a single very large function, and
-compiling it is dominated by LLVM -- a 4096-parameter procedure measures in
-minutes of compile time for a few hundred MiB of compiler memory.
+`apply` reaches those same bounds through its argument list and adds no bound of its own. A procedure with a rest parameter is applied to a list of any length: the dispatch stages the fixed arguments in a window as wide as the fixed parameter counts it dispatches on, and the rest list is the original list's own tail, advanced past that procedure's fixed count. The tail is shared rather than copied, so a long list costs nothing beyond the staged prefix and no element is dropped or duplicated. A practical note beside the ceilings: the compiler's own cost for a very wide call is linear in the argument count, but the code generator's output for one is a single very large function, and compiling it is dominated by LLVM. A 4096-parameter procedure measures in minutes of compile time for a few hundred MiB of compiler memory.
 
-`map` and `for-each` iterate while their cursor is a pair and stop at the
-first tail that is not, so an IMPROPER list is traversed up to its improper
-tail and no error is raised; a value that is not a list at all is refused
-where the iteration starts. `apply` is stricter: its last operand must be a
-proper list, and an improper or circular one raises. The two rules differ
-because the iterations consume their input one pair at a time while `apply`
-must know the whole argument count before it enters the procedure.
+`map` and `for-each` iterate while their cursor is a pair and stop at the first tail that is not, so an IMPROPER list is traversed up to its improper tail and no error is raised. A value that is not a list at all is refused where the iteration starts. `apply` is stricter. Its last operand must be a proper list, and an improper or circular one raises. The two rules differ because the iterations consume their input one pair at a time while `apply` must know the whole argument count before it enters the procedure.
 - **Environment Structure:** `eshkol_closure_env_t`
   ```c
   struct {
@@ -499,7 +453,7 @@ struct eshkol_tagged_value {
 
 A `#(...)` literal whose elements are ALL plain numbers (integer or
 inexact-real literals, or arbitrary sub-expressions such as the variable
-references `gradient` synthesizes) is Eshkol's tensor-literal syntax — see
+references `gradient` synthesises) is Eshkol's tensor-literal syntax — see
 §4.10.1 — and a rectangular nest of such elements flattens into a
 higher-rank tensor at compile time (`#(#(1 2) #(3 4))` is a 2x2 tensor, not
 a vector of vectors; build the latter with `(vector (vector 1 2) (vector 3
@@ -512,17 +466,7 @@ preserved exactly (an exact rational element stays exact; `exact?` on it is
 flattened tensor count (SW-153). This is why `#(1 "two" #t)`, above, is a
 vector and not an attempted tensor.
 
-Both kinds of literal are mutable through the vector API, and both obey one
-store rule: a value stored into a slot is a value of the slot's declared
-representation. A vector slot holds any value. A tensor slot holds a real
-number, so `(vector-set! v 0 99)` on `(define v #(10 20 30))` stores 99 and
-`(vector-set! v 0 1/2)` stores `0.5` — the same conversion tensor construction
-applies to each element — while a value with no real-number representation (a
-string, boolean, character, symbol, pair, vector or procedure) raises a
-catchable error and leaves the tensor unchanged. `vector-fill!`, `vector-copy!`
-and `tensor-set!` follow the same rule. A heterogeneous mutable vector is built
-with `vector`, `make-vector` or `list->vector`
-([ADR-0020](design/adr/0020-container-slot-store-boundary.md)).
+Both kinds of literal are mutable through the vector API, and both obey one store rule. A value stored into a slot is a value of the slot's declared representation. A vector slot holds any value. A tensor slot holds a real number, so `(vector-set! v 0 99)` on `(define v #(10 20 30))` stores 99 and `(vector-set! v 0 1/2)` stores `0.5`. Tensor construction applies the same conversion to each element, while a value with no real-number representation (a string, boolean, character, symbol, pair, vector or procedure) raises a catchable error and leaves the tensor unchanged. `vector-fill!`, `vector-copy!` and `tensor-set!` follow the same rule. A heterogeneous mutable vector is built with `vector`, `make-vector` or `list->vector` ([ADR-0020](design/adr/0020-container-slot-store-boundary.md)).
 
 ### 3.3 Variable Definition and Binding
 
@@ -940,24 +884,11 @@ A dynamically typed operand receives the same runtime check.
 (the string (+ 1 2))            ; reported: no value is both Int64 and String
 ```
 
-`<type>` may be any parenthesised type form, or any **bare type name the type
-system knows** — spelled case-insensitively. That is a guarantee, not a list to
-maintain by hand: the parser and the type environment are driven from one
-canonical registry, so a name that resolves to a type is always spellable here
-and in `x : <type>` annotations. The registry covers the numeric tower
-(`number`, `integer`/`int`, the sized `i8`…`u64`/`isize`/`usize` spellings,
-`bigint`, `natural`, `rational`, `real`/`float`/`double`/`float64`/`float32`,
-`complex`), text (`string`/`str`, `char`/`character`, `symbol`), the other ground
-types (`boolean`/`bool`, `null`/`nil`, `any`/`value`, `nothing`/`never`),
-containers and constructors written bare (`list`, `vector`, `tensor`, `pair`,
-`procedure`, `closure`, `hash-table`, `ptr`/`pointer`), the autodiff types
-(`dual`, `ad-node`), and the linear resources (`handle`, `buffer`, `stream`,
-`qubit`). A bare container name leaves its element type unspecified; the
-parenthesised form (`(vector real)`) pins it.
+`<type>` may be any parenthesised type form, or any **bare type name the type system knows**, spelled case-insensitively. That is a guarantee, not a list to maintain by hand. The parser and the type environment are driven from one canonical registry, so a name that resolves to a type is always spellable here and in `x : <type>` annotations. The registry covers the numeric tower (`number`, `integer`/`int`, the sized `i8`…`u64`/`isize`/`usize` spellings, `bigint`, `natural`, `rational`, `real`/`float`/`double`/`float64`/`float32`, `complex`), text (`string`/`str`, `char`/`character`, `symbol`), the other ground types (`boolean`/`bool`, `null`/`nil`, `any`/`value`, `nothing`/`never`), containers and constructors written bare (`list`, `vector`, `tensor`, `pair`, `procedure`, `closure`, `hash-table`, `ptr`/`pointer`), the autodiff types (`dual`, `ad-node`), and the linear resources (`handle`, `buffer`, `stream`, `qubit`). A bare container name leaves its element type unspecified, and the parenthesised form (`(vector real)`) pins it.
 
 #### 3.6.7 Predicate-Guarded Narrowing
 Inside a branch guarded by a type predicate, the checker narrows the tested
-value to that type. Narrowing is honored across `if` and `and`, and is
+value to that type. Narrowing is honoured across `if` and `and`, and is
 **cancelled** at a `set!` of the narrowed variable. The narrowing predicates are:
 
 `number?`, `integer?`, `string?`, `symbol?`, `pair?`, `null?`, `vector?`,
@@ -969,36 +900,14 @@ value to that type. Narrowing is honored across `if` and `and`, and is
 (and (pair? p) (car p))         ; p : pair for (car p)
 ```
 
-Additionally: **sum-type annotations are honored on `named-let` parameters**, and
-a **numeric-tower join** gives a recursive accumulator the least-upper-bound of
-the numeric types that flow into it (so an integer accumulator that later takes a
-rational or real value is accepted rather than rejected).
+Two further rules apply: **sum-type annotations are honoured on `named-let` parameters**, and a **numeric-tower join** gives a recursive accumulator the least-upper-bound of the numeric types that flow into it (so an integer accumulator that later takes a rational or real value is accepted rather than rejected).
 
 #### 3.6.7.1 Where Checking Applies, and How Types Fit
 
-The rules below are normative for the checker; the
-[gradual typing guide](guide/GRADUAL_TYPING.md) presents them with runnable
-examples, and [ADR 0013](design/adr/0013-gradual-type-relation.md) records the
-decision.
+The rules below are normative for the checker. The [gradual typing guide](guide/GRADUAL_TYPING.md) presents them with runnable examples, and [ADR 0013](design/adr/0013-gradual-type-relation.md) records the decision.
 
-1. **Every evaluated subexpression is checked.** A call is
-   checked against the callee's annotations wherever it is written: in every
-   expression of a `begin` or body; in the tests, keys, scrutinee and branch
-   bodies of `if`, `cond`, `case`, `match`, `when` and `unless`; in every
-   operand of `and` and `or`; in the initialisers, steps, test, result and body
-   of `do`; in a `guard` body and handler, a `raise` operand, a `set!` value, a
-   quasiquote escape, the procedure of `call/cc`, the thunks of `dynamic-wind`
-   (and so a `parameterize` body), the operands of `values`, the producer and
-   consumer of `call-with-values`, a `let-values` producer and body, a
-   `with-region` body, a computed callee, and the function, point, direction and
-   order of a calculus operator. Quoted data is not evaluated and not checked.
-2. **One fitting rule.** An argument, a return-annotated body and an annotated
-   binding are accepted when the derived type is a *consistent subtype* of the
-   expected type: a static subtype, in which every component the checker does
-   not know (`Value`) is acceptable. A body of type `Value` therefore satisfies
-   any return annotation, as a `Value` argument satisfies any parameter; a
-   concrete contradiction (`String` where `Number` is expected) is reported.
-   Members of the numeric tower are mutually acceptable at a call.
+1. **Every evaluated subexpression is checked.** A call is checked against the callee's annotations wherever it is written. This includes every expression of a `begin` or body, the tests, keys, scrutinee and branch bodies of `if`, `cond`, `case`, `match`, `when` and `unless`, and every operand of `and` and `or`. It also covers the initialisers, steps, test, result and body of `do`, a `guard` body and handler, a `raise` operand, a `set!` value, a quasiquote escape, the procedure of `call/cc`, the thunks of `dynamic-wind` (and so a `parameterize` body), the operands of `values`, the producer and consumer of `call-with-values`, a `let-values` producer and body, a `with-region` body, a computed callee, and the function, point, direction and order of a calculus operator. Quoted data is not evaluated and not checked.
+2. **One fitting rule.** An argument, a return-annotated body and an annotated binding are accepted when the derived type is a *consistent subtype* of the expected type, meaning a static subtype in which every component the checker does not know (`Value`) is acceptable. A body of type `Value` therefore satisfies any return annotation, as a `Value` argument satisfies any parameter, and a concrete contradiction (`String` where `Number` is expected) is reported. Members of the numeric tower are mutually acceptable at a call.
 3. **Function types** `(-> A ... R)` are contravariant in their parameters and
    covariant in their result, and a different number of parameters never fits.
    `procedure` is the top of the function types. Diagnostics print a signature
@@ -1016,14 +925,7 @@ decision.
    `Value`. An annotated or linear parameter is never widened. A `do` variable
    is the join of its initialiser and its step, and adopts every join. A
    recursive procedure's result is the least fixpoint over its own calls.
-6. **Expected types are checked tail by tail** (ADR 0042). Where an
-   expected type exists -- a call argument, a return annotation, an annotated
-   `let` binding, a `(: name type)` declaration, `(the T e)` -- each expression
-   whose value becomes the checked value (each branch of `if`, `cond`, `case`,
-   `when`, `unless`, the last expression of a body) must fit on its own; the
-   one that does not is reported there. A lambda passed where a function type
-   is expected is checked with its parameters at the domains and its body
-   against the codomain. Checking never changes the generated code.
+6. **Expected types are checked tail by tail** (ADR 0042). Where an expected type exists (a call argument, a return annotation, an annotated `let` binding, a `(: name type)` declaration, `(the T e)`), each expression whose value becomes the checked value (each branch of `if`, `cond`, `case`, `when`, `unless`, the last expression of a body) must fit on its own. The one that does not is reported there. A lambda passed where a function type is expected is checked with its parameters at the domains and its body against the codomain. Checking never changes the generated code.
 
 #### 3.6.7.2 Dependent Types
 
@@ -1059,13 +961,7 @@ records the decision.
    programs.
 
 #### 3.6.8 Linear Types — `Qubit`
-`Qubit` is a first-class **linear** type: its values must be used exactly once.
-A `define` or `lambda` parameter, or a `let`-family binding, may declare a
-linear type, and the checker enforces the use-exactly-once discipline. Both
-double-use (a clone) and drop are **compile-time type errors**: the compile
-exits nonzero and no artifact is written — in the default compilation mode, not
-only under `--strict-types`. This is what gives quantum-register operations a
-no-cloning guarantee at the type level rather than by convention.
+`Qubit` is a first-class **linear** type, and its values must be used exactly once. A `define` or `lambda` parameter, or a `let`-family binding, may declare a linear type, and the checker enforces the use-exactly-once discipline. Both double-use (a clone) and drop are **compile-time type errors**, meaning the compile exits nonzero and no artefact is written in the default compilation mode, not only under `--strict-types`. This is what gives quantum-register operations a no-cloning guarantee at the type level rather than by convention.
 
 <!-- doc-example: skip pseudo-code: each form is a compile-time type error by design (see the trailing comments), not a program meant to execute -->
 ```scheme
@@ -1080,20 +976,7 @@ low-level work.
 
 ##### What is enforced
 
-The judgment is a static, worst-case-path analysis of the binder's own body,
-asking one question: how many times can this binding be used along a single
-worst-case execution path. It charges the condition plus the **larger** of the
-two branches of an `if` (the branches are mutually exclusive, so
-`(if b (X q) (Z q))` consumes `q` exactly once and is accepted), the **sum**
-across `begin` sequences and across `and`/`or` (short-circuiting only ever
-evaluates fewer operands, and a linear binding any path can duplicate is
-ill-typed), and the **exact worst path through a clause ladder** for `cond`,
-`case` and `match` — reaching clause *k* runs the tests of clauses 0..*k* and
-then exactly one body, so one use per clause is accepted while two uses in one
-clause is the clone it is. It follows aliases through `let`, through a chain of
-them, through an immediately applied `lambda`, and through a `set!` that moves
-the value to another name, so rebinding a qubit does not launder a clone. A
-closure capturing a linear value counts as a use of it.
+The judgment is a static, worst-case-path analysis of the binder's own body, asking one question: how many times can this binding be used along a single worst-case execution path. It charges the condition plus the **larger** of the two branches of an `if` (the branches are mutually exclusive, so `(if b (X q) (Z q))` consumes `q` exactly once and is accepted), the **sum** across `begin` sequences and across `and`/`or` (short-circuiting only ever evaluates fewer operands, and a linear binding any path can duplicate is ill-typed), and the **exact worst path through a clause ladder** for `cond`, `case` and `match`: reaching clause *k* runs the tests of clauses 0..*k* and then exactly one body, so one use per clause is accepted while two uses in one clause is the clone it is. It follows aliases through `let`, through a chain of them, through an immediately applied `lambda`, and through a `set!` that moves the value to another name, so rebinding a qubit does not launder a clone. A closure capturing a linear value counts as a use of it.
 
 Enforced shapes — a violation in any of these is fatal:
 
@@ -1128,8 +1011,7 @@ and no `.eskb` is written.
 
 ##### What is not enforced yet
 
-The analysis reports **no verdict at all** — neither acceptance nor rejection —
-for a body it cannot account for, and says so on stderr rather than guessing:
+The analysis reports **no verdict at all** for a body it cannot account for, with neither acceptance nor rejection, and says so on stderr rather than guessing:
 
 ```
 [WARN] Linearity not enforced: linear variable 'q' is not statically decidable
@@ -1137,11 +1019,7 @@ here (body contains a named let loop body that may run any number of times);
 use-exactly-once is NOT enforced for it
 ```
 
-Refusing to rule is deliberate. Under-approximating misses a clone; over-
-approximating rejects a correct quantum program, and that is the failure this
-must not have. The note names the form that stopped the analysis, so the
-boundary is visible in the build log and not only here. The shapes outside the
-enforced set today:
+Refusing to rule is deliberate. Under-approximating misses a clone. Over-approximating rejects a correct quantum program, and that is the failure this must not have. The note names the form that stopped the analysis, so the boundary is visible in the build log and not only here. The shapes outside the enforced set today:
 
 - **Loops that use the binding.** A named `let` or a `do` whose loop-carried
   region names the qubit runs an unknown number of times, so a single-path use
@@ -1149,11 +1027,7 @@ enforced set today:
   A loop that does not name the binding contributes zero uses whatever its trip
   count, and stays enforced. Closing the rest needs loop-carried linear
   accounting.
-- **A `guard` whose handler names the binding.** An exception can be raised at
-  any point in the body, including after the body already consumed the
-  resource, so the handler's use is a second use on some paths and the first on
-  others. Charging both would reject a correct program; charging the maximum
-  would miss a double consumption.
+- **A `guard` whose handler names the binding.** An exception can be raised at any point in the body, including after the body already consumed the resource, so the handler's use is a second use on some paths and the first on others. Charging both would reject a correct program, while charging the maximum would miss a double consumption.
 - **`call/cc` and `dynamic-wind`.** A captured continuation can re-enter the
   body, which is dynamic duplication a static count cannot see.
 - **Laundering through a separately defined unannotated function.** Tracking is
@@ -1175,9 +1049,7 @@ enforced set today:
   **PlaceId/FlowEnv** design exists to close: tracking keyed by *place* rather
   than by name, so an alias is the same place whatever binder it passed
   through.
-- **Dynamic duplication.** A closure that captures a qubit once and is then
-  invoked many times is one static use; the analysis is static, not a use-count
-  at runtime.
+- **Dynamic duplication.** A closure that captures a qubit once and is then invoked many times is one static use. The analysis is static, not a use-count at runtime.
 
 Closing these is tracked work (conformity-audit item a7, ADR-0004): loop-carried
 linear accounting, once-closures / affine closure typing, and replacing the
@@ -1187,14 +1059,7 @@ alike, since both are defeated by the same aliasing shape).
 
 #### 3.6.9 Quantum Registers and Regions — `qreg<n>`
 
-A **quantum register** of n qubits has type `qreg<n>` (also written
-`(qreg n)`). It is linear exactly as `Qubit` is (3.6.8): every rule there
-applies to a register binder, and a register computed and dropped in a
-sequence is a discard. A qubit address of a `qreg<n>` has type `qidx<n>`.
-Indices are linear expressions over naturals (`3`, `n`, `n+1`, `m+n`,
-`2*n`); they unify at every application, and an index spelled like an
-integer parameter denotes that argument's compile-time value. A register
-whose size is known only at run time has the bare type `qreg`.
+A **quantum register** of n qubits has type `qreg<n>` (also written `(qreg n)`). It is linear exactly as `Qubit` is (3.6.8). Every rule there applies to a register binder, and a register computed and dropped in a sequence is a discard. A qubit address of a `qreg<n>` has type `qidx<n>`. Indices are linear expressions over naturals (`3`, `n`, `n+1`, `m+n`, `2*n`). They unify at every application, and an index spelled like an integer parameter denotes that argument's compile-time value. A register whose size is known only at run time has the bare type `qreg`.
 
 ```scheme
 (define (entangle (r : qreg<n>)) : qreg<n> (qcnot (qh r 0) 0 1))
@@ -1203,21 +1068,9 @@ whose size is known only at run time has the bare type `qreg`.
   (qmeasure (entangle (qalloc qr 2))))      ; (qalloc qr 2) : qreg<2>
 ```
 
-`(define-quantum-region R (name formals ...) body ...)` and
-`(with-quantum-region (R) body ...)` run their body in a fresh quantum region
-bound to R (type `qregion`); they are `call-with-quantum-region` applied to
-`(lambda ((R : qregion)) body ...)`. Allocation (`qalloc R n`) needs the
-region; the body's result must be classical; a procedure returned from the
-body must not mention R; every register must be measured, released or
-otherwise consumed before the region ends.
+`(define-quantum-region R (name formals ...) body ...)` and `(with-quantum-region (R) body ...)` run their body in a fresh quantum region bound to R (type `qregion`), and both are `call-with-quantum-region` applied to `(lambda ((R : qregion)) body ...)`. Allocation (`qalloc R n`) needs the region, the body's result must be classical, and a procedure returned from the body must not mention R. Every register must be measured, released, or otherwise consumed before the region ends.
 
-The following are compile-time errors in every mode but `--unsafe`, on the
-native and bytecode engines: a known dimension mismatch; a literal `qidx`
-outside its register; the same literal qubit twice in one gate; a register
-used twice, never consumed, or discarded; a register or the region escaping
-the region; a `qsplit` continuation whose register parameters are undeclared
-or mis-sized. Primitives and their types: [`core.quantum`](reference/stdlib/quantum.md);
-design: ADR-0048.
+The following are compile-time errors in every mode but `--unsafe`, on the native and bytecode engines: a known dimension mismatch; a literal `qidx` outside its register; the same literal qubit twice in one gate; a register used twice, never consumed, or discarded; a register or the region escaping the region; and a `qsplit` continuation whose register parameters are undeclared or mis-sized. Primitives and their types are defined in [`core.quantum`](reference/stdlib/quantum.md), with design in ADR-0048.
 
 ### 3.7 Module System
 
@@ -1465,19 +1318,9 @@ All arithmetic operators are polymorphic (work on integers, floats, dual numbers
 - `int + float` => `float`
 - `float + float` => `float`
 
-**Tensor Support:** Element-wise for vectors/tensors. The element-wise contract
-is BINARY: both operands must be vectors/tensors of matching shape. A vector or
-tensor against a SCALAR is a type error, in either operand order — scalar
-broadcast is a separate, explicitly named operator (`tensor-scale`), not an
-overload of the arithmetic operators. A vector and a rank-1 tensor are two
-spellings of one value, so a mixed pair is the element-wise result.
-Element-wise results are computed in f64, as tensor arithmetic is, so
-the elements of `(* (vector 1 2) (vector 3 4))` are the inexact 3.0 and 8.0:
-the result is `equal?` to `(vector 3.0 8.0)`, not to `(vector 3 8)`.
+**Tensor Support:** Element-wise for vectors/tensors. The element-wise contract is BINARY, meaning both operands must be vectors/tensors of matching shape. A vector or tensor against a SCALAR is a type error, in either operand order. Scalar broadcast is a separate, explicitly named operator (`tensor-scale`), not an overload of the arithmetic operators. A vector and a rank-1 tensor are two spellings of one value, so a mixed pair is the element-wise result. Element-wise results are computed in f64, as tensor arithmetic is, so the elements of `(* (vector 1 2) (vector 3 4))` are the inexact 3.0 and 8.0. The result is `equal?` to `(vector 3.0 8.0)`, not to `(vector 3 8)`.
 
-Shapes broadcast NumPy-style, so "matching shape" means broadcast-compatible
-rather than identical; a pair that cannot be broadcast is a catchable error
-naming both shapes.
+Shapes broadcast NumPy-style, so "matching shape" means broadcast-compatible rather than identical, and a pair that cannot be broadcast is a catchable error naming both shapes.
 
 <!-- doc-example: skip pseudo-code: demonstrates both successful broadcasts and the intentional errors in the trailing comments; the error lines terminate the program before later lines run -->
 ```scheme
@@ -1621,13 +1464,7 @@ Two unary `double -> double` builtins, wired into **both** execution engines
 - `(fl-next-up x)` - the next representable double strictly greater than `x`
 - `(fl-next-down x)` - the next representable double strictly less than `x`
 
-Both wrap C99 `nextafter`, so the step is the true local ulp — correct across
-power-of-two boundaries and into the subnormals, unlike a hand-rolled
-`x * (1 ± epsilon)`. Unlike every other function in this section they take part
-in **no** automatic differentiation: directed rounding has no sound derivative,
-so they deliberately bypass the generic math dispatcher and reject complex,
-dual, AD-node and tensor operands with a typed error rather than misreading the
-payload as a double. They are also not vector-mapped.
+Both wrap C99 `nextafter`, so the step is the true local ulp, correct across power-of-two boundaries and into the subnormals, unlike a hand-rolled `x * (1 ± epsilon)`. Unlike every other function in this section they take part in **no** automatic differentiation. Directed rounding has no sound derivative, so they deliberately bypass the generic math dispatcher and reject complex, dual, AD-node and tensor operands with a typed error rather than misreading the payload as a double. They are also not vector-mapped.
 
 ```scheme
 (display (fl-next-up 1.0)) (newline)
@@ -1640,11 +1477,7 @@ payload as a double. They are also not vector-mapped.
 #t
 ```
 
-They are the primitive beneath **certified enclosures** — outward-rounded
-interval arithmetic and rigorous Taylor models, where every result endpoint is
-built from exactly one such nudge so the soundness argument holds through a
-whole computation. See
-[reference/stdlib/certified-enclosures.md](reference/stdlib/certified-enclosures.md).
+They are the primitive beneath **certified enclosures**: outward-rounded interval arithmetic and rigorous Taylor models, where every result endpoint is built from exactly one such nudge so the soundness argument holds through a whole computation. See [reference/stdlib/certified-enclosures.md](reference/stdlib/certified-enclosures.md).
 
 ### 4.3 Comparison Operators
 
@@ -1774,10 +1607,7 @@ so an exact and an inexact number are never `equal?` (`(equal? 6 6.0)` is
 #### 4.6.3 `fold` / `foldl` - Left Fold
 **Signature:** `(fold proc init list)`
 
-`proc` is called as `(proc acc elt)` — **accumulator first, element second** —
-which is the R6RS `fold-left` convention, not the SRFI-1 `fold` one. `fold-left`
-and `foldl` are exact synonyms. See
-[`core.list.higher_order`](reference/stdlib/list_higher_order.md).
+`proc` is called as `(proc acc elt)`, with the **accumulator first and the element second**, which is the R6RS `fold-left` convention, not the SRFI-1 `fold` one. `fold-left` and `foldl` are exact synonyms. See [`core.list.higher_order`](reference/stdlib/list_higher_order.md).
 
 **Example:**
 ```scheme
@@ -2010,9 +1840,7 @@ with a diagnostic, never a silent `()`.
 - `(open-output-file filename)` - Open file for writing
 - `(close-port port)` - Close port
 - `(flush-output-port port)` - Flush output buffer
-- `(current-input-port)`, `(current-output-port)`, `(current-error-port)` - Parameter
-  objects (R7RS 6.13.1) holding the current standard ports; `parameterize` rebinds them,
-  and every read or write that names no port uses the port they hold, on native and the VM:
+- `(current-input-port)`, `(current-output-port)`, `(current-error-port)` are parameter objects (R7RS 6.13.1) holding the current standard ports. `parameterize` rebinds them, and every read or write that names no port uses the port they hold, on native and the VM:
 
   ```scheme
   (define p (open-output-string))
@@ -2048,13 +1876,7 @@ with a diagnostic, never a silent `()`.
 
 #### 4.14.2 System Calls
 - `(system command)` - Execute shell command
-- `(exit [code])` - Exit program with code. `code` may be a literal or a
-  computed expression, and is evaluated on every engine (native JIT, AOT,
-  and the bytecode VM) before the process terminates. An exact integer is
-  clamped to a valid process status; a flonum is clamped to `[0, 255]` and
-  truncated; a boolean follows R7RS 6.11 (`#t` => 0, `#f` => 1). Any other
-  argument type raises a catchable runtime error rather than terminating
-  with an unspecified status.
+- `(exit [code])` exits the program with a given code. `code` may be a literal or a computed expression, and is evaluated on every engine (native JIT, AOT, and the bytecode VM) before the process terminates. An exact integer is clamped to a valid process status, a flonum is clamped to `[0, 255]` and truncated, and a boolean follows R7RS 6.11 (`#t` => 0, `#f` => 1). Any other argument type raises a catchable runtime error rather than terminating with an unspecified status.
 - `(sleep seconds)` - Sleep for duration
 - `(current-seconds)` - Get Unix timestamp
 - `(command-line)` - Get command-line arguments as list
@@ -2070,16 +1892,16 @@ with a diagnostic, never a silent `()`.
 
 ## 5. Standard Library
 
-The standard library is organized into modules under `lib/`:
+The standard library is organised into modules under `lib/`:
 
 **v1.1 stdlib directories:**
-- `lib/core/` — Core language functions (operators, lists, strings, I/O, etc.)
-- `lib/math/` — Mathematical functions (constants, special functions, ODE solvers)
-- `lib/signal/` — Signal processing (FFT, filters, window functions)
-- `lib/ml/` — Machine learning (optimization algorithms, activations, normalization)
-- `lib/random/` — Random number generation (PRNG, quantum, distributions)
-- `lib/web/` — Web platform (WASM support)
-- `lib/tensor/` — Tensor utilities (shape manipulation, stacking)
+- `lib/core/`: Core language functions (operators, lists, strings, I/O, etc.)
+- `lib/math/`: Mathematical functions (constants, special functions, ODE solvers)
+- `lib/signal/`: Signal processing (FFT, filters, window functions)
+- `lib/ml/`: Machine learning (optimisation algorithms, activations, normalisation)
+- `lib/random/`: Random number generation (PRNG, quantum, distributions)
+- `lib/web/`: Web platform (WASM support)
+- `lib/tensor/`: Tensor utilities (shape manipulation, stacking)
 
 The core modules are under `lib/core/`:
 
@@ -2203,7 +2025,7 @@ Extended string utilities (see §4.7.4 for complete list)
 - `(println x)` - Display with newline
 
 ### 5.7 core.json
-JSON parsing and serialization:
+JSON parsing and serialisation:
 - `(json-parse str)` - Parse JSON string to hash tables/lists
 - `(json-stringify val)` - Convert to JSON string
 - `(json-get obj key [default])` - Get field from object
@@ -2314,18 +2136,7 @@ struct arena {
 - **Usage:** Default allocation target outside regions
 
 #### 6.1.4 Block Growth
-An arena starts with one block of its default size. Each further growth block
-is twice the size of the newest growth block, up to 64 MiB per block, so an
-arena that has allocated N bytes holds O(log N) blocks (plus one per further
-64 MiB). A request larger than half the next growth block (and larger than
-64 KiB) gets a dedicated block of exactly its size, which does not change the
-growth size. Per-iteration loop reclamation, scope pops and region teardown
-examine the block list, so their cost follows that block count rather than the
-volume allocated. Region evacuation and the region write barrier ask which
-region owns a pointer through a per-arena sorted index of block ranges, rebuilt
-only when the block list changes, so leaving a region costs time proportional
-to the result. A region size hint sets the first block's size; a region needs
-no hint to stay fast. The bytecode VM's arenas grow the same way.
+An arena starts with one block of its default size. Each further growth block is twice the size of the newest growth block, up to 64 MiB per block, so an arena that has allocated N bytes holds O(log N) blocks (plus one per further 64 MiB). A request larger than half the next growth block (and larger than 64 KiB) gets a dedicated block of exactly its size, which does not change the growth size. Per-iteration loop reclamation, scope pops and region teardown examine the block list, so their cost follows that block count rather than the volume allocated. Region evacuation and the region write barrier ask which region owns a pointer through a per-arena sorted index of block ranges, rebuilt only when the block list changes, so leaving a region costs time proportional to the result. A region size hint sets the first block's size. A region needs no hint to stay fast. The bytecode VM's arenas grow the same way.
 
 ### 6.2 OALR (Ownership-Aware Lexical Regions)
 
@@ -2379,7 +2190,7 @@ follow: `set!`, an argument a procedure keeps past the call, a procedure the
 checker cannot resolve, or a form it does not model. The complete rules are in
 [ownership](reference/language/ownership.md). Use `--unsafe` to run legacy code
 with static ownership and type checking disabled. The native
-`--strict-resources` profile additionally checks the acquisition and closing
+`--strict-resources` profile also checks the acquisition and closing
 contracts of resource APIs.
 
 #### 6.2.2 `owned` - Mark Ownership
@@ -2647,7 +2458,7 @@ When B does not depend on x, Π(x:A).B reduces to the ordinary function type A �
 Γ ⊢ refl_a : Id_A(a, a)
 ```
 
-Path types (identity proofs) exist at the U₂ proposition level and are **erased at runtime** — they guide type checking and optimization with zero runtime overhead.
+Path types (identity proofs) exist at the U₂ proposition level and are **erased at runtime**, guiding type checking and optimisation with zero runtime overhead.
 
 ### 7.7 Dependent Types
 
@@ -3007,8 +2818,8 @@ Pairs a Taylor polynomial with a rigorous interval-remainder bound so
 ```
 
 Recovers a sparse Hessian/mixed-partial tensor via greedy distance-2
-(star) graph coloring plus one reverse-over-Taylor Hessian-vector product
-per color, so cost scales with variable-interaction bandwidth rather than
+(star) graph colouring plus one reverse-over-Taylor Hessian-vector product
+per colour, so cost scales with variable-interaction bandwidth rather than
 dimension. `sparse-mixed-partials` is order->=3 only.
 
 #### 8.5.5 `core.ad.taylor_numerics` — Tower-Based User Numerics
@@ -3027,18 +2838,14 @@ All arguments are positional (no keyword-arg formals).
 
 #### 8.5.6 `core.ad.tensor_tower` and `core.ad.checkpoint`
 
-`core.ad.tensor_tower` generalizes a tower to a "tower of tensors" (one
+`core.ad.tensor_tower` generalises a tower to a "tower of tensors" (one
 Cauchy-convolution series per tensor element, sharing a single shape), so
 high-order AD composes with `matmul`/`conv2d`/`sigmoid`/`tanh` unchanged.
 `core.ad.checkpoint` demonstrates checkpointed (Griewank/binomial
 sqrt(N)-schedule) high-order reverse-mode differentiation, holding at most
 one block's tape live at a time instead of the whole chain.
 
-Differentiable control flow (`if`/`cond`/`case`/named-let/recursion/
-`map`/`fold` over Taylor-tower values) and reverse-over-Taylor (a `gradient`
-that differentiates through an inner `derivative-n`/`taylor` call) require
-no separate API — they are properties of the core tower engine and the
-reverse-mode tape described in 8.2.
+Differentiable control flow (`if`/`cond`/`case`/named-let/recursion/`map`/`fold` over Taylor-tower values) and reverse-over-Taylor (a `gradient` that differentiates through an inner `derivative-n`/`taylor` call) require no separate API. They are properties of the core tower engine and the reverse-mode tape described in 8.2.
 
 ---
 
@@ -3073,7 +2880,7 @@ Symbols in `provide` keep their original names and are visible to importers.
 ### 9.3 Dependency Management
 
 #### Circular Dependency Detection
-- Uses DFS coloring (UNVISITED, VISITING, VISITED)
+- Uses DFS colouring (UNVISITED, VISITING, VISITED)
 - Reports complete cycle path on error
 
 #### Topological Sorting
@@ -3081,21 +2888,13 @@ Modules loaded in dependency order (dependencies before dependents)
 
 ### 9.4 Built-in R7RS Libraries
 
-Some R7RS library names have no source file on the load path because Eshkol
-provides them itself. Those names are mapped through **one** table,
-`inc/eshkol/builtin_libraries.h`, consulted by the native front end's
-`join_r7rs_library_name()` and by the bytecode VM's
-`vm_library_name_from_datum()` — neither engine can drift from the other's idea
-of which libraries exist, and adding one is a single row.
+Some R7RS library names have no source file on the load path because Eshkol provides them itself. Those names are mapped through **one** table, `inc/eshkol/builtin_libraries.h`, consulted by the native front end's `join_r7rs_library_name()` and by the bytecode VM's `vm_library_name_from_datum()`. Neither engine can drift from the other's idea of which libraries exist, and adding one is a single row.
 
 | Library name | Provided by |
 |---|---|
 | `(scheme base)` | the built-in standard library |
 
-Any other library name resolves as a source file like every other module, and a
-name that resolves to nothing is refused rather than silently ignored. Because
-the mapping happens where the library-name datum is joined, every R7RS import
-modifier reaches it — `only`, `except`, `prefix`, `rename` — on both engines.
+Any other library name resolves as a source file like every other module, and a name that resolves to nothing is refused rather than silently ignored. Because the mapping happens where the library-name datum is joined, every R7RS import modifier (`only`, `except`, `prefix`, `rename`) reaches it, on both engines.
 
 ```scheme
 (import (scheme base))
@@ -3112,7 +2911,7 @@ modifier reaches it — `only`, `except`, `prefix`, `rename` — on both engines
 Modules can be pre-compiled to `.o` files for faster loading:
 - `stdlib.o` - Pre-compiled standard library
 - Linked at final executable creation
-- `require` statements recognize pre-compiled modules
+- `require` statements recognise pre-compiled modules
 
 ---
 
@@ -3181,12 +2980,12 @@ struct eshkol_ast {
 - `StringIOCodegen` - Strings and I/O
 - `SystemCodegen` - System operations
 - `HomoiconicCodegen` - Quote and S-expressions
-- `TailCallCodegen` - Tail call optimization
+- `TailCallCodegen` - Tail call optimisation
 
 #### 10.3.2 Closure Compilation
 
 **Steps:**
-1. Analyze for captured variables (static AST analysis)
+1. Analyse for captured variables (static AST analysis)
 2. Generate lambda function with captures as parameters
 3. Allocate closure struct with environment
 4. Store captures in environment
@@ -3206,7 +3005,7 @@ eshkol_tagged_value func(param1, param2, ..., capture1, capture2, ...)
 
 #### Inline Caching
 - Function table for fast symbol lookup
-- Type specialization for hot paths
+- Type specialisation for hot paths
 - Interned strings for fast equality
 
 ---
@@ -3221,7 +3020,7 @@ eshkol_tagged_value func(param1, param2, ..., capture1, capture2, ...)
 - **Tab Completion:** Context-aware completion for builtins and user symbols
 - **History:** Command history with readline support
 - **Multi-line Input:** Auto-continuation for incomplete expressions
-- **Colored Output:** Syntax highlighting for results
+- **Coloured Output:** Syntax highlighting for results
 
 #### 11.1.2 REPL Commands
 - `:help`, `:h` - Show help
@@ -3264,26 +3063,10 @@ forms sent on stdin without paying the cold-start cost again.
 
 Two layers, and both are always present:
 
-- **Bare-line framing** (the original protocol, unchanged). `EREPL READY` once,
-  after warm-up; `EREPL DONE` / `EREPL FAIL` once per evaluated top-level form.
-  A driver that watches only those three lines and reads stdout between them
-  keeps working exactly as before.
-- **EREPL v1**, a versioned JSON request/response layer on top of it. A stdin
-  line whose first non-whitespace character is `{` is a request (no Eshkol form
-  can start with `{`, so the two can never collide); a response is one stderr
-  line beginning `EREPL/1 ` followed by a single-line JSON object, echoing the
-  request's `"id"`. A `ready` frame carries `protocol_version`, `pid` and
-  `eshkol_version`.
+- **Bare-line framing** (the original protocol, unchanged). `EREPL READY` is emitted once, after warm-up. `EREPL DONE` / `EREPL FAIL` is emitted once per evaluated top-level form. A driver that watches only those three lines and reads stdout between them keeps working exactly as before.
+- **EREPL v1**, a versioned JSON request/response layer on top of it. A stdin line whose first non-whitespace character is `{` is a request (no Eshkol form can start with `{`, so the two can never collide). A response is one stderr line beginning `EREPL/1 ` followed by a single-line JSON object, echoing the request's `"id"`. A `ready` frame carries `protocol_version`, `pid` and `eshkol_version`.
 
-**stdout carries only what an evaluated program itself wrote.** Framing never
-appears there, and a JSON `"op":"eval"` request does not auto-display the form's
-value either: the value comes back in the response frame's `value` field with a
-coarse `value_type`, and the bytes the form printed come back in `stdout` in the
-same frame. That is the property the protocol exists to guarantee — stdout and
-stderr are independent OS pipes, so a driver that had to correlate them by
-arrival order would be racing on every platform. Errors are reported as a
-structured `error` object with a `kind`, so a driver never classifies a failure
-by matching this project's message wording.
+**stdout carries only what an evaluated program itself wrote.** Framing never appears there, and a JSON `"op":"eval"` request does not auto-display the form's value either. The value comes back in the response frame's `value` field with a coarse `value_type`, and the bytes the form printed come back in `stdout` in the same frame. That is the property the protocol exists to guarantee. Stdout and stderr are independent OS pipes, so a driver that had to correlate them by arrival order would be racing on every platform. Errors are reported as a structured `error` object with a `kind`, so a driver never classifies a failure by matching this project's message wording.
 
 `tools/erepl_client.py` is a complete, stdlib-only Python reference client and
 the executable form of this contract. The full frame grammar and the per-`op`
@@ -3440,9 +3223,7 @@ expressions (matching Racket/MIT/Guile/Chez), under these rules:
 (display (outer))                    ; => #(1.0 2.0)
 ```
 
-Reading a value define's variable **before** its source position yields the
-unset slot rather than the eventual value; as in Racket and R6RS, that is a
-program error, not a supported forward reference.
+Reading a value define's variable **before** its source position yields the unset slot rather than the eventual value. As in Racket and R6RS, that is a program error, not a supported forward reference.
 
 ---
 
@@ -3665,7 +3446,7 @@ exact    exact     exact    inexact   inexact
 1. Arithmetic on two exact values produces an exact result when mathematically defined.
 2. Arithmetic involving at least one inexact operand produces an inexact result.
 3. `exact->inexact` converts to the nearest IEEE 754 double. Precision loss is possible for bignums with magnitude > 2^53.
-4. `inexact->exact` returns the operand's EXACT value, never a nearby one. A finite IEEE 754 double is exactly `mantissa * 2^exponent` with a 53-bit integer mantissa, and that is what the conversion returns: `(inexact->exact 0.1)` is `3602879701896397/36028797018963968`. A whole-valued double becomes an exact integer (promoting to a bignum past int64 range, so `(inexact->exact 1e300)` is an exact 301-digit integer); a fractional one becomes a rational with a power-of-two denominator (subnormals need a bignum denominator, up to 2^1074). The conversion is therefore lossless in both directions: `(exact->inexact (inexact->exact x))` reproduces `x` bit-for-bit for every finite `x`. Infinities and NaN have no exact value and signal an error.
+4. `inexact->exact` returns the operand's EXACT value, never a nearby one. A finite IEEE 754 double is exactly `mantissa * 2^exponent` with a 53-bit integer mantissa, and that is what the conversion returns, so `(inexact->exact 0.1)` is `3602879701896397/36028797018963968`. A whole-valued double becomes an exact integer, promoting to a bignum past int64 range, so `(inexact->exact 1e300)` is an exact 301-digit integer. A fractional one becomes a rational with a power-of-two denominator (subnormals need a bignum denominator, up to 2^1074). The conversion is therefore lossless in both directions, and `(exact->inexact (inexact->exact x))` reproduces `x` bit-for-bit for every finite `x`. Infinities and NaN have no exact value and signal an error.
 
 #### 14.3.2 Mixed-Exactness Dispatch
 
@@ -3695,19 +3476,15 @@ br i1 %overflow, label %bignum_path, label %int64_path
 
 `(expt base exp)` where both operands are exact non-negative integers dispatches to `eshkol_bignum_pow_tagged`, which implements repeated squaring in O(log n) multiplications.
 
-Exactness extends past that fast path to the full exact tower (SW-152). If `base` is an exact rational (int64- or bignum-backed) and `exp` is an exact integer, `eshkol_bignum_pow_tagged` dispatches to `eshkol_rational_pow_tagged`, which raises the numerator and denominator bignums independently via the same repeated squaring, so `(expt 1/3 50)` is the exact rational `1/717897987691852588770249`, not an inexact approximation. A negative exact integer exponent — on an integer/bignum base OR a rational base — produces the exact reciprocal: `base^-n` is `1/base^n` (or, for a rational base, `denominator^n/numerator^n`), computed via `eshkol_rational_from_bignums_tagged` so the reciprocal stays exact even when `base^n` itself overflows `int64` (e.g. `(expt 10 -30)` is the exact `1/1000000000000000000000000000000`, not `1e-30`). `(expt 0 -n)` for a positive exact integer `n` raises `ESHKOL_EXCEPTION_DIVIDE_BY_ZERO`. If either operand is inexact, the operation falls through to `pow(double, double)` — this is the only case that returns an inexact result for exact operands (R7RS exactness contagion): `(expt 2 0.5)` is inexact because there is no exact closed form, but `(expt 1/3 50)` and `(expt 2 -2)` are exact because there is.
+Exactness extends past that fast path to the full exact tower (SW-152). If `base` is an exact rational (int64- or bignum-backed) and `exp` is an exact integer, `eshkol_bignum_pow_tagged` dispatches to `eshkol_rational_pow_tagged`, which raises the numerator and denominator bignums independently via the same repeated squaring, so `(expt 1/3 50)` is the exact rational `1/717897987691852588770249`, not an inexact approximation. A negative exact integer exponent on an integer/bignum base OR a rational base produces the exact reciprocal: `base^-n` is `1/base^n` (or, for a rational base, `denominator^n/numerator^n`), computed via `eshkol_rational_from_bignums_tagged` so the reciprocal stays exact even when `base^n` itself overflows `int64` (e.g. `(expt 10 -30)` is the exact `1/1000000000000000000000000000000`, not `1e-30`). `(expt 0 -n)` for a positive exact integer `n` raises `ESHKOL_EXCEPTION_DIVIDE_BY_ZERO`. If either operand is inexact, the operation falls through to `pow(double, double)`, which is the only case that returns an inexact result for exact operands (R7RS exactness contagion): `(expt 2 0.5)` is inexact because there is no exact closed form, but `(expt 1/3 50)` and `(expt 2 -2)` are exact because there is.
 
 The VM (`lib/backend/vm_native.c`, native id 32) implements the identical contract: an exact rational base and/or a negative exact integer exponent route through the same numerator/denominator repeated-squaring idiom (`vm_rat_num_bn`/`vm_rat_den_bn`/`bignum_pow`/`vm_rational_alloc_bn`) rather than falling to `pow()` on an inexact coercion.
 
-Exactness extends past that fast path to the full exact tower (SW-152). If `base` is an exact rational (int64- or bignum-backed) and `exp` is an exact integer, `eshkol_bignum_pow_tagged` dispatches to `eshkol_rational_pow_tagged`, which raises the numerator and denominator bignums independently via the same repeated squaring, so `(expt 1/3 50)` is the exact rational `1/717897987691852588770249`, not an inexact approximation. A negative exact integer exponent — on an integer/bignum base OR a rational base — produces the exact reciprocal: `base^-n` is `1/base^n` (or, for a rational base, `denominator^n/numerator^n`), computed via `eshkol_rational_from_bignums_tagged` so the reciprocal stays exact even when `base^n` itself overflows `int64` (e.g. `(expt 10 -30)` is the exact `1/1000000000000000000000000000000`, not `1e-30`). `(expt 0 -n)` for a positive exact integer `n` raises `ESHKOL_EXCEPTION_DIVIDE_BY_ZERO`. If either operand is inexact, the operation falls through to `pow(double, double)` — this is the only case that returns an inexact result for exact operands (R7RS exactness contagion): `(expt 2 0.5)` is inexact because there is no exact closed form, but `(expt 1/3 50)` and `(expt 2 -2)` are exact because there is.
-
-The VM (`lib/backend/vm_native.c`, native id 32) implements the identical contract: an exact rational base and/or a negative exact integer exponent route through the same numerator/denominator repeated-squaring idiom (`vm_rat_num_bn`/`vm_rat_den_bn`/`bignum_pow`/`vm_rational_alloc_bn`) rather than falling to `pow()` on an inexact coercion.
-
-**Fractional exact rational exponents (SW-167).** The exactness contract above extends one step further: when `exp` is itself an exact rational with a denominator greater than 1 — that is, a genuine root, not an integer power — the result is exact whenever the exact root exists. `eshkol_exact_rational_pow_tagged` (`lib/core/rational.cpp`) takes the exponent's denominator-th integer root of `base`'s numerator and denominator independently via `eshkol_bignum_iroot` (Newton's method in exact bignum arithmetic, verified by re-raising the candidate root to the n-th power), then raises each root to the exponent's numerator: `(expt 4 1/2)` is the exact `2`, `(expt 8 2/3)` is the exact `4`, `(expt 1/27 1/3)` is the exact `1/3`, `(expt 9 -1/2)` is the exact `1/3`. This is distinct from `(expt 2 0.5)` being inexact: there the EXPONENT `0.5` is itself an inexact double, so R7RS exactness contagion forces an inexact result before the question of an exact root even arises. `(expt 2 1/2)` has an EXACT exponent but NO exact root (2 is not a perfect square) and correctly stays inexact — the two failure modes (inexact operand vs. no exact root) are independent and both correctly fall through to `pow(double, double)`. A negative `base` with a fractional exponent is not promoted to an exact (or even real) result: unlike `sqrt`/`log` (14.4.3 below), `expt` has never promoted to the complex domain, so `(expt -8 1/3)` stays the ordinary inexact IEEE `pow()` result. The VM (`lib/backend/vm_native.c`, native id 32, `vm_exact_rational_pow`) implements the identical contract via the VM's own `bignum_iroot` (`lib/backend/vm_bignum.c`).
+**Fractional exact rational exponents (SW-167).** The exactness contract above extends one step further. When `exp` is itself an exact rational with a denominator greater than 1 (that is, a genuine root, not an integer power), the result is exact whenever the exact root exists. `eshkol_exact_rational_pow_tagged` (`lib/core/rational.cpp`) takes the exponent's denominator-th integer root of `base`'s numerator and denominator independently via `eshkol_bignum_iroot` (Newton's method in exact bignum arithmetic, verified by re-raising the candidate root to the n-th power), then raises each root to the exponent's numerator. `(expt 4 1/2)` is the exact `2`, `(expt 8 2/3)` is the exact `4`, `(expt 1/27 1/3)` is the exact `1/3`, and `(expt 9 -1/2)` is the exact `1/3`. This is distinct from `(expt 2 0.5)` being inexact. There the EXPONENT `0.5` is itself an inexact double, so R7RS exactness contagion forces an inexact result before the question of an exact root even arises. `(expt 2 1/2)` has an EXACT exponent but NO exact root (2 is not a perfect square) and correctly stays inexact. The two failure modes (inexact operand vs. no exact root) are independent and both correctly fall through to `pow(double, double)`. A negative `base` with a fractional exponent is not promoted to an exact (or even real) result. Unlike `sqrt`/`log` (14.4.3 below), `expt` has never promoted to the complex domain, so `(expt -8 1/3)` stays the ordinary inexact IEEE `pow()` result. The VM (`lib/backend/vm_native.c`, native id 32, `vm_exact_rational_pow`) implements the identical contract via the VM's own `bignum_iroot` (`lib/backend/vm_bignum.c`).
 
 #### 14.4.3 Exact `sqrt` (SW-167)
 
-R7RS 6.2.6 requires `(sqrt z)` to be exact when `z` is an exact nonnegative number and the exact square root of `z` is exact — extended in Eshkol to rationals: exact when both the numerator and the denominator are perfect squares. `(sqrt 16)` is the exact `4`; `(sqrt 1/4)` is the exact `1/2`; `(sqrt 4/9)` is the exact `2/3`; `(sqrt 15)` and `(sqrt 1/2)` stay inexact because no exact root exists. The implementation (`eshkol_exact_sqrt_tagged`, `lib/core/rational.cpp`) is the `n=2` case of the same `eshkol_bignum_iroot` root-finder 14.4.2 describes, applied independently to numerator and denominator. This composes with the pre-existing negative-exact-promotes-to-complex rule (§15, `(sqrt -4)` is `0.0+2.0i`): a negative exact operand is intercepted and promoted to a — necessarily inexact, since Eshkol's complex type has no exact form — complex value before the exact-root path is ever reached, so `(sqrt -4)` is unaffected by this section. The VM (`lib/backend/vm_native.c`, native id 25, `vm_exact_sqrt`) implements the identical contract, and shares `log`'s (native id 24) real-domain fallback, which this change also corrected to read a rational/bignum operand through the heap-aware `as_number_vm` rather than the heap-blind `as_number` (a pre-existing, silently-wrong `(sqrt 1/2)` => `0` found while adding VM coverage for this section).
+R7RS 6.2.6 requires `(sqrt z)` to be exact when `z` is an exact nonnegative number and the exact square root of `z` is exact — extended in Eshkol to rationals: exact when both the numerator and the denominator are perfect squares. `(sqrt 16)` is the exact `4`; `(sqrt 1/4)` is the exact `1/2`; `(sqrt 4/9)` is the exact `2/3`; `(sqrt 15)` and `(sqrt 1/2)` stay inexact because no exact root exists. The implementation (`eshkol_exact_sqrt_tagged`, `lib/core/rational.cpp`) is the `n=2` case of the same `eshkol_bignum_iroot` root-finder 14.4.2 describes, applied independently to numerator and denominator. This composes with the pre-existing negative-exact-promotes-to-complex rule (§15, `(sqrt -4)` is `0.0+2.0i`): a negative exact operand is intercepted and promoted to a (necessarily inexact, since Eshkol's complex type has no exact form) complex value before the exact-root path is ever reached, so `(sqrt -4)` is unaffected by this section. The VM (`lib/backend/vm_native.c`, native id 25, `vm_exact_sqrt`) implements the identical contract, and shares `log`'s (native id 24) real-domain fallback, which this change also corrected to read a rational/bignum operand through the heap-aware `as_number_vm` rather than the heap-blind `as_number` (a pre-existing, silently-wrong `(sqrt 1/2)` => `0` found while adding VM coverage for this section).
 
 #### 14.4.4 Edge Cases
 
@@ -3795,12 +3572,7 @@ result_imag = (b - a * r) / denom
 
 #### 15.3.3 Transcendental Functions
 
-The math builtins extend to the complex domain on the principal branch, with
-the branch cuts of C99 Annex G (signed zero selects the branch, so
-`(sqrt (make-rectangular -1.0 0.0))` prints `+i` and
-`(sqrt (make-rectangular -1.0 -0.0))` prints `-i` — a zero real part is
-elided and an imaginary part of +/-1 prints as `+i`/`-i`, per 2.x's display
-convention):
+The math builtins extend to the complex domain on the principal branch, with the branch cuts of C99 Annex G, where signed zero selects the branch, so `(sqrt (make-rectangular -1.0 0.0))` prints `+i` and `(sqrt (make-rectangular -1.0 -0.0))` prints `-i`, and a zero real part is elided while an imaginary part of +/-1 prints as `+i`/`-i` per the display convention of 2.x:
 
 `sqrt`, `exp`, `log`, `exp2`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`,
 `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, and `expt`
@@ -3832,10 +3604,7 @@ Eshkol implements first-class continuations and dynamic extent management per R7
 
 `(call-with-current-continuation proc)` (abbreviated `call/cc`) captures the current continuation as a first-class callable object.
 
-**Implementation:** Multi-shot. An escape-only capture keeps the plain
-`setjmp`/`longjmp` path; a capture that may outlive its frame takes a durable
-stack image on native or an operand-stack/call-frame snapshot on the bytecode
-VM. See 16.1.2.
+**Implementation:** Multi-shot. An escape-only capture keeps the plain `setjmp`/`longjmp` path. A capture that may outlive its frame takes a durable stack image on native or an operand-stack/call-frame snapshot on the bytecode VM. See 16.1.2.
 
 **Type Identification:**
 - **Type tag:** `ESHKOL_VALUE_CALLABLE` (9)
@@ -3848,23 +3617,7 @@ Invoking a captured continuation `k` with value `v`:
 2. Restores the captured continuation's dynamic extent.
 3. Returns `v` as the result of the original `call/cc` expression.
 
-**Multi-shot:** A captured continuation may be invoked any number of times,
-from any dynamic extent, including after the procedure that captured it has
-returned. This holds on the native LLVM backend (both the `-r` JIT and the
-AOT compiler) and on the bytecode VM. Native gives a continuation that may
-outlive its frame a durable copy of the C stack it needs and restores those
-bytes to their original addresses before jumping; the VM snapshots its own
-operand stack and call frames, excluding the top-level binding slots, which
-are the store rather than the control state. Escape-only continuations —
-early return and exception-style unwinding — are recognised at compile time
-and keep the original zero-overhead `setjmp`/`longjmp` path, so the common
-case costs nothing. In a program file the continuation of a top-level form
-includes every later top-level form, so re-invoking it runs those forms again.
-In the interactive REPL, where each top-level form is its own evaluation, a
-continuation is resumed only while the evaluation that captured it is running;
-invoking one saved by an earlier form raises a catchable condition. See
-`docs/reference/language/continuations.md` for the per-engine account, the ownership rule for continuations captured inside a
-region, and the two remaining limits.
+**Multi-shot:** A captured continuation may be invoked any number of times, from any dynamic extent, including after the procedure that captured it has returned. This holds on the native LLVM backend (both the `-r` JIT and the AOT compiler) and on the bytecode VM. Native gives a continuation that may outlive its frame a durable copy of the C stack it needs and restores those bytes to their original addresses before jumping. The VM snapshots its own operand stack and call frames, excluding the top-level binding slots, which are the store rather than the control state. Escape-only continuations for early return and exception-style unwinding are recognised at compile time and keep the original zero-overhead `setjmp`/`longjmp` path, so the common case costs nothing. In a program file the continuation of a top-level form includes every later top-level form, so re-invoking it runs those forms again. In the interactive REPL, where each top-level form is its own evaluation, a continuation is resumed only while the evaluation that captured it is running. Invoking one saved by an earlier form raises a catchable condition. See `docs/reference/language/continuations.md` for the per-engine account, the ownership rule for continuations captured inside a region, and the two remaining limits.
 
 #### 16.1.3 Interaction with Dynamic Wind
 
@@ -3921,12 +3674,7 @@ When a continuation crosses dynamic-wind boundaries:
 
 `(raise obj)` invokes the innermost exception handler established by `guard`. If no handler is active, the program terminates with an unhandled exception diagnostic.
 
-`(raise-continuable obj)` (R7RS 6.11) calls the procedure of the innermost
-`with-exception-handler` with `obj`, in the dynamic environment of the
-`raise-continuable` call (no unwinding; `dynamic-wind` after-thunks have not
-run), with the handlers outside that one installed, and returns the handler's
-value. When the innermost handler is a `guard`, or there is none, `obj` is
-raised exactly as `raise` raises it. JIT, AOT and the bytecode VM agree.
+`(raise-continuable obj)` (R7RS 6.11) calls the procedure of the innermost `with-exception-handler` with `obj`, in the dynamic environment of the `raise-continuable` call (no unwinding has occurred, and `dynamic-wind` after-thunks have not run), with the handlers outside that one installed, and returns the handler's value. When the innermost handler is a `guard`, or there is none, `obj` is raised exactly as `raise` raises it. JIT, AOT and the bytecode VM agree.
 
 #### 16.3.3 Implementation
 
@@ -4041,7 +3789,7 @@ nu_{v->f}(x_v) = prod_{f' in ne(v)\f} mu_{f'->v}(x_v)
 ```
 b(x_v) = (1/Z) * prod_{f in ne(v)} mu_{f->v}(x_v)
 ```
-where `Z` is a normalization constant ensuring `sum_x b(x) = 1`.
+where `Z` is a normalisation constant ensuring `sum_x b(x) = 1`.
 
 #### 17.3.3 CPT Mutation
 
@@ -4070,7 +3818,7 @@ where `q(s_i) = b(x_i)` are the current beliefs, and observations is a tensor of
 G = E_q[ log q(s') - log p(o', s') ]
 ```
 
-where `action-var` is the variable index and `action-state` is the discrete state being evaluated. This quantity guides action selection in active inference: the action minimizing expected free energy is preferred.
+where `action-var` is the variable index and `action-state` is the discrete state being evaluated. This quantity guides action selection in active inference: the action minimising expected free energy is preferred.
 
 ### 17.4 Global Workspace
 
@@ -4124,7 +3872,7 @@ Eshkol provides deterministic parallel execution primitives with memory safety g
 The thread pool uses a work-stealing scheduler:
 
 - **Worker count:** `std::thread::hardware_concurrency()` by default, capped at a compile-time maximum. Overridable via `ESHKOL_NUM_THREADS` environment variable.
-- **Work-stealing deque:** Each worker maintains a local double-ended queue. Workers pop from their own deque's bottom (LIFO for locality); idle workers steal from other workers' tops (FIFO for load balance).
+- **Work-stealing deque:** Each worker maintains a local double-ended queue. Workers pop from their own deque's bottom (LIFO for locality), while idle workers steal from other workers' tops (FIFO for load balance).
 - **Task granularity:** A minimum chunk size prevents scheduling overhead from dominating small workloads. For `parallel-map`, the chunk size is `max(1, n / (4 * num_workers))`.
 
 #### 18.1.2 Compilation
@@ -4176,7 +3924,7 @@ Blocks the calling thread until the future `f` has completed, then returns its r
 (future-ready? f)
 ```
 
-Non-blocking predicate. Returns `#t` if the future has completed, `#f` otherwise. Does not synchronize or block.
+Non-blocking predicate. Returns `#t` if the future has completed, `#f` otherwise. Does not synchronise or block.
 
 ---
 
@@ -4212,7 +3960,7 @@ Cost model parameters, measured empirically:
 
 **Dispatch rule for matmul:** Estimated time = `2 * m * n * k / (peak_gflops * 1e9)`. The backend with lowest estimated time is selected.
 
-**Invariant:** The dispatch order is SIMD, then cBLAS, then GPU. GPU is only selected when it is estimated to genuinely outperform the CPU path. The old default values (150/2000) incorrectly favored GPU; the corrected values reflect measured AMX throughput.
+**Invariant:** The dispatch order is SIMD, then cBLAS, then GPU. GPU is only selected when it is estimated to genuinely outperform the CPU path. The old default values (150/2000) incorrectly favoured GPU. The corrected values reflect measured AMX throughput.
 
 ### 19.2 Metal Backend
 
@@ -4324,7 +4072,7 @@ w(n) = 0.5 * (1 - cos(2*pi*n / (N-1)))
 w(n) = 0.42 - 0.5 * cos(2*pi*n / (N-1)) + 0.08 * cos(4*pi*n / (N-1))
 ```
 
-**Kaiser (parameterized):**
+**Kaiser (parameterised):**
 ```
 w(n) = I_0(beta * sqrt(1 - ((2n/(N-1)) - 1)^2)) / I_0(beta)
 ```
@@ -4378,7 +4126,7 @@ For numerical stability, high-order IIR filters are decomposed into cascaded biq
 H(z) = prod_k [ (b0_k + b1_k*z^-1 + b2_k*z^-2) / (1 + a1_k*z^-1 + a2_k*z^-2) ]
 ```
 
-Each section is implemented as a Direct Form II transposed structure to minimize coefficient sensitivity.
+Each section is implemented as a Direct Form II transposed structure to minimise coefficient sensitivity.
 
 #### 20.3.4 Interface
 
@@ -4440,7 +4188,7 @@ The convolution function automatically selects between direct and FFT-based meth
 
 #### 21.1.2 API Functions
 
-**Initialization:**
+**Initialisation:**
 ```c
 qrng_error qrng_init(qrng_ctx **ctx, const uint8_t *seed, size_t seed_len)
 ```
@@ -4629,19 +4377,7 @@ eshkol_qrng_bytes(buf, len)  // Fill buffer with random bytes
 accessors (`core.ad.sparse_guw`); `taylor-ode-solve`, `taylor-root`,
 `taylor-inverse-series` (`core.ad.taylor_numerics`)
 
-**Certified enclosures (directed rounding, see 4.2):**
-`fl-next-up`, `fl-next-down` (core builtins on both engines, no `require`
-needed); outward-rounded interval arithmetic `ia+ ia- ia* ia/ ia-neg ia-ipow
-ia-scale ia-sqrt ia-exp ia-log ia-sin ia-cos ia-atan (ia-pi)`
-(`core.ad.rigorous_interval`); rigorous Taylor models `tm-const tm-var tm+ tm*
-tm-compose tm-integrate tm-deriv tm-bound tm-enclose tm-rigorous?
-tm-prove-nonzero tm-prove-bound` plus `tm-exp tm-sin tm-cos tm-log tm-sqrt
-tm-atan tm-recip` (`core.ad.rigorous_taylor_models`). Both are re-exported from
-`(require core.ad.taylor_models)`. These are the **proof-backed** layer beneath
-the validated `core.ad.interval` / `core.ad.taylor_models` family above, whose
-remainders are epsilon-widened or sampled; `tm-rigorous?` distinguishes the two
-kinds of model at run time. See
-[reference/stdlib/certified-enclosures.md](reference/stdlib/certified-enclosures.md).
+**Certified enclosures (directed rounding, see 4.2):** `fl-next-up` and `fl-next-down` are core builtins on both engines, with no `require` needed. Outward-rounded interval arithmetic is `ia+ ia- ia* ia/ ia-neg ia-ipow ia-scale ia-sqrt ia-exp ia-log ia-sin ia-cos ia-atan (ia-pi)` (`core.ad.rigorous_interval`). Rigorous Taylor models are `tm-const tm-var tm+ tm* tm-compose tm-integrate tm-deriv tm-bound tm-enclose tm-rigorous? tm-prove-nonzero tm-prove-bound` plus `tm-exp tm-sin tm-cos tm-log tm-sqrt tm-atan tm-recip` (`core.ad.rigorous_taylor_models`). Both are re-exported from `(require core.ad.taylor_models)`. These form the **proof-backed** layer beneath the validated `core.ad.interval` / `core.ad.taylor_models` family above, whose remainders are epsilon-widened or sampled. `tm-rigorous?` distinguishes the two kinds of model at run time. See [reference/stdlib/certified-enclosures.md](reference/stdlib/certified-enclosures.md).
 
 ### 22.8 All Type Predicates (20+)
 
@@ -4698,7 +4434,7 @@ kinds of model at run time. See
 
 ### Total Language Elements:
 
-The canonical, machine-derived totals are 1,702 declared constructs, 1,144
+The canonical, machine-derived totals are 1,840 declared constructs, 1,144
 built-in functions, 122 special forms and 114 parser AST operations, read from
 `tests/coverage/language_surface.json` and `tests/coverage/coverage_policy.json`.
 The breakdown below counts the documented groups in this specification and
@@ -4723,7 +4459,7 @@ overlaps between them, so the group figures do not sum to the canonical total.
 - **Memory Management:** 6
 - **REPL Commands:** 14
 
-### **Canonical total: 1,702 declared constructs**
+### **Canonical total: 1,840 declared constructs**
 
 ---
 
@@ -4731,11 +4467,11 @@ overlaps between them, so the group figures do not sum to the canonical total.
 
 ### 24.1 Supported Optimizations
 1. **Tail Call Elimination** - Self-recursive functions → loops
-2. **Closure Optimization** - Static capture analysis
+2. **Closure Optimisation** - Static capture analysis
 3. **Inline Expansion** - Small functions inlined
-4. **Type Specialization** - Monomorphic fast paths
+4. **Type Specialisation** - Monomorphic fast paths
 5. **Constant Folding** - Compile-time evaluation
-6. **Dead Code Elimination** - LLVM optimization passes
+6. **Dead Code Elimination** - LLVM optimisation passes
 
 ### 24.2 Compilation Modes
 
@@ -4933,12 +4669,7 @@ and `(tcp-shutdown sock how)` / `(tcp-close sock)` to end it. Datagrams use
 and `udp-close`. `unix-socket-connect` opens a Unix domain socket for local
 IPC on the same handle model.
 
-Introspection is `net-local-address`, `net-peer-address`, `net-local-port`,
-`net-peer-port`; `(net-nonblocking! sock flag)` selects blocking mode and
-`(net-cancel! sock)` cancels an in-flight operation. A failure raises a
-condition satisfying `network-error?`, carrying `network-error-code`,
-`network-error-operation` and `network-error-reason` — never a bare integer
-errno at the language surface.
+Introspection comprises `net-local-address`, `net-peer-address`, `net-local-port` and `net-peer-port`, while `(net-nonblocking! sock flag)` selects blocking mode and `(net-cancel! sock)` cancels an in-flight operation. A failure raises a condition satisfying `network-error?`, carrying `network-error-code`, `network-error-operation`, and `network-error-reason`, never a bare integer errno at the language surface.
 
 Scoped forms (`call-with-tcp-listener`, `call-with-tcp-connection`,
 `call-with-tcp-accept`, `call-with-udp-socket`) close the handle on normal
@@ -4965,16 +4696,7 @@ server is `http-server-create`, `http-server-accept`, `http-server-respond`,
 portable event loop, with O(1) readiness scaling rather than a per-connection
 scan.
 
-`core.http_server` is the pure-Scheme layer over it. A response is the
-three-element list `(status content-type body)`; a route is
-`(method path handler)` where `handler` maps a request to a response.
-Request accessors (`http-request-method`, `http-request-target`,
-`http-request-path`, `http-request-query`, `http-request-version`,
-`http-request-header`, `http-request-content-length`, `http-request-body`)
-take the raw request string, tolerate both `\r\n` and `\n` line endings, and
-degrade to `""` or `#f` on malformed input. Bodies are bounded by
-`http-max-request-body-size` and `http-request-body-too-large?`. `/health`,
-`/ready` and `/metrics` have built-in fallbacks.
+`core.http_server` is the pure-Scheme layer over it. A response is the three-element list `(status content-type body)`. A route is `(method path handler)` where `handler` maps a request to a response. Request accessors (`http-request-method`, `http-request-target`, `http-request-path`, `http-request-query`, `http-request-version`, `http-request-header`, `http-request-content-length`, `http-request-body`) take the raw request string, tolerate both `\r\n` and `\n` line endings, and degrade to `""` or `#f` on malformed input. Bodies are bounded by `http-max-request-body-size` and `http-request-body-too-large?`. `/health`, `/ready` and `/metrics` have built-in fallbacks.
 
 ### 28.4 WebSocket and Server-Sent Events
 
@@ -4982,12 +4704,7 @@ WebSocket is `websocket-connect`, `websocket-send`, `websocket-send-binary`,
 `websocket-receive` and `websocket-close`, with RFC-validated framing over
 text and binary payloads.
 
-Server-Sent Events are bounded by construction: `call-with-http-sse-stream`
-brackets a stream, `sse-admit!` takes an admission ticket, `sse-send!` and
-`sse-progress!` emit events, and `sse-finish!` or `sse-cancel!` ends the
-stream. `sse-deadline-ms` is the stream's own deadline, so an abandoned client
-cannot hold the stream open indefinitely; cleanup is explicit
-(`sse-cleanup-ticket`), never implicit.
+Server-Sent Events are bounded by construction. `call-with-http-sse-stream` brackets a stream, `sse-admit!` takes an admission ticket, `sse-send!` and `sse-progress!` emit events, and `sse-finish!` or `sse-cancel!` ends the stream. `sse-deadline-ms` is the stream's own deadline, so an abandoned client cannot hold the stream open indefinitely. Cleanup is explicit (`sse-cleanup-ticket`), never implicit.
 
 ### 28.5 Durable persistence
 
@@ -5004,9 +4721,7 @@ reduce-scatter and barrier over sockets, with rank-ordered reduction: the same
 ranks and the same inputs produce the same bits on every run, which is what
 makes a distributed result reproducible rather than merely close.
 
-Subprocesses run confined — Darwin Seatbelt, Linux seccomp with Landlock — and
-a platform with no confinement mechanism available refuses to launch rather
-than running unconfined.
+Subprocesses run confined under Darwin Seatbelt and Linux seccomp with Landlock, and a platform with no confinement mechanism available refuses to launch rather than running unconfined.
 
 Shared-library tail transfer makes a tail call that crosses a `--shared-lib`
 boundary transfer control instead of growing the stack, so a mutually
@@ -5027,8 +4742,8 @@ This document provides a **complete** specification of the Eshkol programming la
 
 **Total Coverage:** (counts from `tests/coverage/language_surface.json` and `tests/coverage/coverage_policy.json`, the machine sources the coverage gate reads)
 - All 122 special forms and 114 parser AST operations
-- All 1,144 built-in functions, on a declared language surface of 1,702 constructs
-- 1,095 registered VM builtin names and aliases (the manifest's `builtins_in_vm_table` count)
+- All 1,144 built-in functions, on a declared language surface of 1,840 constructs
+- 1,097 registered VM builtin names and aliases (the manifest's `builtins_in_vm_table` count)
 - 73-opcode bytecode VM with ESKB binary format
 - Complete type system (15+ types with 26 heap subtypes, `HEAP_SUBTYPE_*` 0–25)
 - Full memory management system (OALR arenas)

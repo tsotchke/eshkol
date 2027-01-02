@@ -33,7 +33,7 @@
 
 ## Overview: Two Types of Arrays
 
-Eshkol supports **two distinct array types**, each optimized for different use cases:
+Eshkol supports **two distinct array types**, each optimised for different use cases:
 
 | Feature | **Scheme Vectors** | **Tensors** |
 |---------|-------------------|-------------|
@@ -141,7 +141,7 @@ For numeric computation over the array, use **tensors** instead.
 
 **Implementation**: [`lib/backend/tensor_codegen.cpp`](../../lib/backend/tensor_codegen.cpp) (2,012-line dispatcher; thirteen `tensor_*_codegen.cpp` siblings after the v1.2 split)
 
-Tensors are **N-dimensional numeric arrays** optimized for scientific computing:
+Tensors are **N-dimensional numeric arrays** optimised for scientific computing:
 
 ### Creation
 
@@ -301,7 +301,7 @@ Use **tensors** when:
 - All elements are numeric
 - Performing linear algebra
 - Computing gradients
-- Optimizing for cache/SIMD
+- Optimising for cache/SIMD
 
 ---
 
@@ -346,7 +346,7 @@ The `select_best_backend()` function (line 134) evaluates this formula for all a
 - **Small to large matrices** (17 to 1B output elements): cBLAS via Apple Accelerate AMX. Even at 225M elements (15000x15000), cBLAS achieves 1100+ GFLOPS.
 - **Super-massive matrices** (>= 1B output elements, ~31600x31600): the cost model is invoked and GPU dispatch is considered. The GPU matmul threshold defaults to `g_gpu_matmul_threshold = 1000000000` (line 71).
 
-The critical insight is that GPU is almost never faster for double-precision: sf64 (softfloat f64 emulation on Metal compute shaders) peaks at ~200 GFLOPS, while Apple Accelerate AMX achieves ~1100 GFLOPS natively. GPU dispatch only wins when the matrix is so large that the 200 microsecond overhead is amortized over enough elements to exploit GPU parallelism.
+The critical insight is that GPU is almost never faster for double-precision: sf64 (softfloat f64 emulation on Metal compute shaders) peaks at ~200 GFLOPS, while Apple Accelerate AMX achieves ~1100 GFLOPS natively. GPU dispatch only wins when the matrix is so large that the 200 microsecond overhead is amortised over enough elements to exploit GPU parallelism.
 
 **Environment variables for tuning:**
 
@@ -373,9 +373,9 @@ id<MTLBuffer> buffer = [g_metal_device newBufferWithBytesNoCopy:host_ptr
 
 If `newBufferWithBytesNoCopy` fails (typically because the pointer is not page-aligned), the fallback path allocates a new `MTLResourceStorageModeShared` buffer and copies the data with `memcpy` (`gpu_memory.mm:2633-2636`).
 
-The unified memory flag is detected at initialization: `g_metal_unified_memory = [g_metal_device supportsFamily:MTLGPUFamilyApple1]` (line 749). On Apple Silicon, this is always true, meaning Metal buffers with `StorageModeShared` share the same physical memory as CPU allocations -- no DMA transfer occurs.
+The unified memory flag is detected at initialisation: `g_metal_unified_memory = [g_metal_device supportsFamily:MTLGPUFamilyApple1]` (line 749). On Apple Silicon, this is always true, so Metal buffers with `StorageModeShared` share the same physical memory as CPU allocations and no DMA transfer occurs.
 
-**Result marshaling:**
+**Result marshalling:**
 
 After GPU kernel execution, results are available in the output buffer immediately (unified memory). If the output buffer was allocated via fallback (host_ptr diverged from original pointer), an explicit `memcpy` copies results back (`blas_backend.cpp`):
 
@@ -395,7 +395,7 @@ The XLA layer provides a high-level runtime for tensor operations that internall
 
 **Dispatch hierarchy at codegen time** (from `tensor_codegen.cpp`):
 
-The LLVM codegen emits a size check: if `total_elements >= xla_get_threshold()`, it calls the XLA C runtime function; otherwise, it uses inline SIMD code. Each XLA runtime function then internally checks `eshkol_gpu_should_use(num_elements)` (which tests `num_elements >= g_gpu_threshold`, default 100K from `gpu_memory.mm:46`) before attempting GPU dispatch.
+The LLVM codegen emits a size check. If `total_elements >= xla_get_threshold()`, it calls the XLA C runtime function. Otherwise, it uses inline SIMD code. Each XLA runtime function then internally checks `eshkol_gpu_should_use(num_elements)` (which tests `num_elements >= g_gpu_threshold`, default 100K from `gpu_memory.mm:46`) before attempting GPU dispatch.
 
 **Operations with XLA runtime paths** (from `xla_runtime.cpp`):
 
@@ -456,7 +456,7 @@ The BLAS backend also provides `matmul_backward()` (`blas_backend.cpp`) which us
 
 ### 5. Reshape Semantics
 
-Reshape in Eshkol is a **zero-copy** operation. The implementation (`tensor_codegen.cpp`) allocates only a new tensor struct header and dimension array via the arena allocator; the `elements` pointer is reused from the source tensor without copying element data.
+Reshape in Eshkol is a **zero-copy** operation. The implementation (`tensor_codegen.cpp`) allocates only a new tensor struct header and dimension array via the arena allocator. The `elements` pointer is reused from the source tensor without copying element data.
 
 The key line is at `tensor_codegen.cpp`:
 
@@ -473,7 +473,7 @@ This means reshape creates a new tensor struct `{dims_ptr, ndim, elements, total
 llvm::Value* stride_i = ctx_.builder().CreateUDiv(total_elements, prod_dims_next);
 ```
 
-**Contiguity requirement:** Because reshape reuses the element pointer without copying, it relies on the source tensor being contiguous in memory. All Eshkol tensors are contiguous at creation -- there is no explicit stride array in the tensor struct, so non-contiguous views (as might result from slicing with strides) are not possible. A `tensor-get` with fewer indices than dimensions returns a contiguous sub-tensor (a view) whose `elements` pointer is offset into the original (line 458):
+**Contiguity requirement:** Because reshape reuses the element pointer without copying, it relies on the source tensor being contiguous in memory. All Eshkol tensors are contiguous at creation, and the tensor struct lacks an explicit stride array, so non-contiguous views (such as would result from slicing with strides) are not possible. A `tensor-get` with fewer indices than dimensions returns a contiguous sub-tensor view whose `elements` pointer is offset into the original (line 458):
 
 ```cpp
 llvm::Value* slice_start = ctx_.builder().CreateGEP(

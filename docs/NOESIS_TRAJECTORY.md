@@ -1,11 +1,16 @@
 # Eshkol trajectory — from v1.2-scale to zero-compromise Noesis
 
-> **Status at v1.4.0-connection:** this plan was written on 2026-04-17 against
+> **Status at v1.4.1-connection (2026-12-23):** this plan was written on 2026-04-17 against
 > v1.2-scale, and every "current" below means *that* release. The tiers and
-> task IDs are kept verbatim as the historical plan of record. Eshkol has since
-> shipped the v1.3 line through v1.3.6-evolve, and v1.4.0-connection is the
-> current release. Noesis itself ships with v1.5.0-intelligence, which
-> publishes after v1.4.5-accelerate (see [ROADMAP](../ROADMAP.md)).
+> task IDs are kept verbatim as the historical plan of record. Eshkol shipped
+> the v1.3 line through v1.3.6-evolve and shipped v1.4.0-connection on
+> 2026-12-16; v1.4.1-connection (PREPARED FOR PUBLICATION 2026-12-23) adds
+> OALR ABI v2 default, the packaged Embedding SDK (`Eshkol::ffi`), Executable
+> MIR / zero-LLVM ISO C11 AOT (`ADR-0067`), `Eshkol-Core` HIR (`ADR-0066`),
+> and Eshkol MCP v3.1.0 (including `eshkol_compile_intent`,
+> `eshkol_noesis_arbitrate`, `eshkol_honesty_gate`, and `eshkol_noesis_certify`).
+> Noesis itself ships with v1.5.0-intelligence, which publishes after
+> v1.4.5-accelerate (see [ROADMAP](../ROADMAP.md)).
 >
 > **What v1.4.0-connection settles here.** The Connection & Systems track
 > delivers the substrate that Tier 4 (M3) and Tier 5 (M4) were waiting on:
@@ -31,24 +36,13 @@
 
 **Date**: 2026-04-17
 **Source audit**: Noesis faculty-layer runtime feature audit, 2026-04-17
-**Position in the doc set**: this is the **Noesis-readiness view** of the
-roadmap. The canonical, project-wide release plan is
-[`ROADMAP.md`](../ROADMAP.md) at the repo root;
-[`docs/COMPILER_ROADMAP.md`](COMPILER_ROADMAP.md) is the
-engineering-detail companion. All three views stay consistent with
-`ROADMAP.md`. Individual items link to the task tracker; task
-descriptions give the API spec,
-dependencies, and effort estimate.
+**Position in the doc set**: this is the **Noesis-readiness view** of the roadmap. The canonical, project-wide release plan is [`ROADMAP.md`](../ROADMAP.md) at the repo root. [`docs/COMPILER_ROADMAP.md`](COMPILER_ROADMAP.md) is the engineering-detail companion. All three views stay consistent with `ROADMAP.md`. Individual items link to the task tracker. Task descriptions give the API spec, dependencies, and effort estimate.
 
 **Scope update (2026-04-17 post-audit)**: the 694-line Noesis gap report
 surfaced 14 additional items not originally in the trajectory. They are filed
 as #166-#177 and incorporated below.
 
-This file is the plan of record for compiler work between v1.2-scale (current)
-and the zero-compromise Noesis deploy target. It is tiered by milestone, not by
-calendar quarter — each tier unblocks a distinct class of Noesis capability and
-can be completed independently. All items are derived from concrete
-execution-tested gaps; nothing here is speculative.
+This file is the plan of record for compiler work between v1.2-scale (current) and the zero-compromise Noesis deploy target. It is tiered by milestone, not by calendar quarter. Each tier unblocks a distinct class of Noesis capability and can be completed independently. All items are derived from concrete execution-tested gaps. Nothing here is speculative.
 
 ---
 
@@ -166,12 +160,9 @@ capability gating.
 | 11 | **#172** JSON Schema validation | #137, #167 | 5 days |
 | 12 | **#173** PRNG seeding + deterministic replay | — | 1 day |
 
-**Note** on #150: for M1 we can use POSIX signals + setrlimit for a single-thread
-prototype; real watchdog-thread version needs M3 threads (#156).
+**Note** on #150: for M1, a single-thread prototype can use POSIX signals and setrlimit. The real watchdog-thread version requires M3 threads (#156).
 
-**Reshuffling** (2026-04-17): #154 (AD ops) and #155 (pqueues/sets/deques)
-moved from M2 → M1 per audit recommendation — AD ops unblock
-Sigma/Aletheia paper benchmarks; pqueues unblock workspace scheduling.
+**Reshuffling** (2026-04-17): #154 (AD ops) and #155 (pqueues/sets/deques) moved from M2 → M1 per audit recommendation. AD ops unblock Sigma/Aletheia paper benchmarks; pqueues unblock workspace scheduling.
 
 **Entry criterion (M1 → M2)**: HTTP server running under `make bench`, /metrics
 scraped, structured log lines in JSON-L, agent can be sandboxed to a
@@ -252,26 +243,26 @@ use.
 These surfaced in the audit but don't block any milestone. File task when a
 faculty actually needs them; otherwise defer.
 
-- **Bloom filters** — Mneme dedup at scale; 1 day stdlib when wanted.
-- **Trees (AVL / red-black)** — hash-tables cover most needs; ordered
+- **Bloom filters**: Mneme dedup at scale; 1 day stdlib when wanted.
+- **Trees (AVL / red-black)**: hash-tables cover most needs; ordered
   iteration over keys would need this.
-- **Weak-ref finalizer callbacks** — `ESHKOL_WEAK_REF_OP` exists; unclear if
+- **Weak-ref finalizer callbacks**: `ESHKOL_WEAK_REF_OP` exists; unclear if
   finalizer callbacks fire on collection. Verify before M2.
-- **Multi-value return** (`values` / `call-with-values`) — R7RS requires; not
+- **Multi-value return** (`values` / `call-with-values`): R7RS requires; not
   probed this audit.
-- **Numeric integration** (Simpson, Gauss-Legendre) — 1-file stdlib addition.
-- **Interpolation** (cubic spline, RBF) — Sigma active-design will want.
-- **Constrained optimisation** (SLSQP, interior point) — Sigma with physical
+- **Numeric integration** (Simpson, Gauss-Legendre): 1-file stdlib addition.
+- **Interpolation** (cubic spline, RBF): Sigma active-design will want.
+- **Constrained optimisation** (SLSQP, interior point): Sigma with physical
   constraints. Workaround: Adam + soft penalties.
-- **Bloom filters / sketches** — Mneme dedup.
-- **HDF5 / Parquet** — large-scale experiment logs. Post-M2.
-- **Debugger** — useful but lldb on compiled binary works for now.
-- **Profiler** — same; Instruments covers macOS.
-- **Property-based testing** — QuickCheck-equivalent, nice to have.
-- **ROCm / HIP**, **OneAPI / SYCL** — AMD / Intel GPU paths; post-M4.
-- ****#134**** compile-to-binary `eval` linker — workaround
+- **Bloom filters / sketches**: Mneme dedup.
+- **HDF5 / Parquet**: large-scale experiment logs. Post-M2.
+- **Debugger**: useful but lldb on compiled binary works for now.
+- **Profiler**: same; Instruments covers macOS.
+- **Property-based testing**: QuickCheck-equivalent, nice to have.
+- **ROCm / HIP**, **OneAPI / SYCL**: AMD / Intel GPU paths; post-M4.
+- **#134** compile-to-binary `eval` linker: workaround
   (use `-r` JIT mode) exists; defer.
-- ****#141**** match subject apostrophe-quote stall — use
+- **#141** match subject apostrophe-quote stall: use
   `(quote foo)` form; minor parser edge case.
 
 ---
@@ -281,13 +272,11 @@ faculty actually needs them; otherwise defer.
 1. **Picking the next task**: sort `TaskList` by ID. Tasks #136-#165 all live
    here. Lowest pending ID within the active milestone is the right pick
    unless there's a blocker.
-2. **Milestones are checkpoints**, not hard gates — if a specific faculty
-   needs an item out of order (e.g. Sigma wants #154 GELU before M1 HTTP
-   server is touched), take the detour.
+2. **Milestones are checkpoints**, not hard gates. If a specific faculty needs an item out of order (e.g. Sigma wants #154 GELU before M1 HTTP server is touched), take the detour.
 3. **Tests live with tasks**. Every task in this trajectory must ship a
    test under `tests/v1_2_edge_cases/` (or a tier-appropriate
    sibling directory) before marking it done.
-4. **Keep this doc as the source of truth** — the task tracker expands and
+4. **Keep this doc as the source of truth**: the task tracker expands and
    contracts, but this ordering is stable.
 
 ---
@@ -303,5 +292,4 @@ faculty actually needs them; otherwise defer.
 | M4 | 5 + TLS server / vector clocks | ~1-2 months |
 | **Total compiler** | **~38** | **~3-4 months** |
 
-Plus ~2-3 months of Noesis faculty implementation layered on top. The
-compiler has the right bones; nothing on this list is research-blocked.
+Plus roughly 2-3 months of Noesis faculty implementation layered on top. The compiler has the right bones. Nothing on this list is research-blocked.

@@ -1,7 +1,6 @@
 # Project: Train a Neural Network from Scratch
 
-A complete, runnable program that trains a neural network to learn XOR
-using only Eshkol's autodiff — no frameworks, no libraries, no magic.
+A complete, runnable program that trains a neural network to learn XOR using only Eshkol's autodiff, with no frameworks, libraries, or magic.
 
 Save this as `xor_nn.esk` and run with `eshkol-run xor_nn.esk -o xor_nn && ./xor_nn`.
 

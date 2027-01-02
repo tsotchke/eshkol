@@ -1,8 +1,9 @@
 # Eshkol Development Roadmap
 
-> **Release update, 2026-12-11:** `v1.4.0-connection` is a release candidate.
-> Final qualification is in progress. See [RELEASE_NOTES.md](RELEASE_NOTES.md)
-> and [docs/RELEASE_LADDER.md](docs/RELEASE_LADDER.md).
+> **Release update, 2027-01-01:** `v1.4.0-connection` **SHIPPED** on
+> `2026-12-16` (`c0a9b9933`). `v1.4.1-connection` is **PREPARED FOR PUBLICATION**
+> (release date: Wednesday, December 23, 2026, per `tests/coverage/release_record.json`).
+> See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [docs/RELEASE_LADDER.md](docs/RELEASE_LADDER.md).
 >
 > **Historical publication note, 2026-10-19:** [v1.3.6-evolve](https://github.com/tsotchke/eshkol/releases/tag/v1.3.6-evolve)
 > was published at 11:53:31 UTC from source
@@ -60,16 +61,7 @@ This roadmap tracks Eshkol's evolution from the **completed v1.0-foundation rele
 
 ### ADR-0000 stage attainment
 
-The checked source snapshot is `34fb71417df7273aba11889091a2c2542c8eedff`
-(2026-09-28). ADR-0000's detailed attainment record supports **2 of 14 stages
-SATISFIED, 1 PARTIAL (Stage 5), and 11 NOT STARTED**. This corrects the stale
-`0/14, 3 partial` tally previously repeated here; the corresponding stale
-compiler-roadmap tally is corrected as well. See the [release ladder](docs/RELEASE_LADDER.md)
-for scope, gate availability, and the boundary between the v1.4.0 interface
-spike, the parallel v1.4.5 device runtime, and v1.5.0 native mesh work. The
-underlying stage evidence and limitations remain in
-[ADR-0000](docs/design/adr/0000-unified-trajectory.md); this reconciliation
-does not claim a fresh execution of its gate scripts.
+The checked source snapshot is `34fb71417df7273aba11889091a2c2542c8eedff` (2026-09-28). ADR-0000's detailed attainment record supports **2 of 14 stages SATISFIED, 1 PARTIAL (Stage 5), and 11 NOT STARTED**. This corrects the stale `0/14, 3 partial` tally previously repeated here. The corresponding stale compiler-roadmap tally is corrected as well. See the [release ladder](docs/RELEASE_LADDER.md) for scope, gate availability, and the boundary between the v1.4.0 interface spike, the parallel v1.4.5 device runtime, and v1.5.0 native mesh work. The underlying stage evidence and limitations remain in [ADR-0000](docs/design/adr/0000-unified-trajectory.md). This reconciliation does not claim a fresh execution of its gate scripts.
 
 > **Parallel platform program**: The internal freestanding / kernel / embedded architecture work begins during `v1.2-scale` as a mergeable infrastructure program and converges publicly at `v1.8-platform`. See [docs/platform/README.md](docs/platform/README.md) and [docs/platform/ROADMAP_ALIGNMENT.md](docs/platform/ROADMAP_ALIGNMENT.md).
 
@@ -80,10 +72,10 @@ does not claim a fresh execution of its gate scripts.
 **Production Release Delivered**
 
 ### Completed Core Implementation
-- [x] LLVM-based modular backend with 21 specialized codegen modules
+- [x] LLVM-based modular backend with 21 specialised codegen modules
 - [x] Recursive descent parser with HoTT type expression support
 - [x] Bidirectional type checker with gradual typing
-- [x] Ownership and escape analysis for memory optimization
+- [x] Ownership and escape analysis for memory optimisation
 - [x] Module system with dependency resolution and cycle detection
 - [x] Hygienic macro system (syntax-rules)
 - [x] R7RS Scheme compatibility (subset)
@@ -132,9 +124,7 @@ does not claim a fresh execution of its gate scripts.
 **Focus:** Performance acceleration through XLA, SIMD, and parallelism
 
 ### XLA Backend Integration
-Earned in full by **v1.4.5-accelerate**, whose device runtime carries these
-items onto accelerator silicon through PJRT; the compile pipeline below is
-what that stage builds on.
+Earned in full by **v1.4.5-accelerate**, whose device runtime carries these items onto accelerator silicon through PJRT. The compile pipeline below is what that stage builds on.
 
 - [x] XLA type system and codegen infrastructure
 - [x] XLA fusion for tensor operation chains
@@ -144,8 +134,8 @@ what that stage builds on.
 
 ### SIMD Vectorization
 - [x] SSE/AVX/NEON instruction generation
-- [x] Loop vectorization for tensor operations
-- [x] Memory alignment optimization
+- [x] Loop vectorisation for tensor operations
+- [x] Memory alignment optimisation
 - [x] Platform-specific tuning
 
 ### Concurrency Primitives
@@ -160,13 +150,13 @@ what that stage builds on.
 - [x] FFT/IFFT operations
 - [x] Signal processing filters
 - [x] Statistical distributions
-- [x] Optimization algorithms (L-BFGS, conjugate gradient)
+- [x] Optimisation algorithms (L-BFGS, conjugate gradient)
 
 ### Arbitrary-Precision Arithmetic (Added)
 - [x] Bignum (arbitrary-precision integers) — full R7RS compliance
 - [x] Rational numbers (exact fractions)
 - [x] Overflow detection and automatic promotion (int64 → bignum)
-- [x] Bignum demotion (normalize back to int64 when possible)
+- [x] Bignum demotion (normalise back to int64 when possible)
 - [x] Bitwise operations on bignums (two's complement semantics)
 - [x] All arithmetic, comparison, predicate, equality ops for bignums
 
@@ -181,7 +171,7 @@ what that stage builds on.
 - [x] guard/raise exception handling
 - [x] Bytevectors
 - [x] let-syntax / syntax-rules hygienic macros
-- [x] Tail call optimization validation
+- [x] Tail call optimisation validation
 - [x] Symbol operations
 - [x] `(load "path")` R7RS file loading support
 
@@ -309,9 +299,9 @@ and `op:TAYLOR` are now `vm-supported` in `tests/vm_parity/PARITY.tsv`.)*
 
 ## v1.2-scale (May 2026) - SHIPPED
 
-**Focus:** Get models into production. Save them, load them, deploy them — and stop being surprised by edge cases.
+**Focus:** Get models into production. Save them, load them, deploy them, and stop being surprised by edge cases.
 
-- [x] Model serialization (`.eshkol-model` ESKB-extended binary format)
+- [x] Model serialisation (`.eshkol-model` ESKB-extended binary format)
 - [x] Stable C FFI header + Python bindings (pybind11; numpy zero-copy)
 - [x] Per-thread arenas (safe concurrent memory allocation)
 - [x] Deep recursion: 512 MB main-thread stack on Darwin/Linux/Windows
@@ -328,21 +318,11 @@ and `op:TAYLOR` are now `vm-supported` in `tests/vm_parity/PARITY.tsv`.)*
       (preserves newlines in stripped comments + cumulative file-line
       tracking across `parse_next_ast` calls; 5-case regression suite)
 - [x] Terminal plotting (`sparkline`, `bar-chart` in pure Eshkol stdlib)
-- [x] Codegen modularisation: the v1.2 split reduced the tensor codegen
-      monolith by 94% across 13 focused per-domain files;
-      `tensor_codegen.cpp` is 2,111 lines in the current source tree (the file grew with
-      subsequent feature work — the 94% reduction was a point-in-time
-      measurement, not an invariant). The
-      remaining `llvm_codegen.cpp` extractions are complete: the
-      `EshkolLLVMCodeGen` class contract is exposed in
-      `inc/eshkol/backend/llvm_codegen.h`, with module initialization,
-      builtin-factory, and REPL-resolution implementations in
-      `module_init_codegen.cpp`, `builtin_factory_codegen.cpp`, and
-      `repl_resolution_codegen.cpp`.
+- [x] Codegen modularisation: the v1.2 split reduced the tensor codegen monolith by 94% across 13 focused per-domain files. `tensor_codegen.cpp` is 2,111 lines in the current source tree. The file grew with subsequent feature work. The 94% reduction was a point-in-time measurement, not an invariant. The remaining `llvm_codegen.cpp` extractions are complete. The `EshkolLLVMCodeGen` class contract is exposed in `inc/eshkol/backend/llvm_codegen.h`. Module initialisation, builtin-factory, and REPL-resolution implementations are in `module_init_codegen.cpp`, `builtin_factory_codegen.cpp`, and `repl_resolution_codegen.cpp`.
 - [x] v1.2 edge-case + security regression suite (62 tests) wired into
       `run_all_tests.sh` and a new `linux-x64-asan-ubsan` CI lane.
       Includes 3 shell-style tests for compile-time diagnostics.
-- [x] Tagged release artifact contract: the GitHub release workflow
+- [x] Tagged release artefact contract: the GitHub release workflow
       validates the full 16-asset platform matrix before publishing
       (Linux x64/ARM64 lite/XLA/CUDA, macOS arm64/x64 lite/XLA,
       Windows x64/ARM64 lite/XLA/CUDA) and emits `SHA256SUMS.txt`;
@@ -361,7 +341,7 @@ and `op:TAYLOR` are now `vm-supported` in `tests/vm_parity/PARITY.tsv`.)*
       function-parameter `tagged_value` Arguments.
 - [x] M1 stdlib finalised: `core.json_schema` (Draft 7 subset),
       reflection (`procedure-arity`, `record-fields`, `describe`),
-      memoization/LRU, PRNG seeding + deterministic replay, lazy
+      memoisation/LRU, PRNG seeding + deterministic replay, lazy
       streams (SRFI 41), time API (ISO-8601), regex capture groups,
       CLI argument parser, structured logging (JSON-L),
       Prometheus metrics, extra AD ops
@@ -377,60 +357,28 @@ and `op:TAYLOR` are now `vm-supported` in `tests/vm_parity/PARITY.tsv`.)*
 
 ## v1.3.0-evolve (July 2026) - SHIPPED
 
-**Focus:** Make the language a joy to use day-to-day — and it grew into
-much more: a full arbitrary-order automatic-differentiation system.
+**Focus:** Make the language a joy to use day-to-day, and it grew into much more: a full arbitrary-order automatic-differentiation system.
 
 - [x] Full R7RS library system: `define-library` exports work end-to-end;
       `(rename (m) (a b))` import works. `(prefix (m) p-)` also works as
       bare prefix over the module's whole export list, via a deferred
-      alias-emission path (`lib/frontend/parser.cpp:3973-3985` +
-      `exe/eshkol-run.cpp:3157-3163`) — corrected 2026-08-25 from "requires
-      an explicit `only`/`rename` clause" (conformity audit item a4; the
-      doc was stale in the safe direction — the capability had already
+      alias-emission path in `lib/frontend/parser.cpp` (and its extracted
+      `parser_*.inc` modules) and `exe/eshkol-run.cpp` — corrected 2026-08-25
+      from "requires an explicit `only`/`rename` clause" (conformity audit item
+      a4; the doc was stale in the safe direction — the capability had already
       shipped).
 - [x] String interpolation (`~{expr}` within strings)
 - [x] Named keyword arguments (`(f #:key value)`)
 - [x] Pattern matching in `let` bindings (destructuring `let-match`)
-- [~] Profile-guided optimization — build-time scaffold landed:
-      `cmake -DESHKOL_PGO=generate` instruments, `-DESHKOL_PGO=use
-      -DESHKOL_PGO_PROFILE=<merged.profdata>` consumes.  Workload
-      selection + canonical merge step (the "what do we train on?"
-      side) is the remaining gap; the codegen-side machinery is ready.
-- [ ] Whole-program optimization (cross-module inlining and dead code elimination)
+- [~] Profile-guided optimisation: the build-time scaffold landed. `cmake -DESHKOL_PGO=generate` instruments, `-DESHKOL_PGO=use -DESHKOL_PGO_PROFILE=<merged.profdata>` consumes. Workload selection + canonical merge step (the "what do we train on?" side) is the remaining gap; the codegen-side machinery is ready.
+- [ ] Whole-program optimisation (cross-module inlining and dead code elimination)
 - [x] **Native media handling, no vendoring**: image I/O uses native
       platform/system codec APIs (ImageIO/CoreGraphics on macOS,
       system libpng/libjpeg/libwebp on Linux, GDI+ on Windows).
       Going forward the project does not vendor third-party media
       decoders.
-- [x] AD second-operand (`input2`) gradient plumbing for every tensor
-      op — `tensor-matmul`, `conv2d`, `batch-norm`, `layer-norm`, and
-      `scaled-dot-attention`. Each op's AD forward path unrolls into the
-      scalar reverse-mode graph (`recordADNodeBinary`), so gradients flow
-      to the second differentiable operand (matmul kernel, conv2d kernel,
-      norm gamma, attention K/V) with no monolithic tape node left with a
-      null `input2`. Verified end-to-end by the finite-difference AD oracle
-      `tests/v1_3_edge_cases/ad_input2_test.esk` and smoke probes
-      `ad_input2_conv2d_grad_works` / `ad_input2_batchnorm_grad_works` /
-      `ad_input2_layernorm_grad_works` / `ad_input2_attention_grad_works`
-      (JIT `-r` and AOT), which compare the AD gradient to central finite
-      differences at tight tolerance.
-- [x] **Arbitrary-order AD Taylor-tower campaign — fully delivered, all 13
-      phases (P0-P12), well ahead of the original P1-only-in-v1.3 plan
-      below**: runtime tower + `taylor`/`derivative-n` (P1); no-heap
-      compile-time-K monomorphization (P2); JET8-subsumption analysis (P3);
-      GUW arbitrary-order multivariate mixed partials, `mixed-partial`/
-      `gradient-n` (P4); reverse-over-Taylor (P5); exact bignum/rational
-      coefficient towers (P6); tensor-valued towers through
-      `matmul`/`conv2d` (P7); validated Taylor models with interval-remainder
-      bounds, `taylor-model` (P8); differentiable control flow (P9);
-      checkpointed high-order reverse-mode (P10); tower-based user numerics,
-      `taylor-ode-solve`/`taylor-root` (P11); sparse high-order tensors,
-      `sparse-hessian` (P12). See [CHANGELOG.md](CHANGELOG.md), the
-      [Automatic Differentiation guide](docs/guide/AUTOMATIC_DIFFERENTIATION.md),
-      and `docs/AD_CAMPAIGN.md`. This closes ESH-0118 and supersedes the
-      P1-v1.3.1 / P2-P3-v1.3.2 staging plan below — P4 through P12, originally
-      spread across v1.4 through v2.0 in the Architecture Dependency Chain,
-      shipped complete in this release instead.
+- [x] AD second-operand (`input2`) gradient plumbing covers every tensor op: `tensor-matmul`, `conv2d`, `batch-norm`, `layer-norm`, and `scaled-dot-attention`. Each op's AD forward path unrolls into the scalar reverse-mode graph (`recordADNodeBinary`). Gradients flow to the second differentiable operand (matmul kernel, conv2d kernel, norm gamma, attention K/V) with no monolithic tape node left with a null `input2`. The finite-difference AD oracle `tests/v1_3_edge_cases/ad_input2_test.esk` and smoke probes `ad_input2_conv2d_grad_works` / `ad_input2_batchnorm_grad_works` / `ad_input2_layernorm_grad_works` / `ad_input2_attention_grad_works` (JIT `-r` and AOT) verify this end-to-end. They compare the AD gradient to central finite differences at tight tolerance.
+- [x] **Arbitrary-order AD Taylor-tower campaign — fully delivered, all 13 phases (P0-P12), well ahead of the original P1-only-in-v1.3 plan below**: runtime tower + `taylor`/`derivative-n` (P1); no-heap compile-time-K monomorphisation (P2); JET8-subsumption analysis (P3); GUW arbitrary-order multivariate mixed partials, `mixed-partial`/`gradient-n` (P4); reverse-over-Taylor (P5); exact bignum/rational coefficient towers (P6); tensor-valued towers through `matmul`/`conv2d` (P7); validated Taylor models with interval-remainder bounds, `taylor-model` (P8); differentiable control flow (P9); checkpointed high-order reverse-mode (P10); tower-based user numerics, `taylor-ode-solve`/`taylor-root` (P11); sparse high-order tensors, `sparse-hessian` (P12). See [CHANGELOG.md](CHANGELOG.md), the [Automatic Differentiation guide](docs/guide/AUTOMATIC_DIFFERENTIATION.md), and `docs/AD_CAMPAIGN.md`. This closes ESH-0118 and supersedes the P1-v1.3.1 / P2-P3-v1.3.2 staging plan below. P4 through P12, originally spread across v1.4 through v2.0 in the Architecture Dependency Chain, shipped complete in this release instead.
 - [x] **Full R7RS conformance on the portable corpus**: a new
       reference-Scheme differential oracle (P7a) reached 34/34 (100%) AGREE
       vs. chibi-scheme 0.12.0 on its 34-program corpus, fixing `apply` with
@@ -452,32 +400,15 @@ much more: a full arbitrary-order automatic-differentiation system.
       checking (P7) — all wired into the ICC readiness oracle. See
       `docs/TESTING.md`.
 
-Original v1.3.1/v1.3.2 staging plan for reference (superseded — all landed
-in v1.3.0-evolve): P1 runtime `derivative^n` closes ESH-0118; P2
-compile-time-K monomorphization and P3 JET8 subsumption gated by `ad-depth`
-and `mono-equiv`.
+The original v1.3.1/v1.3.2 staging plan for reference (superseded — all landed in v1.3.0-evolve) defines P1 runtime `derivative^n` as closing ESH-0118. P2 compile-time-K monomorphisation and P3 JET8 subsumption are gated by `ad-depth` and `mono-equiv`.
 
 ---
 
 ## Development workstreams (v1.3.5 → v2.0)
 
-**Re-dated 2026-08-24 (maintainer ruling R1, executed), re-staged 2026-09-10.**
-Every date from v1.4 onward in the roadmap published before 2026-08-24 was
-stale — some already slipped, the rest were not going to be hit at measured
-velocity (the v1.3.1→v1.3.4 line averaged roughly five weeks per point
-release, including hardening waves). The ladder below is dated to what the
-shipped velocity supports, with v2.0 at **~Q4 2028**.
+**Re-dated 2026-08-24 (maintainer ruling R1, executed), re-staged 2026-09-10.** Every date from v1.4 onward in the roadmap published before 2026-08-24 was stale. Some had already slipped, and the rest were not going to be hit at measured velocity (the v1.3.1→v1.3.4 line averaged roughly five weeks per point release, including hardening waves). The ladder below is dated to what the shipped velocity supports, with v2.0 at **~Q4 2028**.
 
-The 2026-09-10 re-staging set **v1.4.0-connection to 2026-10-15**,
-**v1.4.1 to 2026-11-06**, and **v1.5.0-intelligence to 2026-12-05**. The
-owner has since required publication order v1.4.0 → v1.4.1 → v1.4.5 →
-v1.5.0: accelerator development may run in parallel, but v1.4.5 must publish
-before v1.5.0. The old v1.4.5 Q1 2027 target conflicts with the old v1.5.0
-Dec 5, 2026 target, so both release windows require a joint rebaseline; do not
-treat either date as current. If v1.4.5 device gates are not ready, v1.5.0
-slides. The per-version sections and Release Timeline table follow that
-mandatory publication sequence. The DBSP incremental-dataflow spine (W1)
-continues from v1.5 to v2.0 as one milestone per release.
+The 2026-09-10 re-staging set **v1.4.0-connection to 2026-10-15**, **v1.4.1 to 2026-11-06**, and **v1.5.0-intelligence to 2026-12-05**. The owner has since required publication order v1.4.0 → v1.4.1 → v1.4.5 → v1.5.0. Accelerator development may run in parallel, but v1.4.5 must publish before v1.5.0. The old v1.4.5 Q1 2027 target conflicts with the old v1.5.0 Dec 5, 2026 target. Both release windows therefore require a joint rebaseline. Do not treat either date as current. If v1.4.5 device gates are not ready, v1.5.0 slides. The per-version sections and Release Timeline table follow that mandatory publication sequence. The DBSP incremental-dataflow spine (W1) continues from v1.5 to v2.0 as one milestone per release.
 
 Every release from v1.3.5 forward ships work from some mix of six standing
 workstreams rather than a single theme:
@@ -500,7 +431,7 @@ workstreams rather than a single theme:
 - **W3 — Performance.** Public, third-party-runnable benchmarks on Eshkol's
   own axes (exact-AD cost curves, flat-RSS resident loops) from v1.3.5
   onward, building toward native PGO (v1.5.0), a staged dense graph
-  (v1.6.x), closed-world whole-program optimization (v1.8.1), and
+  (v1.6.x), closed-world whole-program optimisation (v1.8.1), and
   training-grade performance gates at v2.0 (>=80% of vendor-BLAS on
   GEMM-dominated staged throughput, 10k steps with no recompile, zero
   post-warmup allocations).
@@ -509,15 +440,7 @@ workstreams rather than a single theme:
   `bignum.cpp`, then `vm_geometric.c`), shell-hardening, dead-code
   liveness sweeps, and a single semantic-tooling core underneath the
   compiler's own dev tools.
-- **W5 — Interop & adoption.** The locked 2026-08-20 interop-first
-  sequence: boundary exactness across the Python/NumPy edge, a
-  silent-demotion CI gate, benchmarks on Eshkol's own axes, and a
-  definition-of-done rule for every new AD/quantum feature (an
-  external-oracle case plus a Python one-liner). ONNX/StableHLO export
-  ships only once there is a training win worth exporting — not on a fixed
-  date. **Amended negatives:** no chasing SciPy API parity, no
-  ResNet/float64-training gates as an adoption bar; distributed computing
-  is explicitly *not* one of these negatives (see W6).
+- **W5 — Interop & adoption.** The locked 2026-08-20 interop-first sequence covers boundary exactness across the Python/NumPy edge, a silent-demotion CI gate, benchmarks on Eshkol's own axes, and a definition-of-done rule for every new AD/quantum feature (an external-oracle case plus a Python one-liner). ONNX/StableHLO export ships only once there is a training win worth exporting, not on a fixed date. **Amended negatives:** no chasing SciPy API parity, no ResNet/float64-training gates as an adoption bar; distributed computing is explicitly *not* one of these negatives (see W6).
 - **W6 — Distributed computing (maintainer ruling 2026-08-20; two tiers).**
   Promoted to a first-class workstream, not an on-demand item. Eshkol
   already emits StableHLO and compiles/executes through XLA
@@ -526,16 +449,8 @@ workstreams rather than a single theme:
   parity-chasing: deterministic, exact, bitwise-reproducible distributed
   computing, with raw throughput kept honest by delegating to vendor
   collectives and vendor GEMM rather than rebuilding them.
-  - **Tier 1 — scale (ride XLA).** Become a PJRT client; add sharding
-    annotations to the staged dense graph so XLA's GSPMD partitioning,
-    collectives, and multi-host machinery carry Eshkol at XLA-class
-    distributed throughput on GPU/TPU clusters, as bridge work rather than
-    runtime build-out.
-  - **Tier 2 — truth (native mesh).** Exact-accumulation deterministic
-    allreduce (i128/fixed-point), multi-node bit-identity as a mesh-CI
-    parity gate (node count as a 4th parity axis), typed communication over
-    the v1.4.0 sockets, no-GC tail latency — structurally unavailable to a
-    pure-XLA client, since XLA re-associates reductions by design.
+  - **Tier 1 — scale (ride XLA).** The work is to become a PJRT client. Sharding annotations are added to the staged dense graph. This lets XLA's GSPMD partitioning, collectives, and multi-host machinery carry Eshkol at XLA-class distributed throughput on GPU/TPU clusters. It is bridge work, not runtime build-out.
+  - **Tier 2 — truth (native mesh).** Exact-accumulation deterministic allreduce (i128/fixed-point), multi-node bit-identity as a mesh-CI parity gate (node count as a 4th parity axis), typed communication over the v1.4.0 sockets, no-GC tail latency. These features are structurally unavailable to a pure-XLA client, since XLA re-associates reductions by design.
   - One workload dials between the two tiers (fast vs. exact) — "exactness
     is an axis," applied to distribution. Staging: v1.4.0 PJRT client spike
     + XLA multi-device single-host; native collectives over v1.4.0 sockets
@@ -551,15 +466,7 @@ workstreams rather than a single theme:
 
 ## v1.3.6-evolve — runtime updates - SHIPPED (2026-10-19)
 
-Shipped Monday, October 19, 2026 ([v1.3.6-evolve](https://github.com/tsotchke/eshkol/releases/tag/v1.3.6-evolve),
-source `341ac812ed600fd9d27c28e9509d66ab71363947`). Its [source-bound preparation](https://github.com/tsotchke/eshkol/actions/runs/38161249190) passed all
-819 configured CTest cases and all 411 VM parity cases. The release
-includes shared native REPL input across line-editing backends, required native
-image I/O in release builds, certified mixed exact/inexact interval conversion,
-and the confirmed AOT loop memory updates; experimental features remained in the
-separate integration build. The per-change record is the `[1.3.6-evolve]`
-section of [CHANGELOG.md](CHANGELOG.md); the conditional scope it started from
-is in the [release ladder](docs/RELEASE_LADDER.md).
+Shipped Monday, October 19, 2026 ([v1.3.6-evolve](https://github.com/tsotchke/eshkol/releases/tag/v1.3.6-evolve), source `341ac812ed600fd9d27c28e9509d66ab71363947`). Its [source-bound preparation](https://github.com/tsotchke/eshkol/actions/runs/38161249190) passed all 819 configured CTest cases and all 411 VM parity cases. The release includes shared native REPL input across line-editing backends, required native image I/O in release builds, certified mixed exact/inexact interval conversion, and the confirmed AOT loop memory updates. Experimental features remained in the separate integration build. The per-change record is the `[1.3.6-evolve]` section of [CHANGELOG.md](CHANGELOG.md). The conditional scope it started from is in the [release ladder](docs/RELEASE_LADDER.md).
 
 **Flagship: the mathematics examples are documented as what they establish —
 SHIPPED (#742).** `docs/examples/catalogue.json` covers all 67 example programs,
@@ -602,12 +509,7 @@ mathematics press copy (#726) states the limits of each example.
 
 ## v1.3.5-evolve — the consolidation release - SHIPPED
 
-Shipped on September 22, 2026.
-The release includes the integrated callee-identity, type-precision and
-ICC-invariant hardening. Its platform matrix, test suites, VM and engine
-parity, language-surface coverage, package checks and ICC readiness are
-regenerated by the Release workflow at the tagged commit; the measured record
-is the "Final verification" section of [RELEASE_NOTES.md](RELEASE_NOTES.md).
+Shipped on September 22, 2026. The release includes the integrated callee-identity, type-precision and ICC-invariant hardening. Its platform matrix, test suites, VM and engine parity, language-surface coverage, package checks and ICC readiness are regenerated by the Release workflow at the tagged commit. The measured record is the "Final verification" section of [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 **Flagship: the parser has no recursion budget — SHIPPED.** Recursive descent
 is replaced by an explicit continuation stack: a child parse suspends into a
@@ -634,13 +536,7 @@ The user-reachable region **handle** surface (`region-open`/`region-close`)
 remains bookkeeping-only on the VM (Stage-2, not yet scheduled to a
 release).
 
-- Interop wave 1: **H1 NumPy capsule-lifetime fix, SHIPPED (#458)** — the
-  Python bindings' zero-copy tensor array now holds a strong reference to
-  its owning `Context` via its NumPy capsule, so the array stays valid past
-  the `Context` object's own lifetime (closed `.icc/silent-wrong-ledger.yaml`
-  SW-44). See [docs/reference/bindings/python.md](docs/reference/bindings/python.md).
-  The separate exactness-across-the-Python-boundary design doc remains a
-  v1.4.0-connection item (implementation, not this fix).
+- Interop wave 1: **H1 NumPy capsule-lifetime fix, SHIPPED (#458).** The Python bindings' zero-copy tensor array now holds a strong reference to its owning `Context` via its NumPy capsule, so the array stays valid past the `Context` object's own lifetime (closed `.icc/silent-wrong-ledger.yaml` SW-44). See [docs/reference/bindings/python.md](docs/reference/bindings/python.md). The separate exactness-across-the-Python-boundary design doc remains a v1.4.0-connection item (implementation, not this fix).
 - AD: SW-05 forward-over-reverse; ESH-0101 (native stack guard coverage for
   top-level `define`d self-recursive functions, closed by the hard gate in
   `scripts/run_stack_overflow_diagnostic.sh` — see KNOWN_ISSUES.md); **The P6/P11 re-verification is DONE**
@@ -665,25 +561,16 @@ release).
 - Assurance (W2, ADR-0010 v1.3.5 set): CI lanes for previously-unwired
   harnesses, oracle/ledger schema checks in CI (`completion-oracles.yaml`
   parse + ID-uniqueness), a self-verdict scanner, build fingerprints, and
-  ICC adversarial eval scenarios (dirty worktrees, stale artifacts,
+  ICC adversarial eval scenarios (dirty worktrees, stale artefacts,
   model-server outage, disk pressure, failed gates).
 - Performance (W3): benchmarks-on-our-axes wave 1, published and
   reproducible (exact-AD cost curves; flat-RSS resident loops).
-- Codebase (W4): the docs-only CI-context fix; KNOWN_ISSUES version targets
-  re-pinned; this ROADMAP re-dated. The `vm_run.c` decomposition did NOT ship
-  and is carried to v1.4.0 — the file grew from 2,002 lines at the v1.3.4 cut
-  to 2,163 at the v1.3.5 cut.
+- Codebase (W4) applies a docs-only CI-context fix and re-pins KNOWN_ISSUES version targets. This ROADMAP re-dated the schedule. The `vm_run.c` decomposition did NOT ship and carries to v1.4.0. The file grew from 2,002 lines at the v1.3.4 cut to 2,163 at the v1.3.5 cut.
 
 Also shipped in this release, beyond the plan above:
 
-- **Dense tensor autodifferentiation executes (ledger SW-48, COMPLETE).**
-  `matmul`, `tensor-sum` and `tensor-mean` each record exactly one dense AD
-  node; the reverse pass discriminates on `tensor_value` *or* `tensor_gradient`;
-  a registry row bridges scalarized operands by identity scatter, which is why
-  the scalar and dense lowerings agree byte-for-byte rather than closely.
-- **`(tensor-apply tensor callable)` calls the callable, not the name** —
-  gated across four engines (LLVM JIT at O0, LLVM AOT at O2, VM source
-  execution, emitted ESKB), each reporting all 31 ordered assertions.
+- **Dense tensor autodifferentiation executes (ledger SW-48, COMPLETE).** `matmul`, `tensor-sum` and `tensor-mean` each record exactly one dense AD node. The reverse pass discriminates on `tensor_value` *or* `tensor_gradient`. A registry row bridges scalarised operands by identity scatter, which is why the scalar and dense lowerings agree byte-for-byte rather than closely.
+- **`(tensor-apply tensor callable)` calls the callable, not the name** is gated across four engines (LLVM JIT at O0, LLVM AOT at O2, VM source execution, emitted ESKB) and each reports all 31 ordered assertions.
 - **Continuations are multi-shot on all three engines** (#491), safe across a
   resumed `with-region`, with `dynamic-wind` rerooting per R7RS 6.10.
 - **Certified enclosures**: `core.ad.rigorous_interval` and
@@ -700,7 +587,7 @@ Also shipped in this release, beyond the plan above:
   gate run twelve times in an isolated source projection at three mutation
   doses, plus a public-API linkage gate covering 104 exported prototypes, each
   run writing an evidence receipt.
-- **The exact tower closes several remaining gaps** — exact `sqrt` and `expt`
+- **The exact tower closes several remaining gaps**: exact `sqrt` and `expt`
   over the rationals, exact elements preserved in flat numeric vector
   literals, and `core.exact_linalg` (multiply, transpose, fraction-free
   determinant, solve, inverse, rank, nullspace) over the scalar exact tower.
@@ -726,7 +613,7 @@ Also shipped in this release, beyond the plan above:
   the ratchet over 1,303 scanned sites (#488, ADR-0012); a canonical
   `FindEshkol.cmake` and the packaged link contract (#496); the GPU
   correctness gate made falsifiable (#501); and the Navier-Stokes
-  mechanization design note with its four executable companion programs and
+  mechanisation design note with its four executable companion programs and
   the `core.pde.ns-residual` / `core.symbolic` residual oracle.
 
 Carried to v1.4.0, NOT SHIPPED in v1.3.5: the `vm_run.c` decomposition, SW-05
@@ -740,12 +627,8 @@ Ordered. These are v1.3.5-line items, not v1.4 features:
 1. **CUDA 13 default GPU configure (#606).** A default GPU configure against
    CUDA 13 fails on the removed `compute_72` architecture. This is the first
    follow-up after the tag.
-2. **CI runner capacity: sanitizer build parallelism.** The sanitizer lanes
-   exceed their runner's build budget at the current link width; the build
-   parallelism has to be bounded for the lane rather than the lane dropped.
-3. **CI runner capacity: Windows per-suite compile budgets.** The larger
-   standard library pushes individual Windows suites past their per-suite
-   compile budget; the budgets are re-derived against the shipped stdlib size.
+2. **CI runner capacity: sanitizer build parallelism.** The sanitizer lanes exceed their runner's build budget at the current link width. The build parallelism has to be bounded for the lane rather than the lane dropped.
+3. **CI runner capacity: Windows per-suite compile budgets.** The larger standard library pushes individual Windows suites past their per-suite compile budget. These budgets are re-derived against the shipped stdlib size.
 
 ---
 
@@ -753,8 +636,7 @@ Ordered. These are v1.3.5-line items, not v1.4 features:
 
 Intended release date: Wednesday, December 23, 2026.
 
-**Focus:** A resource-sound systems profile — connect to the outside world
-under the same discipline that made `Qubit` linear.
+**Focus:** A resource-sound systems profile: connect to the outside world under the same discipline that made `Qubit` linear.
 
 - [x] Signed-curvature stereographic geometry (ADR-0018): one κ-stereographic
       chart for all curvature signs in the canonical-flat `alpha = 1` gauge,
@@ -863,7 +745,7 @@ under the same discipline that made `Qubit` linear.
       pi_3(S^2) = Z, pi_4(S^2) = pi_4(S^3) = pi_5(S^2) = pi_5(S^3) = Z/2 and
       pi_6(S^3) = Z/12, and hypercovers of finite spaces restoring descent
       where the Cech nerve does not (stage S6.3)
-- [x] Differentiable optimization: blackbox solvers, perturbed optimizers,
+- [x] Differentiable optimisation: blackbox solvers, perturbed optimisers,
       Fenchel-Young losses, implicit differentiation (ADR-0031):
       `core.ml.diffopt` puts each rule on the reverse-mode tape as one
       pullback — blackbox ranking and shortest-path solvers, Gumbel/Normal
@@ -993,13 +875,11 @@ under the same discipline that made `Qubit` linear.
       codecs on every platform; the region runtime is
       four translation units; `doc_truth_ratchet_phase1` ranks `docs/`
       claims against `docs/reports/doc_truth/quota.json`
-- [x] W6 interface spike: StableHLO/PJRT CPU plugin client (`lib/backend/xla/pjrt_client.cpp`)
-      and deterministic native socket collectives (`lib/core/collectives.c`) — SHIPPED in v1.4.0-connection (#845, #956).
-      Accelerator execution is delivered by v1.4.5.
+- [x] W6 interface spike: the StableHLO/PJRT CPU plugin client (`lib/backend/xla/pjrt_client.cpp`) and deterministic native socket collectives (`lib/core/collectives.c`), SHIPPED in v1.4.0-connection (#845, #956). Accelerator execution is delivered by v1.4.5.
 
 ---
 
-## v1.4.1 — the ABI release (target: 2026-11-06) - PLANNED
+## v1.4.1-connection — the ABI, SDK, and Executable MIR release (2026-12-23) - PREPARED FOR PUBLICATION
 
 - [x] Higher-order differentiation through tensor operations on the VM (ADR-0057):
       nested `VmDual` series carriers wired through `tensor-add`/`sub`/`mul`/`div`,
@@ -1028,10 +908,10 @@ under the same discipline that made `Qubit` linear.
 - [x] Codebase: decompose `vm_run.c` — decomposed to 1,147 lines
 - [x] PGO: canonical training workload + one-shot `llvm-profdata` merge —
       `benchmarks/pgo_workload.esk` + `scripts/run_pgo_build.sh` (`PASS`)
-- [x] Codebase: decompose `bignum.cpp` (1,499 lines); shell-hardening waves 1–5
+- [x] Codebase: decompose `bignum.cpp` (1,509 lines); shell-hardening waves 1–5
       landed (all 64 remaining ICC `shell-hardening` findings cleared → `0`);
       VM/LLVM/stdlib build warnings cleared (`0` source warnings); 20,948-line
-      `CMakeLists.txt` modularized into 52-line root + 11 `cmake/Eshkol*.cmake`
+      `CMakeLists.txt` modularised into 52-line root + 11 `cmake/Eshkol*.cmake`
       modules (dual-ABI verified)
 - [x] `Eshkol-Core` compiler architecture & Fortran/APL parity (ADR-0066):
       Polarized Quantitative Sequent HIR (`λ̄μ̃μ_Q`), 2LTT (`Exo`/`Fibrant`),
@@ -1069,7 +949,7 @@ under the same discipline that made `Qubit` linear.
       `core.multimodular`, `core.integer_linalg`, `core.category`,
       `core.simplicial` and `core.homological` (151 computed claims on 57 pages
       in JIT and AOT, `scripts/run_nlab_conformance.sh`, including the Zariski
-      site, localization carrier `R[1/f]`, and glued non-affine `P^1` in
+      site, localisation carrier `R[1/f]`, and glued non-affine `P^1` in
       `tests/stdlib/scheme_grothendieck_test.esk`);
       [docs/reports/NLAB_CONFORMANCE.md](docs/reports/NLAB_CONFORMANCE.md) lists
       the coverage page by page and 4 remaining infinite/homotopy claims
@@ -1080,42 +960,313 @@ under the same discipline that made `Qubit` linear.
       determines, with the six suite matrices and H_*(RP^2; Z) certified
       (`scripts/run_formal_agda_gate.sh`,
       [docs/reference/math/formal-crosschecks.md](docs/reference/math/formal-crosschecks.md))
-- [x] Groebner bases on ring carriers (ADR-0040): `core.ring` gains
-      K[x1..xn] under lex, grlex, grevlex, block, elimination and weight
-      orders; `core.groebner` gives division, Buchberger with the
-      Gebauer-Moeller criteria, reduced bases over Q, F_p and other field
-      carriers, the multimodular method over Q with an exact check over Q,
-      membership, elimination, intersection, quotient, saturation, radical
-      membership, dimension, Hilbert polynomials and zero-dimensional
-      triangular form and solutions. Gates: `groebner_jit`/`groebner_aot`
-      and the 180-case SymPy cross-check (criterion `v14_groebner`).
-      v1.4.1 additions landed in `lib/core/groebner.esk`: F4 Macaulay-matrix
-      reduction (`groebner-f4-reduce`, `groebner-basis-f4`), FGLM
-      (`groebner-fglm`), general triangular decomposition
-      (`groebner-triangular-decompose`), syzygies (`ideal-syzygies`), affine
-      schemes, and projective coherent sheaf cohomology.
+- [x] Groebner bases on ring carriers (ADR-0040): `core.ring` gains K[x1..xn] under lex, grlex, grevlex, block, elimination and weight orders. `core.groebner` provides division, Buchberger with the Gebauer-Moeller criteria, reduced bases over Q, F_p and other field carriers, the multimodular method over Q with an exact check over Q, membership, elimination, intersection, quotient, saturation, radical membership, dimension, Hilbert polynomials and zero-dimensional triangular form and solutions. Gates: `groebner_jit`/`groebner_aot` and the 180-case SymPy cross-check (criterion `v14_groebner`). v1.4.1 additions landed in `lib/core/groebner.esk`: F4 Macaulay-matrix reduction (`groebner-f4-reduce`, `groebner-basis-f4`), FGLM (`groebner-fglm`), general triangular decomposition (`groebner-triangular-decompose`), syzygies (`ideal-syzygies`), affine schemes, and projective coherent sheaf cohomology.
+
+---
+
+## v1.4.2 — parser, language & runtime correctness + non-finite mathematics foundation - IN PROGRESS
+
+Follows `docs/RELEASE_LADDER.md` publication order (`v1.4.1 → v1.4.2 → v1.4.3 → v1.4.4 → v1.4.5`).
+Scope: direct JIT/AOT/VM/WASM agreement, precise conditions/diagnostics, and
+**P0/P1** of the *Structure and Interpretation of Geometry and Topology*
+(`Geometry-Topology-Topos-book-architecture-2026-12-30`) non-finite mathematics
+substrate, extending existing `core.ring`, `core.groebner`, `core.zariski_scheme`,
+`core.category.presented`, `core.effective`, `core.topos.morphism`, and
+`core.certificate` without forking them.
+
+### Correctness & Diagnostics (Opening Batch)
+- [x] R7RS §6.1 coinductive cyclic `equal?` across native LLVM runtime
+      (`lib/core/runtime_deep_equal.cpp`) and bytecode/WASM VM
+      (`lib/backend/vm_native_ad_io.c`) via pointer-identity shortcut +
+      fast-path budget + Union-Find cycle/DAG equivalence
+- [x] Lexical and top-level shadowing of unary ownership forms (`owned`, `move`)
+      at 0/1/2+ arity across parser, hygienic macro expander, LLVM codegen, and
+      bytecode/WASM VM while preserving unshadowed OALR `(owned expr)` / `(move var)`
+- [x] Rich runtime & parser diagnostics: multiline source-snippet base-line
+      tracking (no blank `4 | `), honest standalone-VM parse-error wording,
+      unclosed `'('` opener line/column notes on EOF (native + VM/WASM), and
+      `vector-ref`/`vector-set!` exact `(index, length)` + native `file:line`
+- [x] R7RS §6.2.6 optional-radix `string->number` and `number->string` (1- or
+      2-arg direct calls AND first-class `map`/`apply` closures) across all
+      four engines (JIT, AOT, Standalone VM, WASM VM) with synchronised
+      `vm_prelude_cache.h` and `language_surface.json`
+- [x] R7RS §6.4 first-class `values` and `call-with-values` across all four
+      engines (`eshkol_values_from_list` + `builtin_values_varargs` on LLVM,
+      native `657` + prelude `values`/`call-with-values` on VM/WASM, and
+      lexical shadowing in `macro_expander.cpp`), fixing `(apply values '(2 1))`
+      extra-list wrapping on LLVM and undefined first-class `values` on VM/WASM
+      (`v142_first_class_values_{jit,aot,vm}`, `vm_prelude_cache_is_current`)
+
+### Geometry, Topology & Non-Finite Topos Substrate — P0–P10 Foundation (2026-12-30)
+- [x] **P0 — Representation Ladder & Evidence Contract (`core.site_protocol`, `core.certificate`):**
+      Four compatible layers (`'finite`, `'finitely-presented`, `'localic-symbolic`,
+      `'proof-bearing`) with independent capability tags (`site-size`, `object-size`,
+      `coverage-mode`, `decision-caps`) and explicit 4-valued external status
+      (`proven` with witness, `refuted` with counterexample, `unknown`, `exhausted`)
+      strictly separated from internal topos truth values (sieves).
+- [x] **P1 — Witness-Producing Zariski & Laurent Čech Pilot (extending `core.groebner`, `core.zariski_scheme` & `core.category.presented`):** Adds certificate-producing Buchberger routines (`groebner-basis-with-cofactors`, `ideal-member-witness`, `ideal-radical-witness`), plus `zariski-cover-certificate` / `verify-zariski-cover-certificate`, which emit independently verified radical-cover identities ($f^N = \sum c_j h_j + \sum a_i g_i$) with forged-witness rejection. The generalised $\mathbb{P}^1$ Laurent Čech engine (`cech-p1-extension-cohomology` / `verify-cech-p1-witness`) runs over arbitrary `core.ring` carriers ($\mathbb{Z}, \mathbb{Q}, \mathbb{F}_p$). It returns actual cocycle and kernel bases alongside unimodular Smith Normal Form witnesses. This distinguishes $E_0 = \mathcal{O}(-1) \oplus \mathcal{O}(1)$ from $E_1 = \mathcal{O} \oplus \mathcal{O}$ via $E_c(-1)$ $\mathbb{Z}/2\mathbb{Z}$ torsion and $\mathbb{F}_2/\mathbb{F}_3$ base change while refusing composite moduli. Verification runs across JIT, AOT, and VM in `tests/stdlib/v142_geometry_topos_pilot_test.esk`.
+- [x] **P2 (Core Delivered) — Certified Module Algebra & Kähler Differentials (`core.module_algebra`):**
+      Original-generator syzygies for non-GB inputs (`ideal-syzygies-for-generators`),
+      POT module Gröbner bases over $K[x_1,\dots,x_n]/I$ (`make-module-presentation`,
+      `module-minimal-generators`), module morphisms (`module-morphism-valid?`) and
+      zero-divisor localisation $M_f$ (`module-localize-equal?`), and exact Kähler
+      differentials $\Omega_{A/K}$ proving Spine C nodal ($y\,dx$) and cusp
+      ($3y\,dx - 2x\,dy$ killed by $y, x^2$ but not $x$) torsion vs smooth parabola.
+- [x] **P3 (Core Delivered) — Point-Free Locales & Symbolic Kripke–Joyal Forcing (`core.locale`):**
+      Point-free rational-interval locale $\mathcal{O}(\mathbb{R})$ with Heine–Borel
+      strict-overlap cover certificates and forged-chain rejection, symbolic infinite
+      joins, non-Boolean double-negation nuclei, and symbolic Kripke–Joyal forcing on
+      infinite $\operatorname{Spec}(\mathbb{Q}[x])$.
+- [x] **P4/P5/P8 (Core Delivered) — Arithmetic Geometry, Étale/Stacks, Cubic Surface 27 Lines & Modular Forms (`core.arithmetic_geometry`):**
+      Elliptic curves over arbitrary field carriers (`char != 2,3`), group law,
+      Frobenius trace and Weil zeta recurrence verified directly against $\#E(\mathbb{F}_{p^2})$;
+      smooth cubic surface $\operatorname{Bl}_6(\mathbb{P}^2)$ 27 $(-1)$-lines and
+      Schläfli $(10,16)$ verifier; certified standard étale covers (Spine A $u^2-t$
+      on $\mathbb{G}_m$ vs ramified $\mathbb{A}^1$), quotient stacks $BG$, modular
+      forms $E_2, E_4, E_6$, Ramanujan $\Delta$ ($\tau(1..5)$), and Kodaira–Tate
+      singular fiber classifier.
+- [x] **P6/P9 (Core Delivered) — Derived Geometry, Cotangent Complex, 2D TQFT & Kähler–Jet–AD Bridge (`core.derived_geometry`):**
+      Koszul derived intersections $\operatorname{Tor}_*^P(P/(f), P/(g))$, 2-term
+      cotangent complex $L_{A/K}$ detecting doubled-origin $H_1$ obstruction, 2D
+      Frobenius / Dijkgraaf–Witten TQFT ($Z(\Sigma_g) = n^{2g-1}$), and exact
+      Kähler-to-Jet-to-AD differential agreement bridge.
+- [x] **P7/P10 (Core Delivered) — Cohomology Geometry, Independent Certcheck & Lean 4 Kernel Replay (`core.cohomology_geometry`, `tools/certcheck/`):**
+      Spectral-sequence hidden extension recovery ($\mathbb{Z}/4$ vs $\mathbb{Z}/2 \oplus \mathbb{Z}/2$
+      with identical $E_\infty$), two-chart blowup $\operatorname{Bl}_0(\mathbb{A}^2)$
+      resolving node and cusp, exact Serre duality residue pairing on $\mathbb{P}^1$,
+      elliptic Riemann–Roch $L(n\cdot\infty)$, twisted cubic minimal free resolution
+      (Betti $(1,3,2)$, $P(t)=3t+1$), actual derived-vs-Euler detector, and new
+      `polynomial_ideal_identity` & `cubic_surface_27_lines` certificate kinds
+      independently checked by `tools/certcheck/eshkol_certcheck.py` (with tamper
+      rejection) AND kernel-checked in real Lean 4 (`by decide`) via
+      `tools/certcheck/lean_export.py` (`v142_p7_certcheck_lean_gate`).
+- [x] **P11 (Core Delivered) — Constructive Non-Finite Topos Gluing, Glued Affine Schemes & Classifying Topos (`core.topos_nonfinite`):**
+      Constructive Zariski sheaf gluing (`zariski-sheaf-glue-sections`, Hartshorne
+      Prop. II.2.2 / Stacks 01HR) over infinite $\operatorname{Spec}(\mathbb{Q}[x])$
+      and dual-number $\operatorname{Spec}(\mathbb{Q}[x,\varepsilon]/(\varepsilon^2))$
+      with overlap refutation and restriction verification; glued affine schemes
+      ($\mathbb{P}^1$, $\mathbb{P}^2$ with all 27 triple-overlap cocycles, and
+      non-separated doubled origin distinguished via exact diagonal surjectivity
+      $\Delta^*$); functorial pullback of Zariski covers along ring homomorphisms;
+      and internal local-ring theory ($\top \vdash \operatorname{inv}(x)\vee\operatorname{inv}(1-x)$)
+      on $\operatorname{Sh}(\operatorname{Spec}(\mathbb{Q}[x]))$.
+- [x] **P12 (Core Delivered) — Profinite/Condensed $\mathbb{Z}_p$ Hensel Lifting, Simplicial Čech Hypercovers, Kan Horns & Certified Hasse–Weil Conjecture Families (`core.higher_topos_condensed`, `tools/certcheck/`):**
+      Profinite $\mathbb{Z}_p = \varprojlim \mathbb{Z}/p^n\mathbb{Z}$ Hensel lifting
+      of $\sqrt{2}\in\mathbb{Z}_7$ to $7^8$ (and refutation in $\mathbb{Z}_5$);
+      2-truncated simplicial Čech nerve identities and Kan horn filling $\Lambda^2_k$
+      separating $\infty$-groupoids (Kan complexes) from directed quasicategories;
+      Hasse–Weil bound family $a_p^2 \le 4p$ across $\mathbb{F}_5\text{–}\mathbb{F}_{17}$;
+      and new `hensel_padic_root` & `elliptic_hasse_bound` certificates independently
+      checked in Python `certcheck` (with tamper rejection) AND kernel-verified in
+      real Lean 4 (`by decide`, 6/6 theorems in `v142_p7_certcheck_lean_gate`).
+- [x] **P13/P14 — Hartshorne Ch. IV Curves & Ch. V Surfaces + Hodge/CY4 Lean 4 Replay (`core.algebraic_curves`, `core.algebraic_surfaces`):** Constructive divisor arithmetic, exact Riemann–Roch and Riemann–Hurwitz genus verification, and the exact cleared-denominator rational elliptic curve group law over $\mathbb{Q}$ (order-6 torsion on $y^2=x^3+1$ and infinite-order Mordell–Weil generator on $y^2=x^3-2$). Del Pezzo blowup Picard lattices $\operatorname{Bl}_r(\mathbb{P}^2)$ ($r=0..8$) with Noether's formula, adjunction, Surface Riemann–Roch, all 27 $(-1)$-lines and all 45 tritangent planes (5 per line), Hirzebruch surfaces $\mathbb{F}_0\text{–}\mathbb{F}_5$, and a full $(n+1)\times(n+1)$ Hodge diamond engine (K3, Abelian surface, Quintic CY3, Sextic CY4, and Smooth Elliptic CY4 over $\mathbb{P}^3$ verifying the Sethi–Vafa–Witten / Klemm–Lian–Roan–Yau $h^{2,2}$ and $\chi_{\text{top}}$ identities). The `elliptic_group_order_q` and `hodge_cy4_euler_noether` certificates are independently verified by Python `certcheck` (with tamper rejection) AND real Lean 4 (`by decide`, 8/8 kernel theorems in `v142_p7_certcheck_lean_gate`).
+- [x] **P15 — Chow Rings, Chern Classes, Hirzebruch–Riemann–Roch & Schubert Calculus (`core.schubert_intersection`):**
+      Truncated Chow ring $\mathbb{Z}[H]/(H^m)$ adjunction Chern classes and
+      Hirzebruch–Riemann–Roch $\chi(\mathcal{O}_{X_d})$ for smooth hypersurfaces
+      (cubic surface, quartic K3, quintic CY3, and sextic CY4 independently
+      matching P14 Hodge $\chi_{\text{top}}=2610, \chi(\mathcal{O})=2$); exact
+      Grassmannian Pieri calculus on $A^*(\operatorname{Gr}(2, n))$ proving
+      $\sigma_1^4 = 2$ (2 lines meeting 4 lines in $\mathbb{P}^3$), Catalan
+      degrees $2, 5, 14$, $c_4(\operatorname{Sym}^3 \mathcal{S}^\vee) = 27$ lines
+      on a cubic surface, $c_6(\operatorname{Sym}^5 \mathcal{S}^\vee) = 2{,}875$
+      lines on a quintic CY3, and $c_8(\operatorname{Sym}^7 \mathcal{S}^\vee) =
+      698{,}005$ lines on a septic 4-fold; plus `chern_hrr_hypersurface` and
+      `schubert_enumerative_lines` certificates verified in Python `certcheck`
+      (10/10 tamper rejections) AND real Lean 4 (`by decide`, 10/10 kernel
+      theorems in `v142_p7_certcheck_lean_gate`).
+- [x] **P16 — Hatcher Ch. 3–4 Cohomology Rings, UCT, Künneth, Lefschetz & Serre Spectral Sequence (`core.algebraic_topology_cohomology`):**
+      Constructive graded-commutative cohomology ring $(H^*(X;\mathbb{Z}), \smile)$
+      verifying graded-commutativity, associativity, and cup-square separation of
+      $\mathbb{C}P^2$ from $S^2 \vee S^4$ (identical homology, non-isomorphic cup
+      ring); exact Universal Coefficient Theorem & Künneth $\operatorname{Tor}_1$;
+      Poincaré duality & Lefschetz fixed-point theorem proving every self-map of
+      $\mathbb{C}P^{2m}$ has a fixed point; Serre spectral sequence convergence for
+      the complex/quaternionic/octonionic Hopf fibrations ($S^1\to S^3\to S^2$,
+      $S^3\to S^7\to S^4$, $S^7\to S^{15}\to S^8$) and Gysin sequence of
+      $\mathbb{C}P^n$; plus `cup_product_distinguish` and `serre_ss_hopf_fibration`
+      certificates verified in Python `certcheck` (12/12 tamper rejections) AND real
+      Lean 4 (`by decide`, 12/12 kernel theorems in
+      `v142_p7_certcheck_lean_gate`).
+- [x] **P17 — Derived Categories $D^b(\mathrm{Coh}(\mathbb{P}^n))$, Beilinson Exceptional Collection, GRR & Atiyah–Singer / Hirzebruch Index (`core.derived_ktheory_genus`):**
+      Constructive Beilinson full strong exceptional collection
+      $\langle\mathcal{O},\dots,\mathcal{O}(n)\rangle$ with unipotent Euler-form
+      Gram matrix and Serre functor check, $K_0$ exact-triangle additivity,
+      Grothendieck–Riemann–Roch on $\mathbb{P}^1\text{–}\mathbb{P}^3$, exact
+      Pontryagin classes $p_1, p_2$, Atiyah–Singer Dirac $\hat{A}$-genus
+      ($\hat{A}(\mathrm{K3})=2, \hat{A}(X_6)=2$), and Hirzebruch $L$-genus
+      signature ($\sigma(\mathrm{K3})=-16, \sigma(X_6)=902$ matching P14 Hodge
+      diamond signature!); plus `beilinson_exceptional_gram` and
+      `atiyah_singer_ahat_signature` certificates verified in Python `certcheck`
+      (14/14 tamper rejections) AND real Lean 4 (`by decide`, **14/14** kernel
+      theorems in `v142_p7_certcheck_lean_gate`).
+- [x] **P18 — Hatcher Ch. 1 & 4.L Covering Spaces, Monodromy, Seifert–van Kampen & Mod-2 Steenrod Algebra (`core.homotopy_covering_steenrod`):**
+      Constructive finite-sheeted permutation monodromy $\rho:\pi_1(B)\to S_d$
+      with orbit connectivity, centralizer deck-transformation group
+      $\operatorname{Deck}(E/B)$, and Galois vs non-Galois separation (3-sheeted
+      cyclic cover of $S^1$ vs $S_3$-monodromy cover of $S^1\vee S^1$ with
+      $|\operatorname{Deck}|=1$); Seifert–van Kampen amalgamated presentations
+      and exact $H_1$ abelianization (Klein bottle $\mathbb{Z}\oplus\mathbb{Z}/2$,
+      trefoil knot $\langle x,y\mid x^2=y^3\rangle$, $\Sigma_2$); Mod-2 Steenrod
+      algebra $\mathcal{A}_2$ Adem normal-form reducer to the unique
+      Serre–Cartan admissible basis ($\operatorname{Sq}^2\operatorname{Sq}^2\operatorname{Sq}^2=\operatorname{Sq}^5\operatorname{Sq}^1$,
+      $\operatorname{Sq}^6$ decomposability), Cartan action on
+      $H^*(\mathbb{R}P^n;\mathbb{F}_2)$, and Adams Hopf-invariant-one
+      indecomposability detector; plus `steenrod_adem_reduction` and
+      `vankampen_monodromy_cover` certificates verified in Python `certcheck`
+      (16/16 tamper rejections) AND real Lean 4 (`by decide`, **16/16** kernel
+      theorems in `v142_p7_certcheck_lean_gate`).
+- [x] **P19 — Hartshorne Ch. I–III Primary Decomposition, Embedded Points, Curve Normalisation, Koszul Cohomology & Formal Completion (`core.schemes_primary_graded`):**
+      Constructive colon-stabilisation & irredundant primary decomposition
+      verification over $\mathbb{Q}[x,y]$ separating minimal from embedded primes
+      ($\langle x^2, xy\rangle = \langle x\rangle \cap \langle x^2, y\rangle$
+      and non-unique $\langle x\rangle \cap \langle x^2, xy, y^2\rangle$), plus
+      exact Sturmfels monomial primary decomposition in $\mathbb{Q}[x,y,z]$;
+      parametric curve normalisation & conductor $\delta$-invariant ($p_a = p_g + \delta$)
+      for nodal cubic, cuspidal cubic, and ramphoid cusp; graded Koszul complete
+      intersection cohomology $h^*(\mathcal{O}_X(m))$, Hilbert polynomial
+      $P_X(m)$, and exact Serre duality (plane cubic, genus-4 $(2,3)\subset\mathbb{P}^3$,
+      $(2,2,2)$ K3 in $\mathbb{P}^5$, $(2,4)$ CY3 in $\mathbb{P}^5$); exact
+      formal completion $\mathbb{Q}[[x]]/(x^8)$ splitting the Zariski-irreducible
+      nodal cubic into two analytic branches $y = \pm x\sqrt{1+x}$; plus
+      `primary_decomp_embedded_point` and `graded_koszul_hilbert_cohomology`
+      certificates verified in Python `certcheck` (18/18 tamper rejections) AND
+      real Lean 4 (`by decide`, **18/18** kernel theorems in
+      `v142_p7_certcheck_lean_gate`).
+- [x] **P20 — Non-Finite Topos Sheafification, Lawvere–Tierney Modalities, Étale Kummer vs Zariski & Galois Descent (`core.topos_classifying_etale`):**
+      Constructive two-step Grothendieck sheafification $P \to P^+ \to P^{++}$
+      (collapsing non-separated phantom empty-cover sections then gluing locally
+      constant matching families with idempotence $(P^{++})^+ = P^{++}$); exact
+      Heyting frame adjunction & all 3 Lawvere–Tierney modality axioms on
+      non-Boolean frames (Sierpiński $\Omega_3$ and split-line
+      $\Omega(\mathbb{R}\setminus\{0\})$), proving double-negation Booleanization
+      $\Omega_{\neg\neg}$ alongside open/closed modalities; exact Laurent ring
+      $\mathbb{Q}[x,x^{-1}]$ & étale Kummer cover $B=A[t]/(t^2-x)$ proving
+      Zariski non-existence ($2\deg f \neq 2\deg g+1$) vs standard-étale
+      Jacobian invertibility $(2t)(\frac{1}{2}x^{-1}t)=1$ and faithfully flat
+      $\mathbb{Z}/2\mathbb{Z}$ Galois descent $B^{\mathbb{Z}/2}=A$; geometric
+      morphism $f^* \dashv f_*$ finite-limit & adjunction verifier; plus
+      `etale_kummer_vs_zariski_descent` and `lawvere_tierney_heyting_axioms`
+      certificates verified in Python `certcheck` (20/20 tamper rejections) AND
+      real Lean 4 (`by decide`, **20/20** kernel theorems in
+      `v142_p7_certcheck_lean_gate`).
+- [x] **P21 — Higher Topoi Gerbe 3-Cocycles, Classifying Stack $BG$ & $R(S_3)$, Serre Tor Intersection, 2D TQFT Frobenius Algebras & Elliptic CY4 F-Theory Laboratory (`core.higher_tqft_elliptic_cy4`):**
+      Constructive group 3-cocycle / Postnikov 2-type $k$-invariant $\alpha(a,b,c)=abc\bmod 2$
+      with exhaustive proof $\delta^3\alpha=0$ and $\alpha \neq \delta^2\beta$
+      for all 16 2-cochains ($[\alpha]\neq 0\in H^3(B\mathbb{Z}/2;\mathbb{Z}/2)$);
+      classifying stack $BG$ vs coarse point via groupoid cardinality $\chi_{\text{orb}}(BG)=1/|G|$
+      and exact $R(S_3)$ Schur orthogonality / Burnside / Clebsch–Gordan
+      $V\otimes V=1\oplus\varepsilon\oplus V$; Serre Tor derived self-intersection
+      & excess-intersection cancellation; 2D TQFT commutative Frobenius algebras
+      with exact handle operator $H=\mu\circ\Delta$ and genus-$g$ partition
+      functions (Khovanov $H^*(\mathbb{C}P^1)$, abelian Dijkgraaf–Witten
+      $\mathbb{Z}/3$, non-abelian Dijkgraaf–Witten centre $Z(\mathbb{Q}[S_3])$
+      matching Mednykh $Z=(1/6, 3, 81, 2673)$); complete Kodaira–Tate ADE
+      singular fiber table ($I_0..II^*$, $SU(5)/SO(8)/E_6/E_7/E_8$, non-minimal
+      $(4,6,12)$ rejection) and smooth elliptic CY4 F-theory invariants
+      $\chi_{\text{top}}=12 c_1 c_2 + 360 c_1^3$, $D3$-tadpole $\chi/24$, and
+      Hodge numbers across $\mathbb{P}^3$, $(\mathbb{P}^1)^3$, $\mathbb{P}^2\times\mathbb{P}^1$,
+      and cubic 3-fold $V_3$; plus `tqft_frobenius_partition` and
+      `elliptic_cy4_kodaira_tadpole` certificates verified in Python `certcheck`
+      (22/22 tamper rejections) AND real Lean 4 (`by decide`, **22/22** kernel
+      theorems in `v142_p7_certcheck_lean_gate`).
+- [x] **ADR-0067 Phase 2/4 Executable MIR Expansion (Zero-LLVM ISO C11 AOT + ESKB VM Parity):**
+      Extended `inc/eshkol/mir/{mir.h,mir_abi.h}`, `lib/hir/hir_elaborator.cpp`,
+      `lib/mir/{hir_lower_mir,mir_verifier,mir_lower_c11,mir_lower_eskb}.cpp`,
+      and `exe/eshkol-portable.cpp` with cons-pairs/lists (`cons`, `car`, `cdr`,
+      `list`, `null?`, `pair?`), optional-radix `(string->number s [radix])`
+      (fixing trailing-NUL string elaboration in `hir_elaborator.cpp`), first-class
+      closures with O(1)-stack `TailCallIndirect` trampoline (100k-deep indirect
+      tail-call ping-pong in zero-LLVM ISO C11 and ESKB VM), **compile-time
+      source-to-source reverse-mode AD (tape-free VJP)** for `gradient`
+      ($O(|E|)$ single forward + single backward sweep in unboxed `F64` SSA with
+      `let`-DAG sharing and zero runtime tape), the complete 8-operator vector
+      calculus suite (`derivative`, `gradient`, `directional-derivative`,
+      `jacobian`, `hessian`, `laplacian`, `divergence`, `curl` — including exact
+      2nd-order hyper-dual AD and differentiable `tanh`/`expt`), neural
+      `MirOp::TensorKernel` ops (`vdot`, `softmax`, `matmul`, `rmsnorm`, `silu`,
+      `vadd`, `vmul`, `vscale`), ESKB VM vector opcodes
+      (`OP_VEC_CREATE`/`REF`/`SET`/`LEN` + `kNativeMakeVector`), first-class
+      `eshkol-run --emit-mir` / `--emit-c11` and `eshkol-portable --compile-c11`
+      / `--mir-run`, full ESKB VM bytecode parity for all 8 neural
+      `MirOp::TensorKernel` ops with zero new VM opcodes, and both a 200-step
+      gradient-descent optimizer and a 9-parameter 2-layer XOR neural network
+      trained end-to-end via O(1)-sweep reverse-mode AD running identically to
+      `< 1e-11` in zero-LLVM ISO C11 AOT and ESKB VM (`mir_c11_differential_test`).
+
+---
+
+## v1.4.3 — exact numerics, certified commutative algebra & non-finite topos core - PLANNED
+
+Scope (`docs/RELEASE_LADDER.md` + Geometry/Topology/Topos **P2/P3**): exact-value
+and enclosure oracles, directed rounding, bignum/rational lifetime, certified
+module/scheme algebra over arbitrary quotient rings, and the non-finite topos
+and locale engine.
+
+- [ ] Exact numeric-tower coverage, directed rounding, independently checked
+      enclosures, and bignum/rational lifetime verification across all engines
+- [ ] **P2 — Certified Commutative Algebra & Schemes (`core.module`, `core.scheme`, `core.groebner`):**
+      Module presentations and morphisms over polynomial quotient rings
+      $k[x_1,\dots,x_n]/I$ (extending `core.homological.complex` beyond
+      $\mathbb{Z}/\mathbb{Q}/\mathbb{F}_p$); syzygies for arbitrary input
+      presentations with change-of-generators transformation witnesses; module
+      localisation $M_f$ with explicit zero-divisor witnesses $f^k(f^b m - f^a n)=0$;
+      Kähler differentials $\Omega_{A/k}$ capturing nodal/cusp torsion; affine
+      scheme gluing with triple-overlap cocycle verification; relative `Proj`,
+      graded modules, and optional independent Macaulay2/Singular validation
+      oracles (never runtime dependencies).
+- [ ] **P3 — Non-Finite Topos & Locale Engine (`core.topos`, `core.locale`):** Generalise `core.sheaf.site`, `core.topos`, and `core.topos.morphism` onto the P0 site protocol (retaining finite `core.topos` as exact regression oracle). Implement coherent locales / frame presentations (`core.locale`: finite meets, symbolic infinite joins, nuclei, locale morphisms without point enumeration), constructive sheafification/gluing witnesses, and non-Boolean symbolic Kripke–Joyal forcing distinguishing unresolved search (`'unknown`) from internal falsity ($\neg\varphi$).
+
+---
+
+## v1.4.4 — portable execution, coherent cohomology & deep sites - PLANNED
+
+Scope (`docs/RELEASE_LADDER.md` + Geometry/Topology/Topos **P4/P5**): cross-engine
+parity, checkpoint round trips & atomic recovery, reproducible packages, coherent
+sheaf cohomology, étale/fppf sites, classifying toposes, and stacks.
+
+- [ ] Cross-engine parity, checkpoint round trips and atomic recovery,
+      reproducible package/install/upgrade qualification, and resource-ownership baselines
+- [ ] **P4 — Coherent Sheaf Cohomology, Curves & Surfaces:** Graded free resolutions and Čech-vs-resolution cross-checks for $\mathbb{P}^n$, plane cubics, and quartic K3 surfaces. Serre duality residue pairings. $\operatorname{Ext}/\operatorname{Tor}$ sheaves. Higher direct images $R^i f_*$, flat base change and semicontinuity witnesses. Hidden-extension recovery in spectral sequences ($\mathbb{Z}/4$ vs $\mathbb{Z}/2 \oplus \mathbb{Z}/2$). Curve Riemann–Roch $L(D)$, Hurwitz ramification, elliptic curves and isogenies, surface intersection lattices, blowups ($E^2 = -1$), cubic-surface 27 lines, and Chow rings.
+- [ ] **P5 — Étale/fppf Sites, Classifying Toposes, Stacks & Arithmetic:**
+      Certified standard étale covers (e.g. $\mathbb{Q}[t,t^{-1},u]/(u^2-t)$
+      contrasted with Zariski non-existence of $\sqrt{t}$ over $\mathbb{Q}(t)$),
+      faithfully flat descent, syntactic sites for coherent/regular geometric
+      theories, quotient groupoids and stacks $BG$ preserving inertia, and
+      finite-field arithmetic / Frobenius zeta counts.
+- [ ] **P6/P7 (staged across v1.4.5+ / v1.5+):** higher categories, truncated
+      $\infty$-topoi & hypercovers (extending `core.effective`, `core.simplicial`,
+      and `core.higher_algebra`), derived fiber products & cotangent complexes
+      ($L_{A/K}$ degree $0$ + degree $-1$ obstruction homology), $K_0$ vs actual
+      derived sheaf detectors, 2D Frobenius / Dijkgraaf–Witten finite TQFTs,
+      and independent formal kernel replay (`core.certificate` + ADR-0047 Lean 4 / Agda / Rocq).
+- [ ] **P8–P10+ (Beyond the Blueprint — Research-Grade Self-Verifying Mathematics & Differentiable Unification):**
+      - **P8 — Elliptic Calabi–Yau & Modular Arithmetic Lab:** exact quasi-modular
+        forms ($E_2, E_4, E_6, \Delta$, $\sigma_1/\sigma_3$ divisor counts),
+        Tate's algorithm for Kodaira singular fibers ($I_n, II, III, IV, I_n^*, IV^*, III^*, II^*$),
+        elliptic fibration discriminant/j-invariant classification, and actual
+        derived torsion-sheaf vs numerical Hodge detectors.
+      - **P9 — Condensed/Solid Algebra & Synthetic Differential Geometry Unification:**
+        locally effective profinite/solid module presentations extending
+        `core.sheaf.condensed`, exact Kähler-to-Taylor-tower AD bridges uniting
+        scheme-theoretic jet functors (`make-jets`) with native arbitrary-order AD
+        and covariant geometric chart transformations.
+      - **P10+ — Self-Checking Mathematical Discovery & Post-LLVM Silicon Engine:**
+        ADR-0067 Executable MIR + LLVM-free core/quickened VM + C11 AOT +
+        `v1.4.5-accelerate` XLA/TPU lattice kernels powering `Noesis` conjecture
+        synthesis whose proposals are 100% independently verified by pure-Eshkol
+        certificate checkers and Lean 4 kernel replay (`tools/certcheck/`).
 
 ---
 
 ## v1.4.5-accelerate — the device runtime (date: joint rebaseline required) - PLANNED
 
-Accelerator development may proceed in parallel with other work, but
-**publication order is mandatory: v1.4.0 → v1.4.1 → v1.4.5 → v1.5.0**.
-The previous Q1 2027 v1.4.5 target conflicts with the previous Dec 5, 2026
-v1.5.0 target. Both release windows need a joint rebaseline. v1.5.0 slides if
-v1.4.5's device gates are not ready; v1.4.5 does not publish after v1.5.0.
+Accelerator development may proceed in parallel with other work, but **publication order is mandatory: v1.4.0 → v1.4.1 → v1.4.5 → v1.5.0**. The previous Q1 2027 v1.4.5 target conflicts with the previous Dec 5, 2026 v1.5.0 target. Both release windows need a joint rebaseline. v1.5.0 slides if v1.4.5's device gates are not ready. v1.4.5 does not publish after v1.5.0.
 
 **Focus:** The XLA backend reaches real accelerator silicon. Training as well
 as inference for the geometric language model runs on TPU through Eshkol's own
 PJRT client, and the whole language, not a tensor subset, compiles against it.
 
-This is the build item that earns the v1.1-accelerate XLA claims on an
-accelerator: the compile pipeline existed, the device runtime did not. The
-program is nine planned gated stages. `scripts/run_xla_gate.sh` and the named
-`xla-tpu-ready` oracle are not present at the checked snapshot; implement and
-bind a producer/trace for every stage before claiming gate coverage. ICC must
-grade the stages in dependency order. The prior v1.4.5 and v1.5.0 dates are
-under joint rebaseline.
+This is the build item that earns the v1.1-accelerate XLA claims on an accelerator: the compile pipeline existed, the device runtime did not. The program is nine planned gated stages. `scripts/run_xla_gate.sh` and the named `xla-tpu-ready` oracle are not present at the checked snapshot. Implement and bind a producer/trace for every stage before claiming gate coverage. ICC must grade the stages in dependency order. The prior v1.4.5 and v1.5.0 dates are under joint rebaseline.
 
 - [ ] S0 build baseline: `ESHKOL_XLA_ENABLED` build against StableHLO's pinned
       LLVM, verifier-clean standard library, baseline recorded
@@ -1145,13 +1296,44 @@ under joint rebaseline.
       StableHLO's pinned LLVM while the ordinary lanes keep their range, one
       compatibility layer, never a migration
 
+### GeoRefine Focal v1/v2, Swarms & MARL Accelerator Requirements (2026-12-29)
+
+Integrated from the GeoRefine / Selenite-Focal (`attention`) hardware spec so
+Selenite-Focal 27B (`v1` 7.74 GiB / `v2` ~5.0–5.5 GiB) executes whole-chip on
+TPU `v6e` (32 GB HBM) and XLA GPUs for offline evolutionary swarms, GRPO/RLOO
+MARL, and qLLM distillation without PyTorch/JAX glue:
+
+- [ ] **P0 — Tile-fused lattice-quantised matmul (forward + frozen-weight transpose backward):**
+      StableHLO / XLA (and TPU Mosaic/Pallas custom-call) lowering for Focal v1
+      ($E_8$ 12/13/14-bit + 2-stage residuals) and Focal v2 ($\Lambda_{24}$ Leech /
+      LLVQ 24-D + sparse salient residual) feeding the MXU (`BF16`/`FP8` with FP32
+      accumulation) with **zero** dense `(M, K)` HBM weight materialisation
+      (`rel_l2 < 1e-3` vs FP32 reference), including tiled transpose unpack-GEMM
+      (`dL/dX = dL/dY @ W_packed`) for frozen-backbone LoRA training.
+- [ ] **P0 — Fused Kronecker FWHT, static-bucketed GDN scan/step & chunked vocab log-prob:**
+      Native $O(N \log N)$ Kronecker Walsh-Hadamard lowering ($N \in \{256, 512, 5120, 17408\}$),
+      AOT-cached static batch/context buckets (`B ∈ {1, 8, 16, 32, 64, 128}`,
+      `2k..64k`), fused Gated DeltaNet chunkwise prefill scan + recurrent decode
+      step, compressed `embed_tokens` row-gather, and chunked `lm_head`
+      selected-token log-prob reduction (fitting 1× `v6e` 32 GB chip at `B=32, 16k`).
+- [ ] **P1 — Heterogeneous Multi-LoRA & zero-VRAM reference KL toggle:**
+      Single compiled XLA graph applying one shared `W_packed` base GEMM across a
+      batch plus segmented unrotated-input LoRA (`Y_i = W_packed(R X_i) + B_{r_i}(A_{r_i} X_i)`)
+      indexed by `role_id[B]`, with `role_scale = 0.0` toggle for zero-VRAM
+      `π_ref = π_Focal` KL computation.
+- [ ] **P1 — Shared-prefix GQA, GDN state fork/rollback & ICI LoRA AllReduce:**
+      Two-stage log-sum-exp shared-prefix GQA attention, explicit GDN recurrent
+      state snapshot/fork/rollback buffers (`S_fork -> S_child[0..k-1]`), exact
+      post-temperature/top-p behaviour-policy log-prob capture, and zero-TP
+      data-parallel replicas with optical ICI `all_reduce`/`all_gather` strictly
+      over the 25–80 MB LoRA adapters across `v6e-8`/`v6e-32`/`v6e-64` slices.
+
+
 ---
 
 ## v1.5.0-intelligence (date: conditional on v1.4.5 publication) - PLANNED
 
-**Focus:** The full neuro-symbolic logic system — neural and symbolic
-computation flow bidirectionally, and the DBSP incremental-dataflow spine
-starts here and runs to v2.0.
+**Focus:** The full neuro-symbolic logic system: neural and symbolic computation flow bidirectionally, and the DBSP incremental-dataflow spine starts here and runs to v2.0.
 
 Informed by the [Neuro-Symbolic Architecture](docs/future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md).
 
@@ -1211,8 +1393,7 @@ to joint rebaseline with the former Q1 2027 v1.4.5 window; the v1.5.0 date
 slides if v1.4.5 device gates are incomplete. ADR-0017 assigns the first
 SBLC slice to v1.4.0; `scripts/run_sblc_gate.sh` is its gate.
 
-Note: the arbitrary-order AD substrate this section used to stage here
-(P5/P7/P9/P10) shipped complete in v1.3.0-evolve, ahead of this plan — see
+Note: the arbitrary-order AD substrate this section used to stage here (P5/P7/P9/P10) shipped complete in v1.3.0-evolve, ahead of this plan. See
 [Completed Automatic Differentiation](#completed-automatic-differentiation)
 above.
 
@@ -1276,7 +1457,7 @@ complete in v1.3.0-evolve.
       engines are in Noesis and their upstreaming is proposed in ADR-0052
 - [x] Type-directed synthesis holes (`??` syntax — compiler searches for well-typed completions;
       [synthesis-holes.md](docs/reference/language/synthesis-holes.md), ADR-0052)
-- [x] Graph Neural Networks (message passing, neighborhood aggregation, graph attention;
+- [x] Graph Neural Networks (message passing, neighbourhood aggregation, graph attention;
       `ml.gnn` on `ml.autograd`, exact reverse-mode gradients, [gnn.md](docs/reference/stdlib/gnn.md))
 - [x] Synthesis from input-output examples (inductive programming; `core.synthesis`: enumeration
       with observational equivalence, FlashFill and map/filter deduction, 42/42 benchmark tasks
@@ -1323,17 +1504,14 @@ Informed by the [Multimedia System Architecture](docs/future/MULTIMEDIA_SYSTEM_A
 - [x] Embedded cross-compilation: Cortex-M4, AArch64, RV32IMAC and RV64GC bare metal with a freestanding runtime subset ([EMBEDDED_TARGETS.md](docs/platform/EMBEDDED_TARGETS.md))
 - [ ] `core.memory` as a Z-set; resident recurrent AD
 
-Multi-GPU / multi-node dispatch is no longer gated behind "demonstrated
-demand" here — it is W6's ladder (Tier 1 PJRT/XLA multi-device lands at
-v1.4.0; GSPMD multi-host at v1.6.x). This section keeps only the
-single-machine platform surface.
+Multi-GPU and multi-node dispatch is no longer gated behind "demonstrated demand" here. It is W6's ladder. Tier 1 PJRT/XLA multi-device lands at v1.4.0, and GSPMD multi-host at v1.6.x. This section keeps only the single-machine platform surface.
 
 ---
 
 ## v1.8.1 (target: Q1 2028) - PLANNED
 
 - [ ] Resident-agent circuit pilot
-- [ ] Closed-world whole-program optimization (ADR-0007 Phase 3)
+- [ ] Closed-world whole-program optimisation (ADR-0007 Phase 3)
 - [ ] W6 distributed: fault tolerance / elasticity (checkpoint/restart
       pulled forward from what was v1.9.1 below)
 
@@ -1346,7 +1524,7 @@ single-machine platform surface.
 - [x] Full dependent type enforcement (compile-time errors, not just warnings) — ADR-0042:
       the checking direction of bidirectional checking (lambdas, applications, `let`, `define`,
       `(: name type)` declarations, `the`), Pi and Sigma types, universe levels, length-indexed
-      vectors and `define-type` families, definitional equality by normalization; a failed
+      vectors and `define-type` families, definitional equality by normalisation; a failed
       dependent obligation is a compile-time error in every mode, `--types=strict` makes every
       type error one; the bytecode VM refuses the same programs. Runtime checks of indices not
       known statically: Planned for v1.9.1
@@ -1395,7 +1573,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
       corrected 2026-08-25 from "no-cloning enforced at compile time": a clone
       printed `[WARN]`, exited 0 and wrote a runnable binary). **Made a real
       compile-time error in v1.3.5:** a linearity violation now stops code
-      generation, exits nonzero and writes no artifact in the DEFAULT mode, not
+      generation, exits nonzero and writes no artefact in the DEFAULT mode, not
       only under `--strict-types`; `--unsafe` remains the documented bypass.
       Enforcement is a worst-case-path analysis of the binder's own body
       (`TypeChecker::analyzeLinearUses`), covering `define`/`lambda` parameters
@@ -1436,7 +1614,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 ### Quantum Operations
 - [x] Gate primitives: H, CNOT, Rz, T, S, SWAP, Toffoli, arbitrary unitaries - SHIPPED in v1.3.3-evolve
 - [x] Measurement with classical outcome - SHIPPED in v1.3.3-evolve
-- [x] Circuit compilation and optimization (gate fusion, qubit mapping) - BUILT
+- [x] Circuit compilation and optimisation (gate fusion, qubit mapping) - BUILT
       for v2.0-starlight (ADR-0048): fusion, commutation cancellation, phase
       folding, ZX resynthesis through `core.monoidal.zx`, SABRE routing, exact
       equivalence over Q(zeta_m), lowering to Moonlab
@@ -1447,7 +1625,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 - [x] Quantum Approximate Optimization Algorithm (QAOA) - BUILT for
       v2.0-starlight (ADR-0048): MaxCut and weighted MaxCut, exact AD gradients,
       p=1 closed forms, Moonlab evaluation with Moonlab's exact adjoint gradient
-- [x] Quantum machine learning (parameterized circuits with AD) - SHIPPED in v1.3.3-evolve
+- [x] Quantum machine learning (parameterised circuits with AD) - SHIPPED in v1.3.3-evolve
 - [x] Integration with Moonlab quantum simulator - SHIPPED in v1.3.3-evolve; pinned to Moonlab v1.2.0 in v1.3.4-evolve
 
 ### Performance gates (W3 endpoint)
@@ -1463,7 +1641,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 ### Formal Verification
 - [ ] Integration with proof assistants (Lean) for certified compilation —
       the Lean kernel export re-checks the compiler on the normative
-      corpus, and "HoTT-inspired" is retired as a claim in favor of this
+      corpus, and "HoTT-inspired" is retired as a claim in favour of this
       concrete, checkable one (ADR-0004)
   - [x] First stage on the data side (ADR-0047): the decidable finite facts
         of certificates (determinants, ranks, Smith forms with unimodular
@@ -1489,8 +1667,8 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 | **v1.3.1 → v1.3.4-evolve** | Jul-Aug 2026 | Evolve | **SHIPPED 2026-08-19** (tag `v1.3.4-evolve`, commit `694c3179`). v1.3.1: flat memory for resident/daemon loops, iterative reader. v1.3.2: thread-safe regions, deeper evacuation. v1.3.3: opt-in differentiable quantum computing (Moonlab VQE/CHSH), ML-KEM post-quantum crypto, `core.dbsp` incremental dataflow, 100% executable language coverage. v1.3.4: automatic per-iteration reclamation matching explicit regions (ESH-0214e), race-free `parallel-map`, exact gradients through every callable form on the LLVM backend (the bytecode VM's `divergence`/`curl` were still central-difference FD at the v1.3.4 cut; converted to exact forward duals in v1.3.5-evolve by #487), shortest-round-trip float printing, checked `(the <type> expr)` ascription + predicate narrowing, linear `Qubit`, high-precision numerics (Ozaki-II exact/fast GEMM, mixed-precision `linear-solve`, `i128`), Moonlab v1.2.0 (QGT/QNG), full hosted-VM tensor-matmul parity. Plus the consumer-hardening correctness wave: fatal compile diagnostics, tag-decided exactness on both engines, exact-point differentiation, same-unit `define-library` on all three back ends, a real `--shared-lib` (#377), the portable event loop, the fixed-point/`i128` accumulation engine, region handles, **the qLLM bridge implementation (#386/#392 — the completion the v1.1 line above claimed early)**, and embedding/Fréchet-mean backward passes. **Release gates** (RELEASE_NOTES.md, measured on the release cut): aggregate suite 45/45 suites / 770 tests; CTest 190/190 (remeasured 2026-08-25 against `4bf871a0`, `evidence/audit/07_ctest.log`; corrects the stale 183/183 figure); executable language coverage 1,106/1,106 (100.0%, canonical count — corrects the stale 1,091/1,091 figure, conformity audit item d3); SICP full-book gate 88/88; reference-Scheme differential 34/34 AGREE vs. chibi-scheme 0.12.0; VM parity differential 188/188 (remeasured 2026-08-25, `evidence/audit/06_vm_parity.log`; corrects "184/184", the corpus-differential count, not the full manifest) over a 956-row manifest (581/331/44) plus 328 further names in `tests/vm_parity/SURFACE_BASELINE.tsv` outside that ledger; qLLM oracle gate 10/10; ICC readiness 100, verdict `ready` |
 | **v1.3.5-evolve** | 2026-09-22 | Consolidation | **SHIPPED 2026-09-22** (tag `v1.3.5-evolve`). A parser with no recursion budget (16,000 levels on an 8 MiB stack, explicit continuation stack through parse, type check and codegen); dense tensor autodiff executing end to end (SW-48); `tensor-apply` calling the callable rather than a builtin name; the bytecode VM reclaiming memory under `with-region` (VM OALR Stage-1 evacuator, #461); multi-shot continuations on all three engines (#491); certified enclosures; one constant-curvature geometry implementation (#498, #499); validated ESKM v1 model I/O with atomic publication; compiler assurance measured against deliberate mutations; the exact tower and `core.exact_linalg`; every callable builtin first-class on both engines; EREPL v1; LLVM 18-24. CTest, parity and coverage are measured at the tagged commit and recorded in the release notes. |
 | **v1.3.6-evolve** | 2026-10-19 | Evolve | **SHIPPED 2026-10-19** (tag `v1.3.6-evolve`). The 46 mathematics examples documented with the scope of each result (#742); certified mixed exact/inexact intervals (#727); AOT loop RSS for the confirmed shapes (#729); the package contract documented (embedding SDK stays v1.4.1); checked allocation failures (#721); ESKM v2 as a gated experiment (#722); exact browser numerics (#744); UTF-8-complete hashing and reusable output-string ports (#748); on-demand cuBLAS (#740); measurement-bound publication. See [the reconciled release ladder](docs/RELEASE_LADDER.md). |
-| **v1.4.0-connection** | 2026-12-13 | Systems profile | **PREPARED FOR PUBLICATION 2026-12-13.** O(1) event-loop scaling, TCP/UDP/TLS resource leases, Unix sockets, HTTP/WebSocket, bounded native HTTP SSE streaming, linear resource types (`--strict-resources`), Darwin Seatbelt and Linux seccomp/Landlock subprocess sandboxing, deterministic socket collectives, arbitrary-depth nested differentiation (ADR-0057), unified curvature chart (ADR-0018), finite decidable mathematics (`core.sheaf`/`topos`/`ring`/`category`), Verificatum ADR-0061 proof replay, Metal FP64 crossover dispatch, zero-waiver VM parity (`1,007/1,007 vm-supported`), lazy-bitcode JIT optimization, adversarial security hardening, and shared-library tail-transfer export ordering (#845, #956). |
-| **v1.4.1** | 2026-11-06 (prior target; review at joint rebaseline) | ABI | OALR ABI v2 Phase B, ADR-0012 object-ABI stages 3-6, PGO training workload, `vm_run.c` and `bignum.cpp` decomposition |
+| **v1.4.0-connection** | 2026-12-16 | Systems profile | **SHIPPED 2026-12-16** (`c0a9b9933`). O(1) event-loop scaling, TCP/UDP/TLS resource leases, Unix sockets, HTTP/WebSocket, bounded native HTTP SSE streaming, linear resource types (`--strict-resources`), Darwin Seatbelt and Linux seccomp/Landlock subprocess sandboxing, deterministic socket collectives, arbitrary-depth nested differentiation (ADR-0057), unified curvature chart (ADR-0018), finite decidable mathematics (`core.sheaf`/`topos`/`ring`/`category`), Verificatum ADR-0061 proof replay, Metal FP64 crossover dispatch, zero-waiver VM parity (`1,007/1,007 vm-supported`), lazy-bitcode JIT optimization, adversarial security hardening, and shared-library tail-transfer export ordering (#845, #956). |
+| **v1.4.1-connection** | 2026-12-23 | ABI, SDK & MIR | **PREPARED FOR PUBLICATION 2026-12-23** (`tests/coverage/release_record.json`). OALR ABI v2 default (`ADR-0012` Stages 0–6), packaged Embedding SDK (`Eshkol::ffi`), 300k-hop VM portable tail transfer, `Eshkol-Core` HIR (`ADR-0066`), Executable MIR & zero-LLVM ISO C11 AOT (`ADR-0067`), introspective offline CLI/REPL documentation, `vm_run.c`/`bignum.cpp`/`CMakeLists.txt` modularization, PGO training harness, and F4/FGLM Gröbner extensions. |
 | **v1.4.5-accelerate** | Joint rebaseline required (old target Q1 2027) | Device runtime | Nine XLA stages through accelerator training/inference; publish before v1.5.0; not shipped |
 | **v1.5.0-intelligence** | Conditional; joint rebaseline required (old target 2026-12-05) | Intelligence | `core.dbsp` GA, native PGO, Noesis M2 surface, symbol embeddings, differentiable logic, LSTM/GRU; W6 Tier-1 data-parallel + Tier-2 native-mesh bit-identity gate *(high-order AD P5/P7/P9/P10 already delivered in v1.3.0-evolve, ahead of schedule)* |
 | **v1.5.1** | Q1 2027 (prior target) | — | DBSP circuits, resident A/B sessions, doc-truth gate becomes release-blocking |
@@ -1529,7 +1707,8 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 ### Core Compiler
 - [x] Parser - Complete
 - [x] Type Checker - Complete
-- [x] LLVM Backend - Complete (46,973 lines, `wc -l lib/backend/llvm_codegen.cpp`, measured on the v1.3.5-evolve cut; previously 42,993 on 2026-08-25 and "34,928" before that, conformity audit item a8)
+- [x] LLVM Backend - Complete (61 `*codegen*.cpp` modules totalling 114,699 lines; `lib/backend/llvm_codegen.cpp` decomposed to 1,096 lines from its historical v1.3.5 monolith)
+- [x] Zero-LLVM HIR & Executable MIR - Complete (`lib/hir/` 42,792 lines across 17 files; `lib/mir/` 4,888 lines across 5 files lowering to ISO C11 AOT and ESKB bytecode)
 - [x] Module System - Complete
 - [x] Macro System - Complete
 
@@ -1553,7 +1732,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 - [x] Core Functions (60+ list ops, 30+ string utils) - Complete
 - [x] Math Library (linear algebra, statistics, ODE solvers) - Complete
 - [x] Signal Processing (FFT, filters, window functions) - Complete
-- [x] ML Library (optimizers, activations, normalization) - Complete
+- [x] ML Library (optimisers, activations, normalisation) - Complete
 - [x] Web Platform (80+ DOM API functions, WASM target) - Complete
 - [x] JSON/CSV/Base64 Support - Complete
 
@@ -1568,7 +1747,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 ### v1.1-accelerate (Complete)
 - [x] XLA Backend (StableHLO/MLIR + LLVM-direct) - Complete
 - [x] GPU Acceleration (Metal SF64 + CUDA cuBLAS) - Complete
-- [x] SIMD Vectorization (SSE/AVX/NEON) - Complete
+- [x] SIMD Vectorisation (SSE/AVX/NEON) - Complete
 - [x] Parallel Primitives (work-stealing thread pool) - Complete
 - [x] Exact Arithmetic (bignums + rationals + complex) - Complete
 - [x] Consciousness Engine (logic, inference, workspace — 22 builtins) - Complete
@@ -1589,7 +1768,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 - [x] Mobile-responsive website + browser REPL error display - Complete
 
 ### Planned (v1.3.5+)
-- [x] Model Serialization + Python Bindings — v1.2 (shipped)
+- [x] Model Serialisation + Python Bindings — v1.2 (shipped)
 - [x] R7RS Library System + String Interpolation + arbitrary-order AD — v1.3.0-evolve (shipped)
 - [x] VM region evacuator (with-region reclaims on the bytecode VM) — v1.3.5 (shipped, #461)
 - [x] Networking + Linear Resource Types — v1.4.0-connection (shipped)
@@ -1608,9 +1787,9 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
 ## Research Directions
 
 **Active Research:**
-- Polyhedral optimization for nested tensor loops
+- Polyhedral optimisation for nested tensor loops
 - Linear type systems for hardware resources — shipped for `Qubit` in
-  v1.3.4-evolve and generalized to sockets/TLS/file handles (`--strict-resources`)
+  v1.3.4-evolve and generalised to sockets/TLS/file handles (`--strict-resources`)
   in v1.4.0-connection
 - Neuro-symbolic bridging — differentiable symbolic operations (v1.5.0)
 - Effect systems for purity tracking and algebraic effects (v1.9.0/v2.0)
@@ -1620,7 +1799,7 @@ Leverages OALR linear types (no-cloning theorem) and AD (variational circuits).
   parity chase against it
 
 **Exploratory Research:**
-- Quantum machine learning — AD through parameterized quantum circuits
+- Quantum machine learning — AD through parameterised quantum circuits
 - Probabilistic programming with exact inference via factor graphs
 - Formal verification of automatic differentiation correctness
 - Hardware-software co-design for quantum-classical hybrid systems
@@ -1656,7 +1835,7 @@ We welcome contributions in all areas:
 
 **Core Development:**
 - Implement planned features
-- Optimize existing code
+- Optimise existing code
 - Fix bugs and issues
 - Improve test coverage
 
@@ -1682,32 +1861,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed contribution guidelines.
 
 ---
 
-*Last Updated: 2026-12-02 (v1.4.0-connection SHIPPED documentation pass —
-v1.3.6-evolve recorded as SHIPPED 2026-10-19, v1.4.0-connection RELEASE CANDIDATE 2026-12-11
-with all delivered systems, networking, WebGPU, recursive-AD, exact-tensor,
-mathematics, W6, zero-waiver VM parity, JIT speedup, and redteam hardening items
-marked complete on `master`. Previously 2026-10-09, v1.3.6-evolve documentation pass — the v1.3.6
-section records what the release contains, each item with its pull request,
-and its timeline row replaces the conditional scope; the README headline view
-follows the publication order v1.4.0 → v1.4.1 → v1.4.5 → v1.5.0. Previously
-2026-09-28, release ladder reconciliation — v1.3.6 conditional
-scope, ADR-0000 attainment corrected to 2/14 + 1 partial, ADR-0012 remaining
-Stages 3-6, v1.4.5 publication before v1.5.0 with joint rebaseline, branch
-portfolio findings and gate/ICC gaps recorded. The v1.3.5 source was internally
-released 2026-09-22 and publicly published 2026-09-27; its frozen verification
-record remains bound to its tagged commit. Previously 2026-09-22 (v1.3.5-evolve
-release — the v1.3.5 section rewritten against what the cut contains, its
-follow-up queue added, SW-48 recorded COMPLETE, and the 2026-09-10 ladder
-staging recorded. That staging put v1.4.5 after v1.5.0; it is superseded by
-the required publication order and joint rebaseline above. The DBSP spine was
-threaded v1.5 to v2.0. Previously 2026-08-28, v1.3.5-evolve release
-documentation audit — carried items named, ADR-0000 attainment remeasured
-against the tree, ADR-0012 staged migration added to v1.4.1. Previously
-2026-08-25, v1.3.5 documentation wave — re-dated ladder,
-six standing workstreams, distributed computing promoted to W6; plus the
-2026-08-25 conformity-audit resolution pass layered on top — ADR-0000
-cross-reference, engine-qualified AD/parity claims, remeasured gate
-numbers)*
+*Last Updated: 2027-01-01 (v1.4.1-connection PREPARED FOR PUBLICATION documentation pass. v1.4.0-connection recorded as SHIPPED 2026-12-16. v1.4.1-connection PREPARED FOR PUBLICATION 2026-12-23 with OALR ABI v2 default, packaged Embedding SDK, Executable MIR / zero-LLVM C11 AOT, `Eshkol-Core` HIR, introspective CLI docs, and the Open Mathematical Type System Programme `N01–N33` / `ADR-0068` / `ADR-0069` recorded alongside `ROADMAP.md` and `docs/design/MATH_TYPE_SYSTEM_PROGRAMME.md`. Previously 2026-12-02, v1.4.0-connection documentation pass, and 2026-10-09, v1.3.6-evolve documentation pass. The v1.3.6 section records what the release contains, each item with its pull request, and its timeline row replaces the conditional scope. The README headline view follows the publication order v1.4.0 → v1.4.1 → v1.4.5 → v1.5.0. Previously 2026-09-28, release ladder reconciliation. v1.3.6 conditional scope, ADR-0000 attainment corrected to 2/14 + 1 partial, ADR-0012 remaining Stages 3-6, v1.4.5 publication before v1.5.0 with joint rebaseline, branch portfolio findings and gate/ICC gaps recorded. The v1.3.5 source was internally released 2026-09-22 and publicly published 2026-09-27. Its frozen verification record remains bound to its tagged commit. Previously 2026-09-22 (v1.3.5-evolve release. The v1.3.5 section rewritten against what the cut contains, its follow-up queue added, SW-48 recorded COMPLETE, and the 2026-09-10 ladder staging recorded. That staging put v1.4.5 after v1.5.0; it is superseded by the required publication order and joint rebaseline above. The DBSP spine was threaded v1.5 to v2.0. Previously 2026-08-28, v1.3.5-evolve release documentation audit. Carried items named, ADR-0000 attainment remeasured against the tree, ADR-0012 staged migration added to v1.4.1. Previously 2026-08-25, v1.3.5 documentation wave. Re-dated ladder, six standing workstreams, distributed computing promoted to W6; plus the 2026-08-25 conformity-audit resolution pass layered on top. ADR-0000 cross-reference, engine-qualified AD/parity claims, remeasured gate numbers)*
 
 *The arbitrary-order automatic-differentiation (Taylor-tower) campaign — phases
 P0–P12, spanning core high-order AD, exact-coefficient and tensor-valued towers,
@@ -1719,4 +1873,4 @@ quantum/formal-verification (v2.0) arc, and its successor, the unified
 `differentiate` primitive (W1), is the v2.0 endpoint. See
 [`docs/AD_CAMPAIGN.md`](docs/AD_CAMPAIGN.md).*
 
-*Eshkol v1.1-accelerate is complete with 47/47 roadmap items delivered plus the v1.1.12 and v1.1.13 additions (production VM, web platform, browser AD, Windows ARM64, mobile site). The v1.3 line shipped through v1.3.5-evolve (2026-09-22) and v1.3.6-evolve (2026-10-19), and v1.4.0-connection is scheduled for 2026-12-11. Each release requires verification bound to its tagged commit. The roadmap progresses through data & deployment (v1.2-scale), language maturity (v1.3-evolve), consolidation (v1.3.5), networking & resources (v1.4.0-connection), the ABI & embedding SDK release (v1.4.1), accelerator device runtime (v1.4.5-accelerate), neuro-symbolic intelligence (v1.5.0-intelligence), symbolic reasoning (v1.6.0-reasoning), program synthesis (v1.7.0-synthesis), platform & hardware (v1.8.0-platform), advanced type theory (v1.9.0-types), and quantum computing with formal verification (v2.0-starlight). v1.4.5 must publish before v1.5.0; W6's development work proceeds in parallel, and publication order is fixed.*
+*Eshkol v1.1-accelerate is complete with 47/47 roadmap items delivered plus the v1.1.12 and v1.1.13 additions (production VM, web platform, browser AD, Windows ARM64, mobile site). The v1.3 line shipped through v1.3.5-evolve (2026-09-22) and v1.3.6-evolve (2026-10-19), and v1.4.0-connection is scheduled for 2026-12-11. Each release requires verification bound to its tagged commit. The roadmap progresses through data & deployment (v1.2-scale), language maturity (v1.3-evolve), consolidation (v1.3.5), networking & resources (v1.4.0-connection), the ABI & embedding SDK release (v1.4.1), accelerator device runtime (v1.4.5-accelerate), neuro-symbolic intelligence (v1.5.0-intelligence), symbolic reasoning (v1.6.0-reasoning), program synthesis (v1.7.0-synthesis), platform & hardware (v1.8.0-platform), advanced type theory (v1.9.0-types), and quantum computing with formal verification (v2.0-starlight). v1.4.5 must publish before v1.5.0. W6's development work proceeds in parallel, and publication order is fixed.*

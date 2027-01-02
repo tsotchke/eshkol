@@ -82,7 +82,7 @@ cmake .. && make -j8
 
 ### Optimization Levels (AOT and JIT)
 
-Optimization flags `-O0`, `-O1`, `-O2`, and `-O3` apply to both ahead-of-time compilation (`-o`) and in-memory JIT execution (`-r` / `-e`), running LLVM's `PassBuilder` optimization pipeline directly in `ReplJITContext`:
+Optimisation flags `-O0`, `-O1`, `-O2`, and `-O3` apply to both ahead-of-time compilation (`-o`) and in-memory JIT execution (`-r` / `-e`), running LLVM's `PassBuilder` optimisation pipeline directly in `ReplJITContext`:
 
 ```bash
 # Ahead-of-time build at -O3
@@ -185,7 +185,7 @@ Eshkol provides 1,144 built-in functions. They span arithmetic, math, strings, l
 
 **Arithmetic:** `+`, `-`, `*`, `/`, `abs`, `floor`, `ceiling`, `round`, `truncate`, `modulo`, `remainder`, `quotient`, `gcd`, `lcm`, `min`, `max`, `expt`, `exact->inexact`, `inexact->exact`
 
-**Math:** `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `log`, `log10`, `sqrt`, `pow`, `fl-next-up`, `fl-next-down` (directed rounding — the next representable double above / below its argument; the primitive beneath certified enclosures)
+**Math:** `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `log`, `log10`, `sqrt`, `pow`, `fl-next-up`, `fl-next-down` (directed rounding, the next representable double above or below its argument, the primitive beneath certified enclosures)
 
 **Comparison:** `<`, `>`, `=`, `<=`, `>=`, `eq?`, `eqv?`, `equal?`
 
@@ -268,10 +268,7 @@ Computation graph-based differentiation for multivariate functions:
 (hessian f (vector 1.0 1.0))  ;; -> #((2.0 0.0) (0.0 2.0))
 ```
 
-An inexact result with no fractional part prints with its decimal point, so
-the derivatives above, taken at inexact points, show as `6.0`, `8.0` and
-`2.0`. See [the numeric tower
-reference](reference/language/numeric-tower.md).
+An inexact result that has no fractional part prints with its decimal point. The derivatives above are taken at inexact points and they appear as `6.0`, `8.0` and `2.0`. See [the numeric tower reference](reference/language/numeric-tower.md).
 
 ### Vector Calculus Operators
 
@@ -318,10 +315,7 @@ numerics).
 ;; -> (1.64872 1.64872 0.824361 0.274787 0.0686967)
 ```
 
-Coefficients come back **exact** (arbitrary-precision integer/rational, not
-`double`) when `x` is exact and `f` only uses exact-preserving arithmetic
-(`+ - * /`, non-negative-integer `expt`) -- most autodiff systems only ever
-produce floating-point derivatives.
+Coefficients come back **exact** (arbitrary-precision integer/rational, not `double`) when `x` is exact and `f` only uses exact-preserving arithmetic (`+ - * /`, non-negative-integer `expt`). Most autodiff systems only ever produce floating-point derivatives.
 
 Beyond order and exactness, `core.ad.guw` recovers arbitrary-order mixed
 partial derivatives of a multivariate function:
@@ -337,9 +331,7 @@ partial derivatives of a multivariate function:
 (gradient-n f (vector 2.0 3.0) 3)
 ```
 
-And `core.ad.taylor_models` gives **validated** AD -- a Taylor polynomial
-paired with an interval remainder, so `tm-range`/`tm-eval` return an enclosure
-rather than a point estimate:
+And `core.ad.taylor_models` gives **validated** AD (a Taylor polynomial paired with an interval remainder) so `tm-range`/`tm-eval` return an enclosure rather than a point estimate:
 
 ```scheme
 (require core.ad.taylor_models)
@@ -348,15 +340,7 @@ rather than a point estimate:
 (tm-eval tm 0.05)  ;; -> (0.04997883333333298 . 0.049979500000000364)
 ```
 
-That family's remainder is **sampled**, so its enclosure is validated rather
-than proved. Beneath it sits a proof-backed layer reached from the same
-require -- `core.ad.rigorous_interval` and `core.ad.rigorous_taylor_models`,
-built on the directed-rounding builtins `fl-next-up` / `fl-next-down`, where
-every remainder is derived with an a-priori bound at each step and
-`tm-prove-bound` / `tm-prove-nonzero` answer `#t` only when the enclosure
-proves the claim. Use `tm-rigorous?` to tell which kind of model you are
-holding. See
-[reference/stdlib/certified-enclosures.md](reference/stdlib/certified-enclosures.md).
+That family's remainder is **sampled**, so its enclosure is validated rather than proved. Beneath it sits a proof-backed layer reached from the same require: `core.ad.rigorous_interval` and `core.ad.rigorous_taylor_models`, built on the directed-rounding builtins `fl-next-up` / `fl-next-down`, where every remainder is derived with an a-priori bound at each step and `tm-prove-bound` / `tm-prove-nonzero` answer `#t` only when the enclosure proves the claim. Use `tm-rigorous?` to tell which kind of model you are holding. See [reference/stdlib/certified-enclosures.md](reference/stdlib/certified-enclosures.md).
 
 ---
 
@@ -423,7 +407,7 @@ holding. See
 
 ## Exact Arithmetic
 
-Eshkol implements the full R7RS numeric tower with arbitrary-precision integers (bignums) and exact rational numbers. Exact arithmetic preserves precision through all operations -- no floating-point rounding errors -- and the native engine and the bytecode VM answer identically across the whole tower, bignum-backed rationals included.
+Eshkol implements the full R7RS numeric tower with arbitrary-precision integers (bignums) and exact rational numbers. Exact arithmetic preserves precision through all operations (no floating-point rounding errors) and the native engine and the bytecode VM answer identically across the whole tower, bignum-backed rationals included.
 
 ### Bignums (Arbitrary Precision Integers)
 
@@ -488,9 +472,7 @@ Eshkol implements the full R7RS numeric tower with arbitrary-precision integers 
 
 ### Exact Roots and Exact `expt`
 
-Exactness is decided by the **value**, not by which operator was called: when
-an exact result exists over the rationals it is the answer, and the inexact
-path is used only when it does not.
+Exactness is decided by the **value**, not by which operator was called. When an exact result exists over the rationals it is the answer. The inexact path is used only when it does not.
 
 ```scheme
 (sqrt 4/9)             ;; -> 2/3   exact
@@ -516,9 +498,7 @@ exact.
 
 ### Exactness Under Differentiation
 
-The AD exactness tier reads the **runtime** value the carrier holds, not the
-shape of the source, so the same arithmetic stays exact whether the constant is
-an inline literal, a top-level `define`, or the value of an expression:
+The AD exactness tier reads the **runtime** value which the carrier holds, not the shape of the source, so the same arithmetic stays exact whether the constant is an inline literal, a top-level `define`, or the value of an expression:
 
 ```scheme
 (define c 1/5)
@@ -547,9 +527,7 @@ Eshkol supports complex numbers as a first-class numeric type, with heap-allocat
                                ;;    (3.0+4.0i, up to the rounding of the angle)
 ```
 
-An inexact component with no fractional part prints with its decimal point, so
-the pair of doubles 3.0 and 4.0 above shows as `3.0+4.0i`; a zero real part or
-a unit imaginary part is elided.
+An inexact component with no fractional part prints with its decimal point, so the pair of doubles 3.0 and 4.0 above shows as `3.0+4.0i`. A zero real part or a unit imaginary part is elided.
 
 ### Accessors
 
@@ -605,9 +583,7 @@ Eshkol implements first-class continuations (`call/cc`), dynamic wind guards, an
 (find-first even? (list 1 3 5 4 7))  ;; -> 4
 ```
 
-Re-entering a continuation while the frame that captured it is still live
-runs today. Planned for a later v1.4.x release on the JIT: re-entering it after the capturing
-procedure has returned, as below.
+Re-entering a continuation while the frame that captured it is still live runs today. Planned for a later v1.4.x release on the JIT is re-entering it after the capturing procedure has returned, as below.
 
 <!-- doc-example: skip pseudo-code: planned capability for a later v1.4.x release on the JIT; re-entry after the capturing procedure has returned -->
 ```scheme
@@ -678,7 +654,7 @@ procedure has returned, as below.
 
 ## Parallel Primitives
 
-Eshkol provides built-in parallel execution primitives (since v1.1) that automatically distribute work across available CPU cores. No threading libraries or manual synchronization required.
+Eshkol provides built-in parallel execution primitives (since v1.1) that automatically distribute work across available CPU cores. No threading libraries or manual synchronisation required.
 
 ### Parallel Map, Filter, Fold
 
@@ -725,14 +701,7 @@ Eshkol provides built-in parallel execution primitives (since v1.1) that automat
 
 ### Coroutines and Fibers
 
-Threads run work in parallel; fibers interleave many lightweight tasks on one
-thread. A fiber is a procedure on a stackful coroutine, scheduled by
-[`core.fibers`](reference/stdlib/fibers.md) over the event loop: it runs until
-it yields, sleeps, waits for a descriptor, a future, a channel or another
-fiber, or finishes. Each fiber keeps its own `dynamic-wind` extent, handlers
-and `parameterize` bindings, so switching between fibers runs no thunks, and
-cancelling a fiber unwinds it like a raise: its `after` thunks run exactly
-once.
+Threads run work in parallel, and fibers interleave many lightweight tasks on one thread. A fiber is a procedure on a stackful coroutine scheduled by [`core.fibers`](reference/stdlib/fibers.md) over the event loop. It runs until it yields, sleeps, waits for a descriptor, a future, a channel or another fiber, or finishes. Each fiber keeps its own `dynamic-wind` extent, handlers and `parameterize` bindings. Switching between fibers runs no thunks. Cancelling a fiber unwinds it like a raise, and its `after` thunks run exactly once.
 
 ```scheme
 (require core.fibers)
@@ -758,14 +727,11 @@ once.
 6
 ```
 
-The coroutine builtins underneath — `make-coroutine`, `coroutine-resume`,
-`coroutine-yield`, `coroutine-raise` — are documented in
-[the coroutines reference](reference/runtime/coroutines.md). Fibers run on
-native JIT and AOT; the bytecode VM is Planned for v1.4.1.
+The coroutine builtins underneath (`make-coroutine`, `coroutine-resume`, `coroutine-yield`, `coroutine-raise`) are documented in [the coroutines reference](reference/runtime/coroutines.md). Fibers run on native JIT and AOT. The bytecode VM is Planned for v1.4.1.
 
 ### Performance
 
-Parallel primitives use work-stealing thread pools and are optimized for scientific computing workloads. For small collections, they automatically fall back to sequential execution to avoid overhead.
+Parallel primitives use work-stealing thread pools and are optimised for scientific computing workloads. For small collections, they automatically fall back to sequential execution to avoid overhead.
 
 ---
 
@@ -819,7 +785,7 @@ Native float64 support on NVIDIA GPUs with automatic kernel generation for eleme
 
 ### Generalized Ozaki Scheme II (`math.ozaki`)
 
-For high-precision float64 matrix multiplication on low-precision hardware (CPU, Apple Metal, and NVIDIA CUDA including Blackwell SM120), Eshkol implements Generalized Ozaki Scheme II (`arXiv:2609.37693`): portable 256-bit fractional Chinese Remainder Theorem (CRT) reconstruction across pairwise-coprime moduli with $K$-adaptive mixed 1-limb and Toom-2 ($R \triangleright C$) tables for `INT8`, `FP8 E4M3`, `FP6 E2M3`, `FP4 E2M1`, and `INT4`. Apple Metal supports `df64` and `N > 16` scaling (`#969`), and GPU dispatch handles odd strides and NaN propagation safely.
+For high-precision float64 matrix multiplication on low-precision hardware (CPU, Apple Metal, and NVIDIA CUDA including Blackwell SM120), Eshkol implements Generalized Ozaki Scheme II (`arXiv:2609.37693`). This is portable 256-bit fractional Chinese Remainder Theorem (CRT) reconstruction across pairwise-coprime moduli with $K$-adaptive mixed 1-limb and Toom-2 ($R \triangleright C$) tables for `INT8`, `FP8 E4M3`, `FP6 E2M3`, `FP4 E2M1`, and `INT4`. Apple Metal supports `df64` and `N > 16` scaling (`#969`), and GPU dispatch handles odd strides and NaN propagation safely.
 
 The `math.ozaki` library exposes the combinatorial verifier and channel selector directly in Eshkol:
 
@@ -834,7 +800,7 @@ The `math.ozaki` library exposes the combinatorial verifier and channel selector
 
 ## Consciousness Engine
 
-Eshkol includes a built-in **active inference consciousness engine** (since v1.1) implementing the Global Workspace Theory with probabilistic factor graphs and free energy minimization. This provides logic programming, probabilistic reasoning, and cognitive modeling as native language features.
+Eshkol has a built-in **active inference consciousness engine** (since v1.1) which implements the Global Workspace Theory using probabilistic factor graphs and free energy minimisation. It provides logic programming, probabilistic reasoning, and cognitive modelling as native language features.
 
 ### Logic Variables and Unification
 
@@ -964,7 +930,7 @@ Eshkol includes a built-in **active inference consciousness engine** (since v1.1
 
 ## Signal Processing
 
-Eshkol includes a built-in signal processing library (since v1.1) for spectral analysis, filtering, and windowing -- compiled to native code with no interpreter overhead.
+Eshkol includes a built-in signal processing library (since v1.1) for spectral analysis, filtering, and windowing, compiled to native code with no interpreter overhead.
 
 ### FFT and Spectral Analysis
 
@@ -1317,7 +1283,7 @@ Map Eshkol names to C names:
 ### Features
 
 - **Tab completion** for all 1,144 builtins
-- **Syntax highlighting** with ANSI colors
+- **Syntax highlighting** with ANSI colours
 - **Command history** (persistent across sessions)
 - **Multi-line input** with balanced parenthesis detection
 - **JIT compilation** via LLVM ORC
@@ -1521,7 +1487,7 @@ Goodbye!
 
 ### Codebase Statistics
 
-*(Historical v1.1-era component breakdown below; at v1.4.0-connection, `lib/backend/llvm_codegen.cpp` alone is 49,003 lines and the full C/C++/header implementation across `lib/`, `inc/`, and `exe/` totals ~523,000 lines alongside 340 `.esk` library modules.)*
+*(The historical v1.1-era component breakdown sits below. At v1.4.1-connection, `lib/backend/llvm_codegen.cpp` has been modularised to a 1,096-line driver across 61 `*codegen*.cpp` modules totalling 114,699 lines. `lib/hir/` spans 42,792 lines, and `lib/mir/` spans 4,888 lines. `exe/` totals 10,450 lines across 10 files, while `lib/` ships 383 `.esk` library modules.)*
 
 | Component | Lines of Code | Purpose |
 |-----------|--------------|---------|
@@ -1592,11 +1558,7 @@ Eshkol uses a **polymorphic tagged value system** at runtime:
 
 #### Static type checking (strict mode)
 
-On top of the runtime tagged-value system, Eshkol has an optional static type
-checker (gradual typing: warnings, not errors — programs run regardless). Strict
-mode accepts idiomatic dynamic-but-validated code without escape hatches. The
-full account, with runnable examples and a guide to reading a diagnostic, is
-[the gradual typing guide](guide/GRADUAL_TYPING.md):
+On top of the runtime tagged-value system, Eshkol has an optional static type checker (gradual typing: warnings, not errors; programs run regardless). Strict mode accepts idiomatic dynamic-but-validated code without escape hatches. The full account, with runnable examples and a guide to reading a diagnostic, is [the gradual typing guide](guide/GRADUAL_TYPING.md):
 
 - **Checked ascription `(the <type> expr)`.** Asserts that `expr` has type
   `<type>` as a **trusted assertion to the checker** — it narrows the checker's
@@ -1604,12 +1566,7 @@ full account, with runnable examples and a guide to reading a diagnostic, is
   byte-identical to `expr` alone (no runtime tag check, no cost), so `(the <type>
   expr)` and `expr` compute exactly the same value.
 
-  Trusted is not unexamined. The checker still derives the type of `expr`, and
-  if it is **provably disjoint** from `<type>` — no value inhabits both — it
-  reports the ascription instead of adopting it: a warning under gradual
-  typing, fatal under `--strict-types`, and nothing extra in the emitted code
-  either way. Narrowing, widening, and moving between members of the numeric
-  tower are all accepted.
+  Trusted is not unexamined. The checker still derives the type of `expr`, and if it is **provably disjoint** from `<type>` (no value inhabits both), it reports the ascription instead of adopting it. This is a warning under gradual typing, fatal under `--strict-types`, and nothing extra in the emitted code either way. Narrowing, widening, and moving between members of the numeric tower are all accepted.
 
 <!-- doc-example: skip fragment: mixed-list is an assumed binding illustrating the ascription rules -->
   ```scheme
@@ -1630,13 +1587,7 @@ full account, with runnable examples and a guide to reading a diagnostic, is
   (and (pair? p) (car p))         ; p is a pair for (car p)
   ```
 
-- **Checking reaches every control form.** A call is checked against its
-  callee's annotations wherever it is written: in a `cond` or `case` clause, a
-  `match` body, a `when` or `unless`, every part of a `do`, a `guard` body or
-  handler, an `and`/`or` operand, a `set!` value, a quasiquote escape, the
-  thunks of `dynamic-wind`, the producer and consumer of `call-with-values`, a
-  `with-region` body, a computed callee, and every non-final expression of a
-  body. The diagnostic is the one the same call gets at top level.
+- **Checking reaches every control form.** A call is checked against its callee's annotations wherever it is written, such as in a `cond` or `case` clause, a `match` body, a `when` or `unless`, every part of a `do`, a `guard` body or handler, an `and`/`or` operand, a `set!` value, a quasiquote escape, the thunks of `dynamic-wind`, the producer and consumer of `call-with-values`, a `with-region` body, a computed callee, and every non-final expression of a body. The diagnostic is the one the same call gets at top level.
 
   ```scheme
   (define (area (w : number) (h : number)) (* w h))
@@ -1645,18 +1596,12 @@ full account, with runnable examples and a guide to reading a diagnostic, is
           (else 0)))
   ```
 
-- **One rule for fitting types.** Arguments, return annotations and annotated
-  bindings accept a *consistent subtype*: a static subtype in which anything
-  the checker does not know is acceptable. A body the checker types as `Value`
-  satisfies any return annotation; `String` where `Number` is expected is
-  reported.
+- **One rule for fitting types.** Arguments, return annotations and annotated bindings accept a *consistent subtype*, which is a static subtype where anything the checker does not know is acceptable. A body the checker types as `Value` satisfies any return annotation, while `String` where `Number` is expected is reported.
 - **Function types.** `(-> number number)` is a type. Function types are
   contravariant in their parameters and covariant in their result, and they
   print as arrows in diagnostics: `expected (-> Number Number), got (-> Int64
   Number)`.
-- **Branches join.** The type of an `if`, `cond`, `case`, `match`, `when`,
-  `unless`, `and` or `or` is the join of its branches, so an `if` and the
-  equivalent `cond` have the same type.
+- **Branches join.** The type of an `if`, `cond`, `case`, `match`, `when`, `unless`, `and` or `or` is the join of its branches. This means that an `if` and the equivalent `cond` have the same type.
 - **Sum-type annotations on named-let parameters** are honored, so a `named-let`
   accumulator declared as a sum type keeps that type across iterations.
 - **Loops are typed by what they carry.** An unannotated named-`let` parameter
@@ -1668,33 +1613,13 @@ full account, with runnable examples and a guide to reading a diagnostic, is
   "nothing yet" and widens. A recursive procedure's result type is inferred the
   same way, from its base cases.
 
-- **Linear `Qubit` type.** A first-class linear type whose values must be used
-  exactly once. `define`/`lambda` parameters and `let` bindings may declare a
-  linear type, and double-use (a clone) and drop are both **compile-time type
-  errors** — the compile exits nonzero and writes no artifact, in the default
-  mode and not only under `--strict-types` — giving quantum-register operations
-  a no-cloning guarantee at the type level rather than by convention.
-  `--unsafe` remains the documented escape hatch. The judgment is a static
-  worst-case-path analysis: it accepts a qubit consumed once in each mutually
-  exclusive branch of an `if`, `cond`, `case` or `match`, walks `when`,
-  `unless`, `do`, `guard` and `set!`, follows aliases through `let`, through an
-  immediately applied `lambda` and through a `set!` move, and rejects a bare
-  linear reference stored into an untyped container. For a body it cannot decide
-  — a loop whose body names the qubit, a `guard` whose handler does, `call/cc`
-  — it says so on stderr, naming the form, and rules neither way. The same rule
-  is enforced on the bytecode VM, which runs the same judgment rather than a
-  second implementation of it. See
-  [the specification, 3.6.8](COMPLETE_LANGUAGE_SPECIFICATION.md) for the exact
-  enforced and unenforced sets.
+- **Linear `Qubit` type.** A first-class linear type whose values must be used exactly once. `define`/`lambda` parameters and `let` bindings may declare a linear type, and double-use (a clone) and drop are both **compile-time type errors** (the compile exits nonzero and writes no artefact, in the default mode and not only under `--strict-types`), giving quantum-register operations a no-cloning guarantee at the type level rather than by convention. `--unsafe` remains the documented escape hatch. The judgment is a static worst-case-path analysis: it accepts a qubit consumed once in each mutually exclusive branch of an `if`, `cond`, `case` or `match`, walks `when`, `unless`, `do`, `guard` and `set!`, follows aliases through `let`, through an immediately applied `lambda` and through a `set!` move, and rejects a bare linear reference stored into an untyped container. For a body it cannot decide (a loop whose body names the qubit, a `guard` whose handler does, `call/cc`), it says so on stderr, naming the form, and rules neither way. The same rule is enforced on the bytecode VM, which runs the same judgment rather than a second implementation of it. See [the specification, 3.6.8](COMPLETE_LANGUAGE_SPECIFICATION.md) for the exact enforced and unenforced sets.
 
 ---
 
 ## Networking & Connections
 
-*(v1.4.0-connection)* A connection in Eshkol is a tracked handle. It reports
-its own failures as a typed condition, and under `--strict-resources`
-(ADR-0056) the compiler requires it to be used exactly once — so a leaked or
-twice-closed socket is a compile-time error, not a production incident.
+*(v1.4.0-connection)* A connection in Eshkol is a tracked handle. It reports its own failures as a typed condition, and under `--strict-resources` (ADR-0056) the compiler requires it to be used exactly once. A leaked or twice-closed socket is therefore a compile-time error, not a production incident.
 
 ```scheme
 (require core.net)
@@ -1755,29 +1680,27 @@ See [API_REFERENCE.md](API_REFERENCE.md) for the full procedure tables.
 
 ## Mathematics Programme
 
-*(v1.4.0-connection)* Eshkol states mathematics the way a mathematician states
-it — a site, a sheaf, a topos, a ring — and decides each claim exactly, by
-enumeration and exact linear algebra, never by sampling.
+*(v1.4.0-connection)* Eshkol states mathematics the way a mathematician states it (a site, a sheaf, a topos, a ring) and decides each claim exactly through enumeration and exact linear algebra rather than sampling.
 
-- `core.sheaf` — sites, sieves, Grothendieck topologies, sheaf cohomology by
+- `core.sheaf`: sites, sieves, Grothendieck topologies, sheaf cohomology by
   Cech descent, cellular and condensed sheaves, probability sheaves
-- `core.topos` — the internal language of a presheaf topos, decided by
+- `core.topos`: the internal language of a presheaf topos, decided by
   Kripke–Joyal forcing and cross-checked against the subobject classifier
-- `core.ring` — a ring is a value, so one program evaluated over integers,
+- `core.ring`: a ring is a value, so one program evaluated over integers,
   rationals, binary64, modular arithmetic, Taylor jets, polynomial rings or
   group rings is the same proof run at different points
-- `core.category`, `core.simplicial`, `core.homological` — finite category
+- `core.category`, `core.simplicial`, `core.homological`: finite category
   theory, Kan extensions, simplicial sets, chain complexes, homology with
   torsion
-- `core.theory` — functional analysis, motives and Grothendieck–Riemann–Roch,
+- `core.theory`: functional analysis, motives and Grothendieck–Riemann–Roch,
   stacks and derivators, six operations, Hodge theory, Lie and algebraic
   groups, integrable systems, measure theory and Markov disintegration,
   operator algebras, stochastic calculus
-- `core.exact_linalg` and friends — exact-rational affine solution families
+- `core.exact_linalg` and friends: exact-rational affine solution families
   and Gröbner bases, so a linear answer is a family, not a rounded point
-- `core.sblc` — Stochastic Binary Lambda Calculus: an exact prior over
+- `core.sblc`: Stochastic Binary Lambda Calculus: an exact prior over
   programs, with every term's weight exactly `1/2^length`
-- `core.blc_link` — Verified Binary Lambda Calculus module linking and packed
+- `core.blc_link`: Verified Binary Lambda Calculus module linking and packed
   byte framing (`blc-closed?`, `blc-link`, `blc8-pack`, `blc8-read-frame`,
   `blc8-artifact`, `blc8-link`), matching the Lean 4 specification in
   `verification/blc-link`:
@@ -1792,10 +1715,7 @@ enumeration and exact linear algebra, never by sampling.
 (display (blc-closed? (blc8-artifact linked))) (newline)  ;; -> #t
 ```
 
-395 top-level theorems across 12 standalone proof files are machine-checked in
-Lean 4.12.0 in CI, with 0 `sorry` and 0 custom axioms, and replayed
-independently (ADR-0061, ADR-0063). A reader's guide is in
-[guide/MATHEMATICS.md](guide/MATHEMATICS.md).
+A reader's guide is in [guide/MATHEMATICS.md](guide/MATHEMATICS.md). The 395 top-level theorems across 12 standalone proof files are machine-checked in Lean 4.12.0 in CI with 0 `sorry` and 0 custom axioms. These are replayed independently (ADR-0061, ADR-0063).
 
 ---
 
@@ -1807,7 +1727,7 @@ independently (ADR-0061, ADR-0063). A reader's guide is in
 - **Vector calculus operators**: Built-in gradient, jacobian, hessian, divergence, curl, laplacian
 - **Native performance**: LLVM compilation, no interpreter overhead
 - **GPU acceleration**: Automatic dispatch to fastest available hardware
-- **Active inference**: Built-in consciousness engine for cognitive modeling
+- **Active inference**: Built-in consciousness engine for cognitive modelling
 
 ### For Scientific Computing
 
@@ -1843,7 +1763,7 @@ independently (ADR-0061, ADR-0063). A reader's guide is in
 
 - **Logic programming**: Unification, knowledge bases, query
 - **Probabilistic reasoning**: Factor graphs, belief propagation
-- **Active inference**: Free energy minimization, expected free energy for action selection
+- **Active inference**: Free energy minimisation, expected free energy for action selection
 - **Global workspace**: Cognitive architecture with softmax competition
 
 ---

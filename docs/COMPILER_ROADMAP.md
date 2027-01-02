@@ -1,9 +1,10 @@
 # Eshkol compiler roadmap — v1.2-scale → v2.0-starlight
 
-> **Release update, 2026-12-11:** `v1.4.0-connection` is a release candidate. Its
-> integration scope and verification record are in
-> [the development plan](design/V1_4_CONNECTION_START_2026_10_19.md),
-> [`ROADMAP.md`](../ROADMAP.md), and [`RELEASE_NOTES.md`](../RELEASE_NOTES.md).
+> **Release update, 2027-01-01:** `v1.4.0-connection` **SHIPPED** on
+> `2026-12-16` (`c0a9b9933`). `v1.4.1-connection` is **PREPARED FOR PUBLICATION**
+> (`2026-12-23`, `tests/coverage/release_record.json`). See
+> [`ROADMAP.md`](../ROADMAP.md), [`RELEASE_NOTES.md`](../RELEASE_NOTES.md),
+> and [`docs/RELEASE_LADDER.md`](RELEASE_LADDER.md).
 >
 > **Historical publication note, 2026-10-19:** [v1.3.6-evolve](https://github.com/tsotchke/eshkol/releases/tag/v1.3.6-evolve)
 > was published at 11:53:31 UTC from source
@@ -11,77 +12,45 @@
 > publication” passages below retain their historical snapshot meaning.
 
 
-**Date**: 2026-05-20
-**Position in the doc set**: this is the **engineering-detail companion** to
-the canonical [`ROADMAP.md`](../ROADMAP.md) at the repo root. When the two
-disagree, `ROADMAP.md` is correct and this document needs updating.
-`docs/NOESIS_TRAJECTORY.md` is the Noesis-readiness view of the same plan;
-both stay consistent with `ROADMAP.md`.
+**Date**: 2026-05-20 **Position in the doc set**: this is the **engineering-detail companion** to the canonical [`ROADMAP.md`](../ROADMAP.md) at the repo root. When the two disagree, `ROADMAP.md` is correct and this document needs updating. `docs/NOESIS_TRAJECTORY.md` is the Noesis-readiness view of the same plan. Both stay consistent with `ROADMAP.md`.
 
-**ADR-0000 cross-reference:** [ADR-0000](design/adr/0000-unified-trajectory.md)
-defines the 14-stage architectural ladder underneath the release lines. At
-source snapshot `34fb71417df7273aba11889091a2c2542c8eedff` (2026-09-28), its
-attainment record is **2 stages SATISFIED, 1 PARTIAL, and 11 NOT STARTED**.
-This replaces this document's stale `0/14, 2 partial` summary. See the
-[reconciled release ladder](RELEASE_LADDER.md) for the current release scope,
-dependencies, owners, producers, acceptance criteria, blockers, and exact
-snapshot status; it also distinguishes the v1.4.0 PJRT interface spike from
-the parallel v1.4.5 device runtime and v1.5 native mesh work. The engineering
-tiers below remain detail for their respective release lines.
+**ADR-0000 cross-reference:** [ADR-0000](design/adr/0000-unified-trajectory.md) defines the 14-stage architectural ladder underneath the release lines. At source snapshot `34fb71417df7273aba11889091a2c2542c8eedff` (2026-09-28), its attainment record is **2 stages SATISFIED, 1 PARTIAL, and 11 NOT STARTED**. This replaces this document's stale `0/14, 2 partial` summary. The [reconciled release ladder](RELEASE_LADDER.md) provides the current release scope, dependencies, owners, producers, acceptance criteria, blockers, and exact snapshot status. It also distinguishes the v1.4.0 PJRT interface spike from the parallel v1.4.5 device runtime and v1.5 native mesh work. The engineering tiers below remain detail for their respective release lines.
 
 Two axes are tracked side-by-side:
 
-1. **Release version** (v1.2, v1.3, …, v2.0) — when a feature ships to users.
-   Monthly cadence since v1.1-accelerate (2026-04-10); v1.2.0-scale shipped 2026-05-01 on schedule, and the v1.2.1-scale closeout point release shipped 2026-05-20.
+1. **Release version** (v1.2, v1.3, …, v2.0) marks when a feature ships to users. The monthly cadence has run since v1.1-accelerate (2026-04-10). v1.2.0-scale shipped 2026-05-01 on schedule. The v1.2.1-scale closeout point release shipped 2026-05-20.
 2. **Noesis milestone** (M0, M1, M2, M3, M4) — what Noesis capability each
    feature unblocks. Taken from the 2026-04-17 Noesis gap audit.
 
-The two axes are orthogonal. A single feature has both coordinates. For
-example: `define-record-type` codegen is **v1.2-finalisation (release)** and
-**M0 (Noesis)** — it ships in the next v1.2.x point release and unblocks
-research-grade Noesis.
+The two axes are orthogonal. A single feature has both coordinates. For example: `define-record-type` codegen is **v1.2-finalisation (release)** and **M0 (Noesis)**. It ships in the next v1.2.x point release and unblocks research-grade Noesis.
 
 ### CODEGEN-CARRY completion
 
-The remaining LLVM codegen extraction is complete. The shared
-`EshkolLLVMCodeGen` class contract is exposed in
-`inc/eshkol/backend/llvm_codegen.h`. Module construction and library
-initialization live in `lib/backend/module_init_codegen.cpp`; runtime and
-math declaration construction lives in
-`lib/backend/builtin_factory_codegen.cpp`; and REPL cross-evaluation
-resolution, including native C-ABI thunks, lives in
-`lib/backend/repl_resolution_codegen.cpp`. All three translation units are
-part of the normal compiler target and preserve the existing native and VM
-parity gates.
+The remaining LLVM codegen extraction is complete. The shared `EshkolLLVMCodeGen` class contract is exposed in `inc/eshkol/backend/llvm_codegen.h`. Module construction and library initialisation live in `lib/backend/module_init_codegen.cpp`, while runtime and math declaration construction lives in `lib/backend/builtin_factory_codegen.cpp`. REPL cross-evaluation resolution, including native C-ABI thunks, lives in `lib/backend/repl_resolution_codegen.cpp`. All three translation units are part of the normal compiler target and preserve the existing native and VM parity gates.
 
 ---
 
-## Current status (v1.4.0-connection)
+## Current status (v1.4.1-connection)
 
-**Release source**: `master` at the v1.4.0-connection release commit (the
+**Release source**: `master` at the v1.4.1-connection release commit (the
 release record is `tests/coverage/release_record.json`).
-**Current release**: v1.4.0-connection (2026-12-13), RELEASE CANDIDATE; the previous
-shipped tag is v1.3.6-evolve (2026-10-19), and before it v1.3.5-evolve
-(2026-09-22).
-**Status**: v1.4.0-connection carries the connection and systems track
-(sockets, TLS, HTTP/1.1, WebSocket, Server-Sent Events, write-ahead log and
-atomic persistence, socket collectives, subprocess sandboxing, shared-library
-tail transfer, WebGPU browser VM dispatch, exact-rational tensors), the full
-mathematics programme with its formal proofs, and the SBLC slice of ADR-0017.
+**Current release**: v1.4.1-connection (2026-12-23), PREPARED FOR PUBLICATION;
+the previous shipped tag is v1.4.0-connection (2026-12-16), and before it
+v1.3.6-evolve (2026-10-19) and v1.3.5-evolve (2026-09-22).
+**Status**: v1.4.1-connection delivers OALR ABI v2 as default (`ADR-0012`
+Stages 0–6), the packaged Embedding SDK (`Eshkol::ffi` + `Eshkol::eshkol`),
+Executable MIR & LLVM-free ISO C11 AOT compilation (`ADR-0067`), `Eshkol-Core`
+HIR (`ADR-0066`), 300k-hop VM portable tail transfer, and embedded offline
+CLI/REPL documentation (`--doc`/`--spec`).
 The canonical surface inventory contains 1,144 builtins across a 1,840-construct
-declared surface, with 122 special forms. The VM parity manifest carries 997
-rows (630 `vm-supported`, 45 `native-only-justified`, 322 `gap`) — backend
-parity is a documented subset, never complete parity. Publication requires the
-full CTest suite and the VM parity differential to qualify at the exact release
-commit, where execution coverage, engine parity, package checks and ICC
-readiness are regenerated by the Release workflow; those totals are recorded in
-`tests/coverage/release_record.json` once that run completes, and are not
-restated here ahead of it. v1.3.6-evolve's record stays bound to its tag. See
-[FEATURE_MATRIX.md](FEATURE_MATRIX.md) and the "Final verification" section of
-[RELEASE_NOTES.md](../RELEASE_NOTES.md).
+declared surface, with 122 special forms and 1,097 VM-table builtins. The VM
+parity manifest carries 1,007 rows (1,007 `vm-supported`, 0 `native-only-justified`,
+0 `gap`). Publication requires <!-- release-record:ctest -->CTest **1,936/1,936**<!-- /release-record -->
+and <!-- release-record:vm-parity -->VM parity differential **520/520**<!-- /release-record -->
+at the exact release commit (`tests/coverage/release_record.json`).
 
-Not in v1.4.0-connection: Consciousness Engine v2 (CE-12) and the Eshkol OS
-track (K1-K6) remain post-v1.4.0 work.
+Not in v1.4.1-connection: Consciousness Engine v2 (CE-12) and the Eshkol OS
+track (K1–K6) remain post-v1.4.1 work.
 
 The v1.2.x record below is retained as the history of that milestone.
 
@@ -98,8 +67,8 @@ Delivered in the v1.2.x closeout:
 - Noesis M0 late-close items #138, #140–#144, #166–#169, #134,
   and #141.
 - Runtime and CLI corrections made during Noesis aggregate validation:
-  atomic file writes, module/stdlib test-artifact isolation, runtime
-  hash-table serialization, work-stealing external-submission routing,
+  atomic file writes, module/stdlib test-artefact isolation, runtime
+  hash-table serialisation, work-stealing external-submission routing,
   JSON read/write aliases, string search predicate clarification, and
   object-build CLI compatibility.
 
@@ -122,7 +91,7 @@ Verification snapshot:
 1. **Noesis-blocking items take precedence within their version's scope.**
    If M0 needs a feature that was originally scheduled for v1.3, it moves to
    v1.2-finalisation.
-2. **Stdlib-only items ship continuously** — we don't bundle them into a
+2. **Stdlib-only items ship continuously**: we don't bundle them into a
    release just because they share a module. Tests gate promotion.
 3. **Cross-cutting infrastructure (networking, concurrency) ships in the
    version that introduces its primitive**; stdlib on top fills in later.
@@ -152,8 +121,8 @@ Verification snapshot:
 | v1.3.0-evolve through v1.3.4-evolve | evolve | Jul-Aug 2026 — **SHIPPED** (v1.3.4-evolve tagged 2026-08-19, commit `694c3179`) | R7RS polish + dev-experience + stdlib surface — **plus the full arbitrary-order Taylor-tower AD matrix (P0–P12) on the LLVM backend, 34/34 R7RS conformance, and permanent adversarial-testing infrastructure, all delivered ahead of the original plan** |
 | v1.3.5-evolve | evolve | **SHIPPED 2026-09-22** | Consolidation: parser with no recursion budget, dense tensor autodiff, VM region reclamation, multi-shot continuations, certified enclosures, validated ESKM v1 |
 | v1.3.6-evolve | evolve | **SHIPPED 2026-10-19** | #727 interval containment; the documented package contract; #721 allocation checks; #722 as a gated experiment; the documented mathematics examples; exact browser numerics. Full SDK is v1.4.1. |
-| v1.4.0-connection | connection | **PREPARED FOR PUBLICATION 2026-12-13** | Networking (TCP/UDP/TLS, Unix sockets, HTTP/1.1, WebSocket, SSE) + concurrency + linear resource types; durable write-ahead persistence; deterministic socket collectives; subprocess sandboxing; zero-waiver VM parity; lazy-bitcode JIT speedup; adversarial security hardening; the full mathematics programme with 395 machine-checked Lean 4.12.0 theorems; the SBLC slice of ADR-0017 |
-| v1.4.1 | ABI | READY FOR QUALIFICATION (`v1.4.1-connection-stage` 2/2 PASS, VM parity 520/520 on ABI v2) | OALR ABI v2 Phase B (`ESHKOL_MEMORY_ABI_V2=ON` default), ADR-0012 Stages 0–6, VM 300k-hop portable tail transfer, packaged Embedding SDK (`Eshkol::ffi` + `EshkolFfiLink.cmake` + cold-consumer gate), ADR-0066 `Eshkol-Core` |
+| v1.4.0-connection | connection | **SHIPPED 2026-12-16** | Networking (TCP/UDP/TLS, Unix sockets, HTTP/1.1, WebSocket, SSE) + concurrency + linear resource types; durable write-ahead persistence; deterministic socket collectives; subprocess sandboxing; zero-waiver VM parity; lazy-bitcode JIT speedup; adversarial security hardening; the full mathematics programme with 395 machine-checked Lean 4.12.0 theorems; the SBLC slice of ADR-0017 |
+| v1.4.1-connection | connection | **PREPARED FOR PUBLICATION 2026-12-23** | OALR ABI v2 default (`ESHKOL_MEMORY_ABI_V2=ON`, ADR-0012 Stages 0–6), VM 300k-hop portable tail transfer, packaged Embedding SDK (`Eshkol::ffi` + `EshkolFfiLink.cmake` + cold-consumer gate), ADR-0066 `Eshkol-Core` HIR, ADR-0067 Executable MIR & zero-LLVM C11 AOT, introspective offline CLI/REPL docs |
 | v1.4.5 | accelerate | Joint rebaseline required (old target Q1 2027) | Device runtime on accelerator silicon; must publish before v1.5.0 |
 | v1.5.0 | intelligence | Conditional; joint rebaseline required (old target 2026-12-05) | The full neuro-symbolic logic system; native mesh/data-parallel gates |
 | v1.5.1 | — | Q1 2027 (prior target) | DBSP circuits + resident sessions |
@@ -237,7 +206,7 @@ Eshkol. The remaining work is v1.3+ productization.
 > of schedule. **But the "Dev experience" section's debugger and sampling
 > profiler (below) do not exist** — `docs/FEATURE_MATRIX.md` itself lists
 > both as `Planned`, and the only debug support shipped is `-g` DWARF
-> (`exe/eshkol-run.cpp:2285`). Both are kept as BUILD ITEMs: debugger,
+> in `exe/eshkol-run.cpp` (and its extracted CLI modules). Both are kept as BUILD ITEMs: debugger,
 > target v1.9.1 (ADR-0000 Stage 13, session-protocol work); sampling
 > profiler, target v1.9.1 (ROADMAP.md places the AD-aware debugger and profiler together at v1.9.1). The task tiers below are retained as the
 > as-planned engineering record; see the canonical
@@ -251,10 +220,7 @@ pleasant to build with, explicit enough for downstream build systems, and
 stable enough for Noesis M1 single-agent production work before networking
 lands in v1.4.
 
-The v1.3 sprint also has a hard SICP release gate: Eshkol must support 100% of
-the entire book, not a representative subset. ESH-0005 owns the gate; the
-missing full-book systems and the literal coverage manifest are dispatchable
-sprint tasks:
+The v1.3 sprint also has a hard SICP release gate: Eshkol must support 100% of the entire book, not a representative subset. ESH-0005 owns the gate. The missing full-book systems and the literal coverage manifest are dispatchable sprint tasks:
 
 - ESH-0035: SICP 3.3.4 digital-circuit simulator.
 - ESH-0036: SICP 3.3.5 constraint-propagation system.
@@ -287,15 +253,9 @@ every SICP probe under both JIT (`-r`) and AOT. The SICP report must also map
 every section/example family to executable evidence or an explicit still-open
 blocker. Passing the book is the floor: the same gate also carries beyond-book
 stress for deep CPS/backtracking, JIT/AOT parity, no stale XFAILs, and
-bounded/sourceful failure behavior.
+bounded/sourceful failure behaviour.
 
-Several items originally planned for v1.3 landed during v1.2.x Noesis closeout:
-LRU/memoization (#171), JSON Schema validation (#172), deterministic PRNG
-seeding (#173), SRFI-41 streams (#174), collections (#155), and reflection's
-`procedure-arity` / `type-name` / `describe` surface (#170). Structured logging
-has a first implementation in `core.logging`; resource-limit primitives and a
-minimal blocking HTTP surface also exist, but their production integration stays
-in v1.3/v1.4 as listed below.
+Several items originally planned for v1.3 landed during v1.2.x Noesis closeout: LRU/memoisation (#171), JSON Schema validation (#172), deterministic PRNG seeding (#173), SRFI-41 streams (#174), collections (#155), and the reflection surface of `procedure-arity` / `type-name` / `describe` (#170). Structured logging has a first implementation in `core.logging`. Resource-limit primitives and a minimal blocking HTTP surface also exist, but their production integration stays in v1.3/v1.4 as listed below.
 
 ### Phase 0 — reconcile the v1.2 closeout
 
@@ -344,10 +304,10 @@ Acceptance:
 Deliverables:
 - Keep `(require ...)` / `(provide ...)` as the fast path for existing code.
 - Lower R7RS `define-library` to the existing module graph so the stdlib object
-  and LLVM weak-linking behavior remain intact.
+  and LLVM weak-linking behaviour remain intact.
 - Add an explicit module-private mechanism instead of retroactively making
   `(provide ...)` hard-private. Candidate spelling: `(module-private ...)`
-  or `(export ...)` strict mode, to be finalized before implementation.
+  or `(export ...)` strict mode, to be finalised before implementation.
 - Add package registry metadata: package name, version, root module, exported
   libraries, native dependencies, and supported host profiles.
 - Build `eshkol-doc`: parse docstrings/signatures from the module graph and
@@ -379,7 +339,7 @@ Phase 2 productionizes this surface:
   wrappers, env access, generated file ports, and core file I/O. Future HTTP
   handlers should use the same deny-by-default active policy while preserving
   no-policy compatibility.
-- Keep hosted `resource_limits` coverage for env initialization, malformed-env
+- Keep hosted `resource_limits` coverage for env initialisation, malformed-env
   fallback, heap/stack accounting, tensor/string validators, and wall-time
   watchdog interrupts.
 - Keep reflection docs and tests for user procedures, deferred record-field
@@ -392,7 +352,7 @@ Acceptance:
 - Noesis Hiereia can produce structured JSON-L logs with trace IDs.
 - Noesis can install a capability policy and prove a denied subprocess/FFI/file
   operation fails deterministically.
-- Hosted binaries can initialize resource limits from the environment and prove
+- Hosted binaries can initialise resource limits from the environment and prove
   a deliberate wall-time limit requests a runtime interrupt.
 - Extra AD ops pass numerical-gradient checks in JIT and AOT where applicable.
 
@@ -414,41 +374,22 @@ Acceptance:
 - A failing Noesis smoke reports a useful source stack without LLDB.
 - Profiler can identify hot Eshkol functions in a Noesis neural smoke.
 - PGO/LTO are opt-in and do not perturb default debug builds.
-- CI uploads trace artifacts for oracle inspection.
+- CI uploads trace artefacts for oracle inspection.
 
 ### AOT scale and module emission
 
-The AOT driver keeps module initialization and lambda metadata out of one
-oversized entry function. Top-level initialization is emitted through ordered
-internal chunks of 64 forms by default; the chunk size is a compiler policy and
-does not change Scheme evaluation order. For O0 emission, a function at or
-above 100,000 optimized IR instructions selects LLVM's fast register allocator
-through the target's allocator registry. The threshold is an escape hatch for
-large generated functions, not a language or optimization-level change.
+The AOT driver keeps module initialisation and lambda metadata out of one oversized entry function. Top-level initialisation is emitted through ordered internal chunks of 64 forms by default. The chunk size is a compiler policy and does not change Scheme evaluation order. For O0 emission, a function at or above 100,000 optimised IR instructions selects LLVM's fast register allocator through the target's allocator registry. The threshold is an escape hatch for large generated functions, not a language or optimisation-level change.
 
-`ESHKOL_AOT_FUNCTION_TRACE=1` reports source, module, function, IR block and
-instruction counts before object emission. `ESHKOL_AOT_PHASE_TRACE=1` adds
-module-level timing and post-optimization counts. These opt-in diagnostics are
-intended to identify the function that crosses the allocator threshold without
-making telemetry part of normal compiler output. The legacy backend also emits
-MIR instruction, virtual-register, and live-interval counts when those analyses
-remain available at the observation point; otherwise it says `unavailable`.
+`ESHKOL_AOT_FUNCTION_TRACE=1` reports source, module, function, IR block and instruction counts before object emission. `ESHKOL_AOT_PHASE_TRACE=1` adds module-level timing and post-optimisation counts. These opt-in diagnostics are intended to identify the function that crosses the allocator threshold without making telemetry part of normal compiler output. The legacy backend also emits MIR instruction, virtual-register, and live-interval counts when those analyses remain available at the observation point. Otherwise it says `unavailable`.
 
-Compile-only module objects use a content-addressed cache when
-`ESHKOL_AOT_MODULE_CACHE_DIR` is set (or the user's platform cache directory
-by default). The key includes the entry and transitive source bytes, compiler
-and LLVM versions, target/options, library/search inputs, and
-`ESHKOL_ABI_FINGERPRINT_NAME`; changing the object ABI therefore cannot reuse a
-stale object. Cache publication is nonempty and atomic. The existing depfile
-contract remains authoritative for build-system invalidation.
+Compile-only module objects use a content-addressed cache when `ESHKOL_AOT_MODULE_CACHE_DIR` is set (or the user's platform cache directory by default). The key includes the entry and transitive source bytes, compiler and LLVM versions, target/options, library/search inputs, and `ESHKOL_ABI_FINGERPRINT_NAME`. Changing the object ABI therefore cannot reuse a stale object. Cache publication is nonempty and atomic. The existing depfile contract remains authoritative for build-system invalidation.
 
 Acceptance:
 - The broad-import consumer has a bounded AOT compile measurement with the
   function and phase traces preserved.
-- A warm module-cache compile reproduces the object and bitcode artifacts, and
+- A warm module-cache compile reproduces the object and bitcode artefacts, and
   a source, option, or ABI-key change is a cache miss.
-- Native AOT and VM execution retain the same observable top-level order; the
-  outlining policy is not enabled for interactive REPL result capture.
+- Native AOT and VM execution retain the same observable top-level order. The outlining policy remains disabled for interactive REPL result capture.
 
 ### Stdlib — Noesis M2 items that are pure stdlib (no new substrate)
 | # | Item | Effort |
@@ -458,7 +399,7 @@ Acceptance:
 | #177 | SQLite migrations stdlib | 2 days |
 
 Phase 4 stdlib additions:
-- Unicode normalization: NFC, NFD, NFKC, NFKD, case-folding helpers, and
+- Unicode normalisation: NFC, NFD, NFKC, NFKD, case-folding helpers, and
   grapheme-aware iteration where practical.
 - TOML parser/writer for configuration.
 - YAML safe-subset parser/writer; no arbitrary object construction.
@@ -471,7 +412,7 @@ Phase 4 stdlib additions:
 Acceptance:
 - Stdlib tests cover malformed input and round trips.
 - Noesis config files can be parsed without Python helpers.
-- SQLite migration tests run in an isolated temp database and leave no artifacts.
+- SQLite migration tests run in an isolated temp database and leave no artefacts.
 
 **Exit criterion for v1.3**: Noesis M1 single-agent production surface usable
 (minus production HTTP server and async networking — those come in v1.4), and
@@ -510,9 +451,7 @@ tracking with a borrow pattern under `--strict-resources` (ADR-0056).
 MessagePack (`core.msgpack`), proto3 (`core.protobuf`) and
 content-addressable Merkle storage (`core.merkle`) ship with it.
 
-The tables and phase lists below are the engineering plan this release was
-built against; they are retained as the plan of record for the items they
-name.
+The tables and phase lists below are the engineering plan this release was built against. They are retained as the plan of record for the items they name.
 
 ### Networking (M1 + M4 substrate)
 | # | Item | Effort | Noesis tier |
@@ -538,7 +477,7 @@ Phase 1 networking deliverables:
 - HTTP client can remain libcurl-backed initially, but the public Eshkol API
   should not expose libcurl-specific handles.
 - WebSocket server: upgrade handshake, text/binary frames, close/ping/pong,
-  and backpressure behavior.
+  and backpressure behaviour.
 
 Acceptance:
 - Loopback HTTP and WebSocket conformance tests.
@@ -611,13 +550,7 @@ Implementation rule:
   form. The compiler should reject double-close and obvious use-after-close
   where the type checker can see it; runtime guards handle dynamic paths.
 
-**Exit criterion for v1.4**: Hiereia deployable as production HTTP agent with
-async I/O under 10K concurrent connections, /metrics scraped, log stream
-accessible via WebSocket, resource-bounded requests. Ecumene wire formats
-and socket primitives available (the Ecumene faculty layer itself is
-separate — the substrate is ready). The 10K-connection gate, the metrics
-endpoint, the WebSocket log stream and per-request resource limits are all
-met in v1.4.0-connection.
+**Exit criterion for v1.4**: Hiereia can be deployed as a production HTTP agent with async I/O under 10K concurrent connections. The /metrics endpoint is scraped, and the log stream is accessible via WebSocket. Requests are resource-bounded. Ecumene wire formats and socket primitives are available (the Ecumene faculty layer itself is separate, but the substrate is ready). The 10K-connection gate, the metrics endpoint, the WebSocket log stream and per-request resource limits are all met in v1.4.0-connection.
 
 **Big release** — tag this `v1.4.0`, not a point release.
 
@@ -654,11 +587,11 @@ marketing claims.
 
 Phase 1 tensor substrate:
 - Sparse tensors: CSR and COO storage, construction, conversion to/from dense,
-  sparse-dense matmul, sparse elementwise map where meaningful, and serialization.
+  sparse-dense matmul, sparse elementwise map where meaningful, and serialisation.
 - Integer tensor element type with clear promotion rules and no accidental
   float round trips.
 - Complex tensor element type wired through basic arithmetic, FFT-facing paths,
-  and serialization.
+  and serialisation.
 - AD compatibility matrix: explicitly document which sparse/int/complex ops
   are differentiable and which are value-only.
 - Interpolation: cubic spline and radial-basis functions with numerical tests.
@@ -670,7 +603,7 @@ Phase 2 tokenizer and text substrate:
   byte fallback, and deterministic merges.
 - SentencePiece-compatible importer/exporter if native SentencePiece is not
   implemented directly.
-- Unicode normalization from v1.3 becomes mandatory input hygiene here.
+- Unicode normalisation from v1.3 becomes mandatory input hygiene here.
 - Tokenizer must be usable by Noesis without qLLM or Python.
 
 Phase 3 vector index:
@@ -696,10 +629,10 @@ Acceptance:
 - Tokenizer trains and round-trips on a Noesis corpus without qLLM.
 - TransE and DistMult examples run end-to-end using Eshkol tensors and AD.
 - Sparse tensor ops have finite-difference or algebraic correctness tests.
-- Noesis M2 smoke covers tokenize -> embed -> HNSW insert -> retrieve -> use in
+- Noesis M2 smoke covers tokenise -> embed -> HNSW insert -> retrieve -> use in
   an Aletheia/Sigma decision.
 
-**Exit criterion for v1.5**: Mneme can hold 10M+ embeddings, tokenize without
+**Exit criterion for v1.5**: Mneme can hold 10M+ embeddings, tokenise without
 qLLM, run TransE/DistMult KG embeddings. Noesis M2 fully unblocked.
 
 ---
@@ -931,14 +864,9 @@ Two items where my scheduling differs from the audit's ordering:
    scheduling (immediate faculty need) and AD ops unblock Sigma/Aletheia
    paper benchmarks. Pqueues/sets/deques landed early in v1.2.x; AD-op
    verification remains v1.3.
-2. **Audit lists CRDTs (#164) under M4 / v1.4 effort.** I'm parking CRDT work
-   in v1.8 because the distributed-multi-agent use case isn't pressing until
-   after the single-agent HTTP layer is proven in v1.4-v1.5. M4 wire-format
-   substrate (TCP/UDP + msgpack + protobuf) still ships in v1.4 as planned —
-   the gap is only in the higher-level CRDT library on top.
+2. **Audit lists CRDTs (#164) under M4 / v1.4 effort.** I'm parking CRDT work in v1.8 because the distributed-multi-agent use case isn't pressing until after the single-agent HTTP layer is proven in v1.4-v1.5. M4 wire-format substrate (TCP/UDP + msgpack + protobuf) still ships in v1.4 as planned. The gap is only in the higher-level CRDT library on top.
 
-Neither is a classification disagreement on whether the feature is needed —
-both ship. The difference is ~3 versions of lead time on CRDTs.
+Neither is a classification disagreement on whether the feature is needed. Both ship. The difference is ~3 versions of lead time on CRDTs.
 
 ---
 

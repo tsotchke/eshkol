@@ -48,47 +48,13 @@ being `OP_NATIVE_CALL`, the deliberate external boundary for host services.
 
 ## 0. Two execution layers of one system
 
-The SDNC runs on **two execution layers**, and both are built, run, and
-verified today. Numbers in circulation belong to one layer or the other;
-the two are complementary substrates for the same architecture, and they
-correspond opcode-for-capability.
+The SDNC runs on **two execution layers**, and both are built, run, and verified today. Numbers in circulation belong to one layer or the other. The two are complementary substrates for the same architecture, and they correspond opcode-for-capability.
 
-1. **The SDNC weight-matrix layer** (`lib/backend/weight_matrices.c`). A
-   six-layer transformer whose 12,220,422 analytically-constructed weights
-   *are* an **83-opcode ISA**: `OP_NOP=0 … OP_VOID=63` (64 base) +
-   `OP_AD_VAR=64 … OP_AD_COS=82` (**19 reverse-mode AD opcodes**), with a
-   later base stack op `OP_SWAP=83` bringing `OP_COUNT` to 84. Reverse-mode
-   automatic differentiation is a **first-class part of this ISA**:
-   differentiating a program is one extra dispatch state, computed through
-   the same weight matrices as the forward pass. The layer is verified three
-   ways (reference C / simulated transformer / matrix forward) at **127/127
-   inline** and **124/124 traced** programs, bit-identically on the full
-   per-step state, and it weight-implements **83 opcodes** — every opcode but
-   `OP_NATIVE_CALL=37`, the deliberate host boundary.
+1. **The SDNC weight-matrix layer** (`lib/backend/weight_matrices.c`). A six-layer transformer whose 12,220,422 analytically-constructed weights *are* an **83-opcode ISA**: `OP_NOP=0 … OP_VOID=63` (64 base) + `OP_AD_VAR=64 … OP_AD_COS=82` (**19 reverse-mode AD opcodes**), with a later base stack op `OP_SWAP=83` bringing `OP_COUNT` to 84. Reverse-mode automatic differentiation is a **first-class part of this ISA**: differentiating a program is one extra dispatch state, computed through the same weight matrices as the forward pass. The layer is verified three ways (reference C / simulated transformer / matrix forward) at **127/127 inline** and **124/124 traced** programs, bit-identically on the full per-step state, and it weight-implements **83 opcodes**, covering every opcode but `OP_NATIVE_CALL=37`, the deliberate host boundary.
 
-2. **The production bytecode VM** (`lib/backend/vm_core.c`, `eshkol_vm.c`,
-   `vm_native.c`). The compiler/runtime's executable ISA: a 73-value opcode
-   enum (`OP_NOP=0 … OP_VOID=63`, plus `OP_LANGUAGE_COVERAGE` 64/65,
-   `OP_LANGUAGE_COVERAGE_FORM` 71 and `OP_LANGUAGE_COVERAGE_READ` 72
-   instrumentation, `OP_GLOBAL_MARK` 66, the v2
-   closure encoding 67/68, `OP_RAISE_SECONDARY` 69 and `OP_TAIL_CALL_POPN` 70;
-   `OP_COUNT=73`) plus **822 native-call IDs spanning 0–2254** — measured on
-   the v1.4.0-connection cut as the distinct `case N:` labels in
-   `lib/backend/vm_native.c`'s dispatch — reached
-   through `OP_NATIVE_CALL`. Here the same capabilities run as native calls:
-   reverse-mode AD at **390–409** (+1841–1844), tensors 410–461, the
-   consciousness engine 509–547, i128 2100–2118 (§12).
+2. **The production bytecode VM** (`lib/backend/vm_core.c`, `eshkol_vm.c`, `vm_native.c`). The compiler and runtime expose an executable ISA built as a 73-value opcode enum (`OP_NOP=0 … OP_VOID=63`, plus `OP_LANGUAGE_COVERAGE` 64/65, `OP_LANGUAGE_COVERAGE_FORM` 71 and `OP_LANGUAGE_COVERAGE_READ` 72 instrumentation, `OP_GLOBAL_MARK` 66, the v2 closure encoding 67/68, `OP_RAISE_SECONDARY` 69 and `OP_TAIL_CALL_POPN` 70, with `OP_COUNT=73`) together with **822 native-call IDs spanning 0–2254** measured on the v1.4.0-connection cut as the distinct `case N:` labels in `lib/backend/vm_native.c`'s dispatch, all reached through `OP_NATIVE_CALL`. Here the same capabilities run as native calls: reverse-mode AD at **390–409** (+1841–1844), tensors 410–461, the consciousness engine 509–547, and i128 2100–2118 (§12).
 
-**The correspondence.** The two layers implement the same semantics on
-different substrates. The weight-matrix layer's AD opcodes `OP_AD_VAR=64 …
-OP_AD_COS=82` are the weight-encoded form of the production VM's AD native
-calls `390–409` — the same reverse-mode tape and rules, one expressed as
-transformer weights and one as C dispatch. The base opcodes `0–63` are
-shared verbatim. `OP_NATIVE_CALL=37` is the seam where the weight-matrix
-layer hands off to the production VM's native surface. When a source says
-"83-opcode ISA" it means layer 1; when an ID map cites "390" it means
-layer 2. §5 onward specifies layer 1; §12 specifies layer 2's native
-surface.
+**The correspondence.** The two layers implement the same semantics on different substrates. The weight-matrix layer's AD opcodes `OP_AD_VAR=64 … OP_AD_COS=82` are the weight-encoded form of the production VM's AD native calls `390–409`, using the same reverse-mode tape and rules, with one expressed as transformer weights and one as C dispatch. The base opcodes `0–63` are shared verbatim. `OP_NATIVE_CALL=37` is the seam where the weight-matrix layer hands off to the production VM's native surface. When a source says "83-opcode ISA" it means layer 1, and when an ID map cites "390" it means layer 2. §5 onward specifies layer 1, and §12 specifies layer 2's native surface.
 
 ---
 
@@ -105,36 +71,13 @@ deliberately-constructed transformers from the Tracr (Lindner et al.
 *provably* programmatic: they execute a fixed semantics for arbitrary
 inputs, given the right weight assignment, with no training.
 
-The natural question is whether the two facts share a common shape.
-If a trained transformer ends up encoding programs in its weights,
-what would it look like to start with a program and derive the
-weights *directly*, with no intervening fit? The Self-Differentiating
-Neural Computer is one answer. The construction is exhaustive enough
-to cover an actual bytecode (the Eshkol VM ISA, used by the
-production C compiler), specific enough that every parameter is named
-and accounted for, and verified strongly enough that any divergence
-counts as a bug — the artifact pins the per-step state vectors of two
-independent runners against each other and refuses to release a
-weight file until they agree.
+The natural question is whether the two facts share a common shape. If a trained transformer ends up encoding programs in its weights, what would it look like to start with a program and derive the weights *directly*, with no intervening fit? The Self-Differentiating Neural Computer is one answer. The construction is exhaustive enough to cover an actual bytecode (the Eshkol VM ISA, used by the production C compiler), specific enough that every parameter is named and accounted for, and verified strongly enough that any divergence counts as a bug. The artefact pins the per-step state vectors of two independent runners against each other and refuses to release a weight file until they agree.
 
-A second motivation is differentiable programming. If a program *is*
-a sequence of matmul layers, then $\partial \text{program}/\partial
-\text{input}$ and $\partial \text{program}/\partial \text{weights}$
-are both well-defined, available, and standard. The SDNC takes this
-seriously enough to put the AD tape *inside* the state vector that
-the transformer evolves: the reverse-mode walk runs through the same
-weight matrices as the forward pass, with no separate engine,
-because the tape lives in 64 of the 256 state dimensions. A program
-is a tensor; running it is matmul; differentiating it is the
-backward pass through the network whose weights *are* the interpreter.
+A second motivation is differentiable programming. If a program *is* a sequence of matmul layers, then $\partial \text{program}/\partial \text{input}$ and $\partial \text{program}/\partial \text{weights}$ are both well-defined, available, and standard. The SDNC takes this seriously enough to put the AD tape *inside* the state vector that the transformer evolves: the reverse-mode walk runs through the same weight matrices as the forward pass, with no separate engine, because the tape lives in 64 of the 256 state dimensions. A program is a tensor. Running it is matmul. Differentiating it is the backward pass through the network whose weights *are* the interpreter.
 
 ## 2. What is the SDNC?
 
-The Self-Differentiating Neural Computer is a fixed-weight neural
-network that **executes programs and computes their gradients** through
-its own forward passes — the AD tape lives in the state vector and the
-backward pass runs through the same weight matrices that implement the
-forward semantics.
+The Self-Differentiating Neural Computer is a fixed-weight neural network that **executes programs and computes their gradients** through its own forward passes. The AD tape lives in the state vector, and the backward pass runs through the same weight matrices that implement the forward semantics.
 
 Concretely (constants from `lib/backend/weight_matrices.c §53-86`):
 
@@ -142,22 +85,13 @@ Concretely (constants from `lib/backend/weight_matrices.c §53-86`):
   $H = 16$ attention heads with $\text{HD} = 2$ each, 12,220,422
   parameters. Layer activations: one Gaussian-attention block, one
   square-activation FFN, four gated-sigmoid FFNs.
-- **83-instruction ISA** (`weight_matrices.c §103-136`): 64 base opcodes
-  (`OP_NOP=0` through `OP_VOID=63`) plus 19 reverse-mode AD opcodes
-  (`OP_AD_VAR=64` through `OP_AD_COS=82`), with a later base stack op
-  `OP_SWAP=83` bringing `OP_COUNT` to **84**. This is the SDNC weight-matrix
-  layer's ISA; the production bytecode VM realises the same semantics as a
-  73-opcode enum plus 822 native calls (AD at 390–409), and the two layers
-  correspond opcode-for-capability (§0).
+- **83-instruction ISA** (`weight_matrices.c §103-136`): 64 base opcodes (`OP_NOP=0` through `OP_VOID=63`) plus 19 reverse-mode AD opcodes (`OP_AD_VAR=64` through `OP_AD_COS=82`), with a later base stack op `OP_SWAP=83` bringing `OP_COUNT` to **84**. This is the SDNC weight-matrix layer's ISA. The production bytecode VM realises the same semantics as a 73-opcode enum plus 822 native calls (AD at 390–409), and the two layers correspond opcode-for-capability (§0).
 - **83 opcodes weight-implemented**: arithmetic, comparison, control
   flow, type predicates, stack housekeeping (incl. `OP_SWAP`), bounded
   pair/vector/string ops, bounded closures and upvalues, bounded escape
   continuations, bounded integer division/modulus, the forward AD tape
   (record + saved-derivative table), and the full reverse-mode walk.
-- **1 deliberate external boundary**: `OP_NATIVE_CALL` (opcode 37)
-  carries a host-runtime ID and bridges to OS services and library
-  calls. The transformer correctly threads it through PC, operand,
-  and dispatch flags; the *callee* lives in C.
+- **1 deliberate external boundary**: `OP_NATIVE_CALL` (opcode 37) carries a host-runtime ID and bridges to OS services and library calls. The transformer correctly threads it through PC, operand, and dispatch flags, and the *callee* lives in C.
 - **Self-differentiating.** The AD tape is 8 nodes × 8 fields = 64
   dimensions of the state vector (`weight_matrices.c §175-177`,
   Zone C). `OP_AD_BACKWARD` flips `S_AD_IS_BACKWARD=1`; the dispatch
@@ -168,27 +102,18 @@ Concretely (constants from `lib/backend/weight_matrices.c §53-86`):
 
 The paper's framing is a **constructive — not statistical — proof**
 that a transformer can *be* an interpreter when its weights come from
-the ISA spec rather than from gradient descent. The artifact in this
+the ISA spec rather than from gradient descent. The artefact in this
 repository is the empirical confirmation: the production C VM, the C
 simulator of the layer functions, and the actual `W \cdot x + b`
 matrix forward pass agree on every byte.
 
 ## 3. The constructive-proof framing
 
-Most claims that a neural architecture is "Turing complete" are
-existence proofs. The universal approximation theorem (Cybenko 1989)
-proves *that* weights exist; it does not say what they are. The
-Turing-completeness of recurrent and transformer networks (Siegelmann
-& Sontag 1995; Pérez et al. 2021; Wei et al. 2022) proves the same
-thing one level up, with the weights still existentially quantified.
-Such proofs do not let you take a program and produce the weights.
+Most claims that a neural architecture is "Turing complete" are existence proofs. The universal approximation theorem (Cybenko 1989) proves *that* weights exist, but it does not say what they are. The Turing-completeness of recurrent and transformer networks (Siegelmann & Sontag 1995; Pérez et al. 2021; Wei et al. 2022) proves the same thing one level up, with the weights still existentially quantified. Such proofs do not let you take a program and produce the weights.
 
 The SDNC follows a different lineage:
 
-- **Differentiable Forth** (Bošnjak et al. 2017): a Forth interpreter
-  whose primitive opcodes are differentiable subprograms with
-  *sketch* parameters that may be learned. The construction is
-  modular; the holes are still trained.
+- **Differentiable Forth** (Bošnjak et al. 2017): a Forth interpreter whose primitive opcodes are differentiable subprograms with *sketch* parameters that may be learned. The construction is modular, but the holes are still trained.
 - **RASP** (Weiss et al. 2021): a domain-specific language whose
   `select`/`aggregate` primitives compile to attention heads. RASP
   programs are guaranteed transformer-executable, but the compiler
@@ -202,38 +127,28 @@ The SDNC follows a different lineage:
   fixed-weight transformer that emulates a small ISA when iterated
   against itself. About 5 opcodes, 4-bit operands.
 
-The SDNC extends this lineage in three respects: it targets a
-*production* 83-opcode ISA (not a DSL chosen to make the compilation
-easy), it includes reverse-mode AD as an in-ISA capability
-(differentiating programs is one extra dispatch state, not a separate
-engine), and it pins **bit-identical** agreement on the *full per-step
-state vector* — not just on output. Any divergence is a regression to
-be fixed; the artefact will not ship if a single byte diverges (see
-the bug history in §6).
+The SDNC extends this lineage in three respects. It targets a *production* 83-opcode ISA (not a DSL chosen to make the compilation easy), it includes reverse-mode AD as an in-ISA capability (differentiating programs is one extra dispatch state, not a separate engine), and it pins **bit-identical** agreement on the *full per-step state vector*, not just on output. Any divergence is a regression to be fixed. The artefact will not ship if a single byte diverges (see the bug history in §6).
 
 ## 4. The artefact contract
 
 The verification harness ships with three independent runners
 (`lib/backend/weight_matrices.c`):
 
-1. **Reference C interpreter** — `execute_step` at line 441 and
+1. **Reference C interpreter**: `execute_step` at line 441 and
    `run_reference` near line 1252. A direct C `switch` over the 83
    opcodes; the ground truth.
-2. **Simulated transformer** — `layer0_attention`, `layer1_ffn`,
+2. **Simulated transformer**: `layer0_attention`, `layer1_ffn`,
    `layer2_ffn`, `layer3_ffn`, `layer4_ffn`, plus the backward
    `ad_backward_step`. C functions that mirror what each weight matrix
    computes, but implement the operations as plain arithmetic. Lets us
    isolate a logic bug in the layer functions from an encoding bug in
    the matrix form.
-3. **Matrix-based forward pass** — `forward_with_weights` (line 5514).
+3. **Matrix-based forward pass**: `forward_with_weights` (line 5514).
    The actual `W \cdot x + b` matrix multiplication through the
    `InterpreterWeights` struct. Six layers, plus the second Layer-5
    pass for backward.
 
-Agreement across all three modes is the verification chain. Mode 1 is
-the spec by construction; mode 2 confirms the analytical layer
-functions match the spec; mode 3 confirms the weight matrices
-reproduce the layer functions when applied through standard matmul.
+Agreement across all three modes is the verification chain. Mode 1 is the spec by construction. Mode 2 confirms the analytical layer functions match the spec. Mode 3 confirms the weight matrices reproduce the layer functions when applied through standard matmul.
 
 For every program in the **124-program traced suite**, every step,
 every field of the 256-dimensional state vector is compared
@@ -305,7 +220,7 @@ runtime state (`weight_matrices.c §136-264`):
 208-255 arena op transients    (pair/vector/list write windows)
 ```
 
-The **bounds** that the artifact contract operates within:
+The **bounds** that the artefact contract operates within:
 
 - arena live-cell count ≤ 16, vectors/strings inline ≤ 4 elements,
   closure upvalues ≤ 4, bounded escape continuations = 4 arena cells;
@@ -318,13 +233,7 @@ The **bounds** that the artifact contract operates within:
 - MEM register file size = 4; bytecode buffer = 64 entries in the
   simulator and a 256-entry buffer in the matrix forward path.
 
-These bounds are the *contract*; programs that stay inside them
-execute end-to-end through matrix multiplication, with every step
-agreeing bit-identically with the reference. Programs outside them
-fall back to the production Eshkol VM (which has no such bounds).
-The bounds are *not* fundamental to the architecture: they are the
-slice that the current 12.22 M-parameter, 256-dim model covers; a
-larger state vector and FFN width scale them linearly.
+These bounds are the *contract*. Programs that stay inside them execute end-to-end through matrix multiplication, with every step agreeing bit-identically with the reference. Programs outside them fall back to the production Eshkol VM (which has no such bounds). The bounds are *not* fundamental to the architecture. They are the slice that the current 12.22 M-parameter, 256-dim model covers, and a larger state vector and FFN width scale them linearly.
 
 ## 6. The five bit-identity bugs
 
@@ -351,26 +260,11 @@ and preserved the bit-identical contract.
 
 ### 6.1 Bug #1 — Softmax temperature was too low
 
-**Symptom.** `tail sum(100)` diverged: matrix forward path had
-`tos = 4.4e-16` at step 1206; reference VM had exactly `0`. The
-discrepancy propagated indefinitely through state accumulation but
-stayed below the inline 0.01 tolerance, so the inline test passed
-while the per-step trace caught it.
+**Symptom.** `tail sum(100)` diverged. The matrix forward path had `tos = 4.4e-16` at step 1206, and the reference VM had exactly `0`. The discrepancy propagated indefinitely through state accumulation but stayed below the inline 0.01 tolerance, so the inline test passed while the per-step trace caught it.
 
-**Diagnosis.** With $\mathrm{SCALE} = 100$, Layer 0's attention
-softmax has a peak-to-adjacent score gap of
-$\mathrm{SCALE}/(2\sqrt{2}) \approx 35.4$. $\exp(-35.4) \approx 4.6
-\times 10^{-16}$ is perfectly representable in float32 — denormals do
-not kick in until $\exp(-87)$ — so every "off-peak" position
-contributed a residue to the value sum. The contribution was tiny but
-real and accumulated step by step.
+**Diagnosis.** With $\mathrm{SCALE} = 100$, Layer 0's attention softmax has a peak-to-adjacent score gap of $\mathrm{SCALE}/(2\sqrt{2}) \approx 35.4$. $\exp(-35.4) \approx 4.6 \times 10^{-16}$ can be represented perfectly in float32, since denormals do not kick in until $\exp(-87)$, so every "off-peak" position contributed a residue to the value sum. The contribution was tiny but real and accumulated step by step.
 
-**Fix.** Raise $\mathrm{SCALE}$ to 300. The peak-to-adjacent gap
-becomes $\approx 106 > 87$, so $\exp(-\text{gap})$ underflows to
-*literal float32 zero*. Documented at `weight_matrices.c §59-84`. The
-analytic bound for full saturation is
-$\mathrm{SCALE} > 246$; 300 leaves a ~50-ULP margin per step,
-sufficient for the 6-layer accumulation chain.
+**Fix.** Raise $\mathrm{SCALE}$ to 300. The peak-to-adjacent gap becomes $\approx 106 > 87$, so $\exp(-\text{gap})$ underflows to *literal float32 zero*. This is documented at `weight_matrices.c §59-84`. The analytic bound for full saturation is $\mathrm{SCALE} > 246$, and 300 leaves a ~50-ULP margin per step, which is sufficient for the 6-layer accumulation chain.
 
 ### 6.2 Bug #2 — Layer 4 forward tape-write missing the IS_FORWARD gate
 
@@ -380,15 +274,7 @@ the `AD_CUR_VALUE` of node 0 scribbled into tape slot 1) while the
 reference had `tape[1] = 0`. Visible in the trace for the
 "AD edge: grad of var = 1" program.
 
-**Diagnosis.** Layer 4 writes the tape on forward (`OP_AD_VAR/CONST/
-ADD/MUL/…`). The intended gate is `(S_AD_TAPE_LEN == slot) AND
-(S_AD_IS_FORWARD == 1)`. The generator's loop had only the
-`S_AD_TAPE_LEN` coefficient wired; the comment promised the
-`S_AD_IS_FORWARD` coefficient but the source did not set it. So
-during *backward*, when `S_AD_IS_FORWARD = 0` but `S_AD_TAPE_LEN`
-took whatever value it had been left at, the gate fired and the
-forward-write neuron pair scribbled `S_AD_CUR_VALUE` into the
-matching tape slot.
+**Diagnosis.** Layer 4 writes the tape on forward (`OP_AD_VAR/CONST/ADD/MUL/…`). The intended gate is `(S_AD_TAPE_LEN == slot) AND (S_AD_IS_FORWARD == 1)`. The generator's loop had only the `S_AD_TAPE_LEN` coefficient wired, and the comment promised the `S_AD_IS_FORWARD` coefficient but the source did not set it. So during *backward*, when `S_AD_IS_FORWARD = 0` but `S_AD_TAPE_LEN` took whatever value it had been left at, the gate fired and the forward-write neuron pair scribbled `S_AD_CUR_VALUE` into the matching tape slot.
 
 **Fix.** Add the `S_AD_IS_FORWARD` row of every forward-write gate
 in Layer 4 (`weight_matrices.c §4882-4951`). See bug 3 for the
@@ -401,16 +287,7 @@ weight `SCALE`. The single-AD-VAR program now wrote correctly during
 forward but *reopened* the gate during backward on programs with
 high `S_AD_TAPE_LEN`.
 
-**Diagnosis.** The gate's bias is
-$\mathrm{SCALE}(-\text{slot} + 0.5) - \mathrm{SCALE}$, so the gate
-input under matching tape length and `IS_FORWARD = 0` is
-$\mathrm{SCALE}\cdot(0 \pm 0.5) - \mathrm{SCALE} \approx
--\mathrm{SCALE}/2$ — sigmoid-closed. But if `S_AD_TAPE_LEN` happens
-to equal 7 (which it does during the latter half of a long forward
-sequence), the gate input is $\mathrm{SCALE}\cdot 7 +
-\mathrm{SCALE}\cdot 0 + \text{bias} = \mathrm{SCALE}\cdot 6$
-*before* the IS_FORWARD term — far past saturation. The intended
-AND truth table never held: it became "either input opens the gate".
+**Diagnosis.** The gate's bias is $\mathrm{SCALE}(-\text{slot} + 0.5) - \mathrm{SCALE}$, so the gate input under matching tape length and `IS_FORWARD = 0` is $\mathrm{SCALE}\cdot(0 \pm 0.5) - \mathrm{SCALE} \approx -\mathrm{SCALE}/2$, which is sigmoid-closed. But if `S_AD_TAPE_LEN` happens to equal 7 (which it does during the latter half of a long forward sequence), the gate input is $\mathrm{SCALE}\cdot 7 + \mathrm{SCALE}\cdot 0 + \text{bias} = \mathrm{SCALE}\cdot 6$ *before* the IS_FORWARD term, far past saturation. The intended AND truth table never held: it became "either input opens the gate".
 
 **Fix.** Multiply the `S_AD_IS_FORWARD` coefficient by 10. The
 binary condition now contributes $10\cdot\mathrm{SCALE}$ when
@@ -475,28 +352,11 @@ reference's backward pass now follow the same operation order as
 the matrix path's Layer 1. The 1-ULP gradient divergence
 disappeared.
 
-This is the most philosophically interesting of the five fixes.
-Bit-identity required *the reference VM to match the matrix
-architecture's arithmetic*, not the other way around. The square-
-activation FFN cannot do direct multiplication architecturally;
-the polarisation identity is what it can compute; the reference
-implementation has to follow suit if it wants to be a spec for
-"what the transformer is allowed to compute." Documented at
-`weight_matrices.c §1055-1063`.
+This is the most philosophically interesting of the five fixes. Bit-identity required *the reference VM to match the matrix architecture's arithmetic*, not the other way around. The square-activation FFN cannot do direct multiplication architecturally. The polarisation identity is what it can compute, and the reference implementation has to follow suit if it wants to be a spec for "what the transformer is allowed to compute." Documented at `weight_matrices.c §1055-1063`.
 
 ### 6.6 The aftermath
 
-After these five fixes, the agreement was 71/71 inline plus 71/71
-on full per-step state (commit `7301dc4`). The subsequent bounded-
-arena memory-ops series (state vector extended from 128 to 256,
-arena bank added, pair/vector/string/closure/escape-continuation
-opcodes encoded; see
-`docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md §8`) expanded
-the suite to 124 traced programs and to 83 weight-encoded opcodes
-without weakening the bit-identity contract. Each new opcode goes
-through the same three-way verification harness; any per-step
-divergence is treated as a regression to fix, not as documentable
-drift.
+After these five fixes, the agreement was 71/71 inline plus 71/71 on full per-step state (commit `7301dc4`). The subsequent bounded-arena memory-ops series (state vector extended from 128 to 256, arena bank added, pair/vector/string/closure/escape-continuation opcodes encoded; see `docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md §8`) expanded the suite to 124 traced programs and to 83 weight-encoded opcodes without weakening the bit-identity contract. Each new opcode goes through the same three-way verification harness, and any per-step divergence is treated as a regression to fix, not as documentable drift.
 
 ## 7. Reproducibility
 
@@ -524,19 +384,8 @@ Expected wall time on a 2023 M2 Max: **under five minutes**. The
 script orchestrates four phases (`scripts/paper/run_paper_suite.sh
 §30-69`):
 
-1. **Build + regenerate weights.** `export_weights.sh` configures
-   CMake against `build-paper/` (hermetic; does not touch the user's
-   normal build), builds the `weight_matrices` tool, runs it with
-   the verification suite, and exits non-zero if any of the 127
-   inline tests fails. `ESHKOL_WEIGHTS_OUT` is honoured to put the
-   QLMW file where the suite expects it.
-2. **Dump both traces in one run.** A single
-   `weight_matrices --trace-vm <path> --trace-transformer <path>`
-   invocation runs the suite once and emits both JSONL files. The
-   two trace files are *identical except for `is_native` flagging
-   on the boundary opcode*; the matrix forward path duplicates the
-   reference state at every weight-implemented step, so the same
-   binary can dump both.
+1. **Build + regenerate weights.** `export_weights.sh` configures CMake against `build-paper/` in a hermetic build that does not touch the user's normal build, builds the `weight_matrices` tool, runs it with the verification suite, and exits non-zero if any of the 127 inline tests fails. `ESHKOL_WEIGHTS_OUT` is honoured to put the QLMW file where the suite expects it.
+2. **Dump both traces in one run.** A single `weight_matrices --trace-vm <path> --trace-transformer <path>` invocation runs the suite once and emits both JSONL files. The two trace files are *identical except for `is_native` flagging on the boundary opcode*. The matrix forward path duplicates the reference state at every weight-implemented step, so the same binary can dump both.
 3. **Compare.** `compare_traces.py` groups the two JSONL files by
    `(program_id, program, step)`, compares the eight tracked fields
    (`pc, sp, tos, sos, registers, memory, tape, flags`) bit-
@@ -567,11 +416,7 @@ matching the parameter headline byte-exactly, and the suite reports
 these values whenever the suite grows, and freeze them at the verification
 SHA when cutting a paper release (the *paper* pins its own frozen set).
 
-The `vm-traces.jsonl` and `transformer-traces.jsonl` files are
-expected to be bit-identical (same SHA-256) because the matrix path
-*is* bit-identical to the reference on the full per-step state.
-Platform divergence is a bug; please file an issue with the
-platform details (CPU, libc, FP environment).
+The `vm-traces.jsonl` and `transformer-traces.jsonl` files are expected to be bit-identical (same SHA-256) because the matrix path *is* bit-identical to the reference on the full per-step state. Platform divergence is a bug, so please file an issue with the platform details (CPU, libc, FP environment).
 
 ### 7.4 Pinned historical artifact
 
@@ -591,17 +436,11 @@ docker run --rm -v "$(pwd):/work" -w /work eshkol-paper \
     scripts/paper/run_paper_suite.sh
 ```
 
-Later commits expanded the bounded arena memory-ops; the SHA-256
-values above are the *current* artifact, not the pinned historical
-one. Both are valid: the pin demonstrates the SDNC at its first
-published frozen state; the current artifact demonstrates that the
-contract has held while the weight coverage grew from 57 to 83 opcodes.
+Later commits expanded the bounded arena memory-ops. The SHA-256 values above are the *current* artefact, not the pinned historical one. Both are valid. The pin demonstrates the SDNC at its first published frozen state. The current artefact demonstrates that the contract has held while the weight coverage grew from 57 to 83 opcodes.
 
 ### 7.5 The QLMW binary format
 
-The weight container is a 28-byte header followed by the raw
-`InterpreterWeights` struct (written by `export_weights_binary`,
-`weight_matrices.c §5642`; triggered by `ESHKOL_WEIGHTS_OUT`):
+The weight container is a 28-byte header followed by the raw `InterpreterWeights` struct, written by `export_weights_binary` (`weight_matrices.c §5642`) and triggered by `ESHKOL_WEIGHTS_OUT`:
 
 ```text
 offset  bytes  field
@@ -615,26 +454,16 @@ offset  bytes  field
  28       …   InterpreterWeights raw struct (12,220,422 floats + 6 ints)
 ```
 
-QLMW v3 is the inference format used by the paper artefact, and it is
-what the `eshkol-qllm-run` tool loads (§13). QLMW v4 is the training-mode
-checkpoint format: `qllm_backward.c` defines its header (`QlmwHeaderV4`,
-magic `0x514C4D57`, version 4, plus optimiser-step and flags fields) that
-the training loop uses to checkpoint weights *and* optimiser state. The
-reverse-mode backward pass the training loop runs is built and
-gradient-checked to relative error < 1e-6 (§13); the AdamW optimiser step
-and v4 checkpoint I/O that consume the format are on the build path. The
-`gen_paper_tables.py` table generator verifies the magic and derives the
-parameter count from `stat.st_size - 28` divided by 4
-(`scripts/paper/gen_paper_tables.py §38-67`).
+QLMW v3 is the inference format used by the paper artefact, and it is what the `eshkol-qllm-run` tool loads (§13). QLMW v4 is the training-mode checkpoint format. `qllm_backward.c` defines its header (`QlmwHeaderV4`, magic `0x514C4D57`, version 4, plus optimiser-step and flags fields) that the training loop uses to checkpoint weights *and* optimiser state. The reverse-mode backward pass the training loop runs is built and gradient-checked to relative error < 1e-6 (§13). The AdamW optimiser step and v4 checkpoint I/O that consume the format are on the build path. The `gen_paper_tables.py` table generator verifies the magic and derives the parameter count from `stat.st_size - 28` divided by 4 (`scripts/paper/gen_paper_tables.py §38-67`).
 
 ### 7.6 Interpreting the agreement metrics
 
 `compare_traces.py` reports two metrics
 (`scripts/paper/compare_traces.py §285-291`):
 
-- **`output_agreeing_programs`** — the paper's §4.4 claim. The first
+- **`output_agreeing_programs`**: the paper's §4.4 claim. The first
   `OP_PRINT` of every program matches between the two runners.
-- **`fully_agreeing_programs`** — the stricter check. Every byte of
+- **`fully_agreeing_programs`**: the stricter check. Every byte of
   every step's state vector matches. The matrix path has *no
   architectural way to compute direct multiplication* (Layer 1 is a
   SQUARE FFN), so the reference VM's backward path must use the
@@ -649,7 +478,7 @@ on the full state, not just on output.
 
 `opcode-coverage.json` records, for every opcode in the canonical
 0–83 ISA, which test programs exercise it. The current strict
-artifact weight-covers **83 opcodes** (every opcode but
+artefact weight-covers **83 opcodes** (every opcode but
 `OP_NATIVE_CALL=37`):
 
 ```text
@@ -658,11 +487,7 @@ native_delegated     : (empty)
 transformer_native_assisted : (empty)
 ```
 
-`OP_NATIVE_CALL = 37` is intentionally outside; the canonical ISA's
-*only* host-runtime boundary remains the only artefact-uncovered
-opcode. The exercised trace set has *no* native-assisted transformer
-steps and *no* IS_NATIVE postprocess assistance; the bounded artefact
-ran end-to-end through matmul for every opcode it touched.
+`OP_NATIVE_CALL = 37` is intentionally outside. The canonical ISA's *only* host-runtime boundary remains the only artefact-uncovered opcode. The exercised trace set has *no* native-assisted transformer steps and *no* IS_NATIVE postprocess assistance. The bounded artefact ran end-to-end through matmul for every opcode it touched.
 
 The per-opcode test-program list is regenerated by
 `compare_traces.py` during the suite run and surfaced in the
@@ -677,18 +502,10 @@ The repository's weight generator
 (`lib/backend/weight_matrices.c §59-84`) ships with
 $\mathrm{SCALE} = 300$, not 100. Two reasons:
 
-1. **Empirical accumulation.** At $S = 100$ the softmax score gap
-   between the peak position and its adjacent positions is
-   $\approx 35.4$, so the off-peak residue is
-   $\exp(-35.4) \approx 4.6 \times 10^{-16}$ — perfectly
-   representable in float32, and observed to propagate as
-   `tos = 4.4e-16` in `tail sum(100)` at step 1206 versus exactly
-   `0` in the reference (bug #1 above).
+1. **Empirical accumulation.** At $S = 100$ the softmax score gap between the peak position and its adjacent positions is $\approx 35.4$, so the off-peak residue is $\exp(-35.4) \approx 4.6 \times 10^{-16}$. This is perfectly representable in float32, and it is observed to propagate as `tos = 4.4e-16` in `tail sum(100)` at step 1206 versus exactly `0` in the reference (bug #1 above).
 2. **Underflow margin.** $S = 300$ pushes the gap to $\approx 106
    > 87$, so $\exp(-\text{gap})$ underflows to literal float32 zero
-   (denormals start at $\exp(-87)$). The proof's bound is tight only
-   for the indicator gates; full bit-identical agreement at the
-   attention-softmax level requires the larger margin.
+   (denormals start at $\exp(-87)$). The proof's bound is tight only for the indicator gates, and full bit-identical agreement at the attention-softmax level requires the larger margin.
 
 The comment block at `weight_matrices.c §59-84` is the canonical
 justification.
@@ -707,46 +524,39 @@ Noesis companion repository.
 
 ## 11. See also
 
-- `docs/breakdown/COMPUTABLE_TRANSFORMER.md` — the architectural
+- `docs/breakdown/COMPUTABLE_TRANSFORMER.md`: the architectural
   specification (six-layer schedule, attention as one-hot fetch,
   polarisation arithmetic, QLMW format, bibliography).
-- `docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md` — the per-
+- `docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md`: the per-
   opcode-class implementation log; how each of the 82
   weight-encoded opcodes maps onto the gated-FFN structure.
-- `docs/breakdown/BYTECODE_VM.md` — the ISA reference for the
+- `docs/breakdown/BYTECODE_VM.md`: the ISA reference for the
   underlying 83-opcode bytecode.
-- `docs/breakdown/AUTODIFF.md` — reverse-mode AD specification.
-- `docs/tutorials/03_WEIGHT_MATRIX_TRANSFORMER.md` — shorter,
+- `docs/breakdown/AUTODIFF.md`: reverse-mode AD specification.
+- `docs/tutorials/03_WEIGHT_MATRIX_TRANSFORMER.md`: shorter,
   user-facing exposition.
-- `lib/backend/weight_matrices.c` — the analytical weight
+- `lib/backend/weight_matrices.c`: the analytical weight
   constructor and verifier (7,649 lines).
-- `lib/backend/vm_core.c` — the production bytecode VM opcode enum
+- `lib/backend/vm_core.c`: the production bytecode VM opcode enum
   (73 values; layer 2, see §0), plus the 822-ID native-call surface.
-- `lib/backend/weight_matrices.c §103-136` — the SDNC weight-matrix
+- `lib/backend/weight_matrices.c §103-136`: the SDNC weight-matrix
   layer's 83-opcode ISA enum (`OP_COUNT=84` incl. `OP_SWAP=83`).
-- `lib/backend/qllm_backward.c` + `inc/eshkol/backend/qllm_backward.h`
-  — the weight-matrix backward pass and its public surface (§13).
-- `lib/backend/qllm_interpreter.c` — the `eshkol-qllm-run` tool that
+- `lib/backend/qllm_backward.c` + `inc/eshkol/backend/qllm_backward.h`:
+  the weight-matrix backward pass and its public surface (§13).
+- `lib/backend/qllm_interpreter.c`: the `eshkol-qllm-run` tool that
   executes bytecode through a loaded QLMW file (§13).
-- `lib/core/sdnc_finetune.c` + `lib/core/sdnc_finetune.h` — exact-forward
+- `lib/core/sdnc_finetune.c` + `lib/core/sdnc_finetune.h`: exact-forward
   control fine-tuning of the constructed weights (§14,
   [ADR-0032](design/adr/0032-exact-forward-control-fine-tuning.md)).
-- `scripts/paper/` — the trace-dump, comparison, and
+- `scripts/paper/`: the trace-dump, comparison, and
   table-generation pipeline.
-- `artifacts/paper/` — the reproducibility package and outputs.
+- `artifacts/paper/`: the reproducibility package and outputs.
 
 ---
 
 ## 12. The production VM native-call surface (layer 2)
 
-The production bytecode VM (layer 2, §0) reaches beyond its 73 opcodes
-through `OP_NATIVE_CALL`. On the v1.4.0-connection cut it dispatches **822 distinct
-native-call IDs, spanning 0–2254** (`lib/backend/vm_native.c`, driven by
-the builtin table in `eshkol_vm.c`). These are host-runtime IDs threaded
-through the single `OP_NATIVE_CALL` boundary. The map below verifies the
-principal capability ranges — earlier docs' narrower ranges (e.g. "AD 370–409",
-"consciousness 500–549") understate them — and the complete ID set is the
-`case` labels of that dispatch.
+The production bytecode VM (layer 2, §0) reaches beyond its 73 opcodes through `OP_NATIVE_CALL`. On the v1.4.0-connection cut it dispatches **822 distinct native-call IDs, spanning 0–2254** (`lib/backend/vm_native.c`, driven by the builtin table in `eshkol_vm.c`). These are host-runtime IDs threaded through the single `OP_NATIVE_CALL` boundary. The map below verifies the principal capability ranges. The narrower ranges in earlier docs (e.g. "AD 370–409", "consciousness 500–549") understate them. The complete ID set is the `case` labels of that dispatch.
 
 | Capability | Native-call IDs (current) | Verified behaviour |
 |---|---|---|
@@ -756,12 +566,7 @@ principal capability ranges — earlier docs' narrower ranges (e.g. "AD 370–40
 | High-level `gradient` | `750` | `(gradient f x)` works on the VM (arity-2 form, verified). Curried application `((gradient f) x)` is on the build path. |
 | 128-bit integers (i128) | **2100–2118** (all 19 IDs: `i128`, add/sub/mul/quotient, …) | Present and dispatched; **previously undocumented** in this file. |
 
-These are layer 2's realisation of the system's capabilities as native
-calls. They correspond to layer 1's weight-encoded ISA: the AD native
-calls `390–409` are the production-VM form of the weight-matrix AD opcodes
-`OP_AD_VAR=64 … OP_AD_COS=82` (§0) — the same reverse-mode tape, one as C
-dispatch and one as transformer weights. Regenerate the full map from
-`eshkol_vm.c`'s builtin table when it drifts.
+These are layer 2's realisation of the system's capabilities as native calls. They correspond to layer 1's weight-encoded ISA. The AD native calls `390–409` are the production-VM form of the weight-matrix AD opcodes `OP_AD_VAR=64 … OP_AD_COS=82` (§0), using the same reverse-mode tape, one as C dispatch and one as transformer weights. Regenerate the full map from `eshkol_vm.c`'s builtin table when it drifts.
 
 ---
 
@@ -770,88 +575,30 @@ dispatch and one as transformer weights. Regenerate the full map from
 Two SDNC source files that were previously source-only (compiled by
 nothing, covered by nothing) are now wired into the build:
 
-**`eshkol-qllm-run`** (`lib/backend/qllm_interpreter.c`). A standalone
-tool that loads a QLMW v3 weight file (default `/tmp/interpreter_weights.bin`,
-produced by the `weight_matrices` tool via `ESHKOL_WEIGHTS_OUT`) and
-executes Eshkol bytecode by running the six-layer transformer forward
-pass — the weights *are* the interpreter. It runs a built-in program
-battery (`3+5`, `(3+5)*2`, recursive `fact(5)=120`, `car(cons 3 4)`, …)
-and can load external `.eskb`/`.bc` files. The default build uses the
-portable C reference matmul (no external dependency); `-DUSE_QLLM`
-additionally links the qLLM NEON/Metal tensor backend for an
-accelerated benchmark. Verified: loads the 48,881,716-byte QLMW v3
-export and passes 9/9 built-in programs.
+**`eshkol-qllm-run`** (`lib/backend/qllm_interpreter.c`). A standalone tool that loads a QLMW v3 weight file (default `/tmp/interpreter_weights.bin`, produced by the `weight_matrices` tool via `ESHKOL_WEIGHTS_OUT`) and executes Eshkol bytecode by running the six-layer transformer forward pass, where the weights *are* the interpreter. It runs a built-in program battery (`3+5`, `(3+5)*2`, recursive `fact(5)=120`, `car(cons 3 4)`, …) and can load external `.eskb`/`.bc` files. The default build uses the portable C reference matmul with no external dependency, and `-DUSE_QLLM` additionally links the qLLM NEON/Metal tensor backend for an accelerated benchmark. Verified: loads the 48,881,716-byte QLMW v3 export and passes 9/9 built-in programs.
 
-**`eshkol-qllm-backward`** (`lib/backend/qllm_backward.c` +
-`inc/eshkol/backend/qllm_backward.h`). The reverse-mode backward pass
-through the same six-layer weight matrices — the training-mode companion
-to the analytical forward constructor. The two FFN backward passes
-(SQUARE-activation and gated-sigmoid) are now a public surface, compiled
-into a static library by the normal build. The math is precision-generic
-(`qllm_real`, default `float` so the QLMW/`InterpreterWeights` layout is
-byte-identical).
+**`eshkol-qllm-backward`** (`lib/backend/qllm_backward.c` + `inc/eshkol/backend/qllm_backward.h`). The reverse-mode backward pass through the same six-layer weight matrices serves as the training-mode companion to the analytical forward constructor. The two FFN backward passes (SQUARE-activation and gated-sigmoid) are now a public surface, compiled into a static library by the normal build. The mathematics is precision-generic (`qllm_real`, default `float` so the QLMW/`InterpreterWeights` layout is byte-identical).
 
-*Gradient-check contract.* `tests/backend/qllm_backward_gradcheck_test.c`
-(ctest `qllm_backward_gradcheck`) validates the analytical gradients
-against a central finite-difference reference using the aggregate L2
-relative-error statistic
-$\lVert \text{num} - \text{ana} \rVert_2 / (\lVert \text{num} \rVert_2 +
-\lVert \text{ana} \rVert_2)$ over sampled parameter and input
-coordinates. Because a single-precision finite-difference check bottoms
-out near `1e-3`, the test recompiles the backward source with
-`-DQLLM_REAL=double`; the finite-difference floor then drops far below
-the **`1e-6`** bar. Achieved on `master`: **SQUARE `3.7e-9`, gated
-`2.3e-9`** — both roughly 250× inside tolerance. The production
-(float) instantiation is unchanged by the test.
+*Gradient-check contract.* `tests/backend/qllm_backward_gradcheck_test.c` (ctest `qllm_backward_gradcheck`) validates the analytical gradients against a central finite-difference reference using the aggregate L2 relative-error statistic $\lVert \text{num} - \text{ana} \rVert_2 / (\lVert \text{num} \rVert_2 + \lVert \text{ana} \rVert_2)$ over sampled parameter and input coordinates. Because a single-precision finite-difference check bottoms out near `1e-3`, the test recompiles the backward source with `-DQLLM_REAL=double`, and the finite-difference floor then drops far below the **`1e-6`** bar. Achieved on `master`: **SQUARE `3.7e-9`, gated `2.3e-9`**, both roughly 250× inside tolerance. The production (float) instantiation is unchanged by the test.
 
-*Training path.* `qllm_backward.c` defines the QLMW v4 checkpoint header
-(weights + optimiser state) that the training loop checkpoints to. The
-reverse-mode backward pass the loop runs is built and certified by the
-gradient check above; the AdamW optimiser step and v4 checkpoint I/O that
-complete the loop are the next items on the build path.
+*Training path.* `qllm_backward.c` defines the QLMW v4 checkpoint header (weights + optimiser state) that the training loop checkpoints to. The reverse-mode backward pass the loop runs is built and certified by the gradient check above. The AdamW optimiser step and v4 checkpoint I/O that complete the loop are the next items on the build path.
 
 ---
 
 ## 14. Fine-tuning the control weights with an exact forward pass
 
-The construction margin that makes the forward pass exact (§9) also makes the
-exact derivative of every **control** weight identically zero. Every gate
-pre-activation sits at least `SCALE/2 = 150` from the clamp of
-`sdnc_sigmoidf`, so `s (1 - s) = 0`; the Layer-0 softmax is one-hot, so its
-Jacobian vanishes too. The gate thresholds, gate columns, `W_Q`, `W_K` and
-`b_Q` get a gradient of exactly zero, while the value weights keep exact,
-sparse gradients. Lowering `SCALE` is no way out: the interpreter is exact down
-to about 60 and stops running at 10.
+The construction margin that makes the forward pass exact (§9) also makes the exact derivative of every **control** weight identically zero. Every gate pre-activation sits at least `SCALE/2 = 150` from the clamp of `sdnc_sigmoidf`, so `s (1 - s) = 0`. The Layer-0 softmax is one-hot, so its Jacobian vanishes too. The gate thresholds, gate columns, `W_Q`, `W_K` and `b_Q` get a gradient of exactly zero, while the value weights keep exact, sparse gradients. Lowering `SCALE` is no way out. The interpreter is exact down to about 60 and stops running at 10.
 
 The repository fine-tunes the control weights anyway, with the forward pass
 left exact ([ADR-0032](design/adr/0032-exact-forward-control-fine-tuning.md)):
 
-1. **Backward smoothing as an argument.** `sdnc_backward_smoothed` takes
-   `{gate_beta, attn_beta}` and differentiates the gate as
-   `sigma(beta * pre)` — the expectation of a hard threshold under logistic
-   noise — and the softmax as `softmax(beta * logits)`; all other chain-rule
-   factors are the exact forward values. `sdnc_backward` is the `beta = 1`
-   case and stays bit-identical to `backward_through_weights`. The rule lives
-   once, in `inc/eshkol/core/saturating_vjp.h`, shared with
-   `qllm_backward.c`.
+1. **Backward smoothing as an argument.** `sdnc_backward_smoothed` takes `{gate_beta, attn_beta}` and differentiates the gate as `sigma(beta * pre)`, which is the expectation of a hard threshold under logistic noise, and the softmax as `softmax(beta * logits)`. All other chain-rule factors are the exact forward values. `sdnc_backward` is the `beta = 1` case and stays bit-identical to `backward_through_weights`. The rule lives once, in `inc/eshkol/core/saturating_vjp.h`, shared with `qllm_backward.c`.
 2. **Tied construction gates.** Neurons with identical gate column and bias
    are one threshold: 1102 tied gates over the gated layers. Neurons
    come in `±M` pairs on one gate, so untied per-neuron gradients cancel.
-3. **Rank smoothed, accept exact.** The smoothed gradient of a Huber loss over
-   recorded transitions ranks tied gates; each of the top 16 is moved by one
-   construction unit (300) against its gradient; the exact forward pass
-   accepts the move that most reduces the number of transitions not
-   reproduced byte for byte. Then the same over single neurons.
+3. **Rank smoothed, accept exact.** The smoothed gradient of a Huber loss over recorded transitions ranks tied gates, and each of the top 16 is moved by one construction unit (300) against its gradient. The exact forward pass accepts the move that most reduces the number of transitions not reproduced byte for byte. Then the same over single neurons.
 
-**Measured** (`ctest -R sdnc_control_finetune`, i.e.
-`weight_matrices --control-finetune`): the verifier battery records
-3316 transitions over 224 program runs. Switching
-off the 85 Layer-3 gate neurons of the ADD dispatch fails
-56 of 127 battery programs and changes 240
-transitions; the exact control gradient is identically zero.
-13 tied-gate moves and 5 neuron moves at
-`beta = 10/300` restore 127/127 programs and
-3316/3316 byte-identical transitions.
+**Measured** (`ctest -R sdnc_control_finetune`, i.e. `weight_matrices --control-finetune`): the verifier battery records 3316 transitions over 224 program runs. Switching off the 85 Layer-3 gate neurons of the ADD dispatch fails 56 of 127 battery programs and changes 240 transitions. The exact control gradient is identically zero. 13 tied-gate moves and 5 neuron moves at `beta = 10/300` restore 127/127 programs and 3316/3316 byte-identical transitions.
 
 From Eshkol, `core.sdnc` exposes the same repair (`sdnc-load-weights!`,
 `sdnc-mismatches`, `sdnc-repair!`) and the smoothing argument of

@@ -13,21 +13,13 @@ sources:
 ---
 # Homotopy Type Theory in Eshkol
 
-Eshkol's type system includes a cubical type theory in which equality is a
-path, univalence holds and computes, and spaces such as the circle are data
-types. This guide builds up to the flagship computation: the fundamental
-group of the circle is the integers, and the compiler computes winding
-numbers. The forms and the complete syntax are in
-[docs/reference/language/hott.md](../reference/language/hott.md); the design
-is ADR-0043.
+Eshkol's type system includes a cubical type theory in which equality is a path, univalence holds and computes, and spaces such as the circle are data types. This guide builds up to the flagship computation: the fundamental group of the circle is the integers, and the compiler computes winding numbers. The forms and the complete syntax are in [docs/reference/language/hott.md](../reference/language/hott.md). The design is ADR-0043.
 
 Every example below is a complete program; its output is shown after it.
 
 ## Paths
 
-A path `(Path A a b)` is a function from the interval to `A` that starts at
-`a` and ends at `b`. The constant path is `refl`; a path applied to `i0` or
-`i1` gives its endpoints.
+A path `(Path A a b)` is a function from the interval to `A` that starts at `a` and ends at `b`. The constant path is `refl`. A path applied to `i0` or `i1` gives its endpoints.
 
 ```scheme
 (hott
@@ -153,9 +145,7 @@ The same definitions, stated in Cubical Agda, compute the same values:
 
 ## Propositions and truncation
 
-`isProp A` says any two elements of `A` are equal. The propositional
-truncation `Trunc` is a data type with a path constructor that makes any two
-elements equal; a map into a proposition factors through it:
+`isProp A` says any two elements of `A` are equal. The propositional truncation `Trunc` is a data type with a path constructor that makes any two elements equal. A map into a proposition factors through it:
 
 ```scheme
 (hott

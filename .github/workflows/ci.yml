@@ -669,6 +669,7 @@ jobs:
           python3 scripts/gate_compiler_architecture.py --self-test
           python3 scripts/gate_public_api_linkage.py --self-test
           python3 scripts/check_surface_counts.py --self-test
+          python3 scripts/check_doc_truth_invariants.py --self-test
           python3 scripts/check_changelog_completeness.py --self-test
           python3 scripts/check_doc_front_matter.py --self-test
           python3 scripts/check_self_verdicts.py --self-test
@@ -897,6 +898,18 @@ jobs:
       - name: Documentation front matter, evergreen wording and historical links
         shell: bash
         run: python3 scripts/check_doc_front_matter.py
+
+      # Build-free and history-free: run the live surface/release-record count
+      # ratchet and structural/source-bound doc-truth invariants here in the
+      # required assurance-gates job too, because this job runs on docs-only
+      # PRs whereas pillars-readiness is skipped for them.
+      - name: Doc set agrees with the language-surface gate's own numbers (N4)
+        shell: bash
+        run: python3 scripts/check_surface_counts.py --no-trace
+
+      - name: Structural and source-bound doc-truth invariants
+        shell: bash
+        run: python3 scripts/check_doc_truth_invariants.py --no-trace
 
       # 2026-08-28: a squash-merge commit body is assembled out of the PR's
       # own branch commit messages, and nothing in review treats commit prose
@@ -1408,6 +1421,10 @@ jobs:
       - name: Doc set agrees with the language-surface gate's own numbers (N4)
         shell: bash
         run: python3 scripts/check_surface_counts.py --no-trace
+
+      - name: Structural and source-bound doc-truth invariants
+        shell: bash
+        run: python3 scripts/check_doc_truth_invariants.py --no-trace
 
   # Moonlab is deliberately opt-in, so keep its networked macOS coverage in a
   # separate advisory job. `continue-on-error` makes the lane informative

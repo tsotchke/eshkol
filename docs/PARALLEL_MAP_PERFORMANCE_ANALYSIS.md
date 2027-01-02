@@ -6,16 +6,7 @@
 fixing the worker tagged-value flags-byte bug. Default flipped to enable
 parallel codegen (override with `ESHKOL_PARALLEL_DISABLE=1`).
 
-The contention was **never** lazy materialisation as initially diagnosed —
-it was bignum-promotion triggered by the flags-byte mis-dispatch.
-INT64 values arrived at workers as `type=INT64,flags=0` instead of
-`type=INT64,flags=EXACT_FLAG`; arithmetic dispatch then mis-routed
-into bignum heap-alloc paths that contended on global state.
-Sample-based profiling showed `MaterializationTask::run` because each
-worker, when it triggered bignum allocation, hit a code path that
-needed an additional symbol lookup → ORC compile → contention. The
-real fix was in the tagged-value reconstruction, not in the JIT
-compile pipeline.
+The contention was **never** lazy materialisation as initially diagnosed. It was bignum-promotion triggered by the flags-byte mis-dispatch. INT64 values arrived at workers as `type=INT64,flags=0` instead of `type=INT64,flags=EXACT_FLAG`. Arithmetic dispatch then mis-routed into bignum heap-alloc paths that contended on global state. Sample-based profiling showed `MaterializationTask::run` because each worker, when it triggered bignum allocation, hit a code path that needed an additional symbol lookup → ORC compile → contention. The real fix was in the tagged-value reconstruction, not in the JIT compile pipeline.
 
 ## Headline measurements after fix (24-core M2 Max)
 
@@ -35,10 +26,7 @@ par24  455 ms   8.7× speedup
 
 
 
-**Date:** 2026-05-08
-**Repro repository:** `/tmp/par_repro.esk`, `/tmp/par_scale.esk`, `/tmp/par_sleep.esk`
-**Trigger:** Aletheia performance pass measured 1.01× speedup on a pure-CPU
-8-call `parallel-map` workload on a 24-core M2 Max — should be 6-8×.
+**Date:** 2026-05-08 **Repro repository:** `/tmp/par_repro.esk`, `/tmp/par_scale.esk`, `/tmp/par_sleep.esk` **Trigger:** The Aletheia performance pass measured a 1.01× speedup on a pure-CPU 8-call `parallel-map` workload on a 24-core M2 Max. This result should be 6-8×.
 
 ## The headline measurement reproduces
 
@@ -140,10 +128,7 @@ threads.
 
 ## Recommendations for downstream users (Aletheia, etc.)
 
-1. **For pure-CPU parallelism, do not rely on `parallel-map` in JIT mode
-   today.** Memoization (which Aletheia already shipped) is the right
-   strategy — the 1.55 × 10⁷× win they measured is the actual high-leverage
-   path.
+1. **For pure-CPU parallelism, do not rely on `parallel-map` in JIT mode today.** Memoisation, which Aletheia already shipped, is the right strategy. The 1.55 × 10⁷× win they measured is the actual high-leverage path.
 2. **For OS-blocking parallelism (sleep, I/O, network)**, set
    `ESHKOL_PARALLEL_ENABLE=1` at JIT-launch time. Verified working at 8×
    in this analysis.
@@ -155,14 +140,11 @@ threads.
 
 ## Recommendations for the substrate
 
-Two fixes are needed; this analysis lands the partial improvement
-(`setNumCompileThreads` made dynamic) but does not flip the default.
+Two fixes are needed. This analysis lands the partial improvement (`setNumCompileThreads` made dynamic) but does not flip the default.
 
 ### Short-term (1-day fix)
 
-Flip the default of `ESHKOL_PARALLEL_ENABLE` to ON for **OS-blocking-only**
-workloads — but the codegen has no way to know whether the user's closure
-is OS-blocking vs CPU-bound. So either:
+Flip the default of `ESHKOL_PARALLEL_ENABLE` to ON for **OS-blocking-only** workloads. But the codegen has no way to know whether the user's closure is OS-blocking or CPU-bound. So either:
 
 - **Add a per-call hint:** `(parallel-map fn list :strategy 'cpu)` vs
   `:strategy 'io` — codegen picks the right path.
@@ -179,20 +161,12 @@ contention root cause. Implementation:
    `for (i = 0; i < n; ++i) thread_pool_submit(...)` loop, walk the
    closure's IR for all referenced symbols and call
    `LLJIT::lookupLinkerMangled` on each in the calling thread.
-2. This forces all materialisation to happen serially on the calling
-   thread — same total compile time as today, but no worker-thread
-   contention.
+2. This forces all materialisation to happen serially on the calling thread. The total compile time remains the same as today, with no worker-thread contention.
 3. Workers then run pre-compiled code with no JIT involvement.
 
 ### Long-term (the AOT story)
 
-Recompile the artifact with a **fresh AOT build** using
-`ESHKOL_PARALLEL_ENABLE=1`. The AOT path has no JIT, so the contention
-disappears. **Currently blocked** by a worker-thread tagged-value
-reconstruction bug (`+: operand is not a number, vector, or tensor`) at
-the boundary in `parallel_llvm_codegen.cpp` — the worker
-hardcodes `flags=0` when reconstructing the tagged value, losing the
-EXACT_FLAG bit. Filed as a follow-up bug; not blocking this analysis.
+Recompile the artefact with a **fresh AOT build** using `ESHKOL_PARALLEL_ENABLE=1`. The AOT path has no JIT, so the contention disappears. **Currently blocked** by a worker-thread tagged-value reconstruction bug (`+: operand is not a number, vector, or tensor`) at the boundary in `parallel_llvm_codegen.cpp`. The worker hardcodes `flags=0` when reconstructing the tagged value, losing the EXACT_FLAG bit. Filed as a follow-up bug, not blocking this analysis.
 
 ## What this PR includes
 
@@ -214,13 +188,7 @@ the headline 1.0× JIT-mode parallel-map issue.
 
 ## Diagnostic history (resolved 2026-05-09)
 
-The earlier draft of this doc claimed JIT contention was lazy
-materialisation and that warmup gave only 1.5% improvement. That was
-correct as far as it went, but missed the deeper cause. The
-flags-byte mis-dispatch was triggering bignum allocation in workers,
-which hit global state and contended; the `MaterializationTask::run`
-samples were workers re-entering ORC for bignum runtime helpers that
-hadn't been materialised yet.
+The earlier draft of this doc claimed JIT contention was lazy materialisation and that warmup gave only 1.5% improvement. That was correct as far as it went, but missed the deeper cause. The flags-byte mis-dispatch triggered bignum allocation in workers, which hit global state and contended. The `MaterializationTask::run` samples were workers re-entering ORC for bignum runtime helpers that hadn't been materialised yet.
 
 | Stage | JIT speedup | AOT speedup |
 |---|---|---|
@@ -229,10 +197,7 @@ hadn't been materialised yet.
 | `PARALLEL=1` + warmup (cb400f7) | 0.82× | crashes |
 | **Flags fix + default-on (ba9b568)** | **3.9–8.7×** | **3.8–11.8×** |
 
-The fix is one line of intent at `parallel_codegen.cpp`
-(packing) plus one line of intent at `parallel_llvm_codegen.cpp`
-(unpacking) — preserve the EXACT_FLAG bit through the worker
-struct round-trip.
+The fix is one line of intent at `parallel_codegen.cpp` (packing) plus one line of intent at `parallel_llvm_codegen.cpp` (unpacking) to preserve the EXACT_FLAG bit through the worker struct round-trip.
 
 ## Repro instructions
 

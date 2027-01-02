@@ -14,13 +14,7 @@ sources:
 
 # Computing mathematics in Eshkol
 
-This is a reader's guide to the mathematics libraries: sites and sheaves, toposes with
-Kripke–Joyal semantics, rings as a functor-of-points value, finite category theory with Kan
-extensions, and the simplicial and homological algebra built on top of them. Every example
-below is copied verbatim from the library's own reference page or from the test suite that
-exercises it — nothing here is a new API. Each library decides its claims exactly: every
-quantifier ranges over a finite set, so answers come from enumeration and exact linear algebra,
-never from sampling.
+This is a reader's guide to the mathematics libraries: sites and sheaves, toposes with Kripke–Joyal semantics, rings as a functor-of-points value, finite category theory with Kan extensions, and the simplicial and homological algebra built on top of them. Every example below is copied verbatim from the library's own reference page or from the test suite that exercises it, and nothing here is a new API. Each library decides its claims exactly: every quantifier ranges over a finite set, so answers come from enumeration and exact linear algebra, never from sampling.
 
 For independent confirmation, see the [nLab conformance report](../reports/NLAB_CONFORMANCE.md):
 51 pages, 141 claims quoted from nLab and turned into finite statements, 132 of them decided and
@@ -53,8 +47,7 @@ cohomology. Design record: [ADR-0033](../design/adr/0033-core-sheaf-finite-sites
 (display (car (grothendieck-topology-violations without-ab))) ;; => (maximal 3)
 ```
 
-`finite-space-site` builds the Alexandrov topology of a finite preorder; `grothendieck-topology?`
-checks the three SGA 4 II.1.1 axioms by enumeration and names any violation exactly.
+`finite-space-site` builds the Alexandrov topology of a finite preorder. `grothendieck-topology?` checks the three SGA 4 II.1.1 axioms by enumeration and names any violation exactly.
 
 ## Toposes and Kripke–Joyal semantics — `core.topos`
 
@@ -83,18 +76,11 @@ Kripke–Joyal forcing for first-order and intuitionistic higher-order formulas.
 (topos-valid? dn)           ;; => #t
 ```
 
-The law of excluded middle fails on the walking-arrow topos (it is not Boolean); double negation
-still holds, as intuitionistic logic predicts. `topos-cross-check` compares forcing against the
-internal truth value Omega directly, instance by instance.
+The law of excluded middle fails on the walking-arrow topos, which is not Boolean. Double negation still holds, as intuitionistic logic predicts. `topos-cross-check` compares forcing against the internal truth value Omega directly, instance by instance.
 
 ## Rings — `core.ring`
 
-`(require core.ring)` is the ring-carrier protocol: a commutative ring with identity given as
-data, so a program written once against the generic operations `r+ r- r* r-neg r-inv r/ r-expt
-r= r-int` runs over any carrier — ordinary, exact, modular, dual-number, Taylor-jet, polynomial,
-or group-ring — and takes that carrier's R-points. Design record:
-[ADR-0034](../design/adr/0034-ring-carriers-functor-of-points.md). Reference:
-[ring.md](../reference/stdlib/ring.md).
+`(require core.ring)` is the ring-carrier protocol: a commutative ring with identity given as data, so a program written once against the generic operations `r+ r- r* r-neg r-inv r/ r-expt r= r-int` runs over any carrier (ordinary, exact, modular, dual-number, Taylor-jet, polynomial, or group-ring) and takes that carrier's R-points. The design record is [ADR-0034](../design/adr/0034-ring-carriers-functor-of-points.md). The reference is [ring.md](../reference/stdlib/ring.md).
 
 ```scheme
 (require core.ring)
@@ -120,9 +106,7 @@ or group-ring — and takes that carrier's R-points. Design record:
 (display (derivative (lambda (x) (f numeric-tower x)) 2)) ;; => 10
 ```
 
-The same `f` evaluated over the integers, the rationals, IEEE flonums, Z/7, the jet ring
-Q[e]/e^3, and the polynomial ring Q[x] — one definition, six interpretations, each exact in its
-own carrier.
+The same `f` evaluated over the integers, the rationals, IEEE flonums, Z/7, the jet ring Q[e]/e^3, and the polynomial ring Q[x] (one definition, six interpretations, each exact in its own carrier).
 
 ## Finite categories and Kan extensions — `core.category`
 
@@ -151,9 +135,7 @@ extensions (Lan ⊣ F* ⊣ Ran). Design record:
 (category-nerve-cohomology (cyclic-group-category 2) 4)  ;; => ((0 1 ()) (1 0 ()) (2 0 (2)) (3 0 ()) (4 0 (2)))
 ```
 
-`right-adjoint` takes the terminal object of each comma category and returns `#f` when one is
-missing; `adjunction-violations` checks functoriality, naturality of unit/counit, and both
-triangle identities. The last line is the integral cohomology of the classifying space of Z/2.
+`right-adjoint` takes the terminal object of each comma category and returns `#f` when one is missing. `adjunction-violations` checks functoriality, naturality of unit/counit, and both triangle identities. The last line is the integral cohomology of the classifying space of Z/2.
 
 Lawvere theories (semigroups through Heyting algebras, built on `core.theory`'s free models and
 `Omega_J(c)`) are a separate library, `core.theory` — see below, arrives with v1.4.x.
@@ -191,9 +173,7 @@ record: [ADR-0037](../design/adr/0037-simplicial-and-homological-algebra.md). Re
 (display (homology-generators C 1)) ;; => ((2 . #(1)))
 ```
 
-`RP^2` has `H_0 = Z`, `H_1 = Z/2` (the torsion that distinguishes it from a sphere), and
-`H_2 = 0`; reducing coefficients to `Z/2` turns every group into `Z/2`, matching the universal
-coefficient theorem.
+`RP^2` has `H_0 = Z`, `H_1 = Z/2` (the torsion that distinguishes it from a sphere), and `H_2 = 0`. Reducing coefficients to `Z/2` turns every group into `Z/2`, matching the universal coefficient theorem.
 
 ## Lawvere theories — arrives with v1.4.x
 

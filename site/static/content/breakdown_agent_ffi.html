@@ -1,13 +1,13 @@
 <h1 id="eshkol-agent-ffi-subsystem">Eshkol Agent FFI Subsystem</h1>
-<p><strong>Status</strong>: Stable — current as of v1.4.0-connection (the linear networking stack — TLS, HTTP/1.1, WebSocket, SSE — shipped in v1.4.0-connection is a separate core surface; this document covers the agent FFI side-doors) <strong>Modules</strong>: <code>agent.http</code>, <code>agent.http_server</code>, <code>agent.sqlite</code>, <code>agent.subprocess</code>, <code>agent.regex</code>, <code>agent.crypto</code>, <code>agent.fs-watch</code>, <code>agent.glob</code>, <code>agent.keychain</code>, <code>agent.git-ffi</code> <strong>C runtime root</strong>: <code>lib/agent/c/</code> <strong>Eshkol bindings</strong>: <code>lib/agent/*.esk</code> <strong>Cross-reference</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/WEB_PLATFORM.md" target="_blank" rel="noopener noreferrer"><code>WEB_PLATFORM.md</code></a> (browser-side counterpart for <code>--wasm</code> builds)</p>
+<p><strong>Status</strong>: Stable — current as of v1.4.0-connection (the linear networking stack (TLS, HTTP/1.1, WebSocket, SSE) shipped in v1.4.0-connection is a separate core surface; this document covers the agent FFI side-doors) <strong>Modules</strong>: <code>agent.http</code>, <code>agent.http_server</code>, <code>agent.sqlite</code>, <code>agent.subprocess</code>, <code>agent.regex</code>, <code>agent.crypto</code>, <code>agent.fs-watch</code>, <code>agent.glob</code>, <code>agent.keychain</code>, <code>agent.git-ffi</code> <strong>C runtime root</strong>: <code>lib/agent/c/</code> <strong>Eshkol bindings</strong>: <code>lib/agent/*.esk</code> <strong>Cross-reference</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/WEB_PLATFORM.md" target="_blank" rel="noopener noreferrer"><code>WEB_PLATFORM.md</code></a> (browser-side counterpart for <code>--wasm</code> builds)</p>
 <hr />
 <h2 id="1-overview-and-design-philosophy">1. Overview and design philosophy</h2>
-<p>The Eshkol <em>agent FFI</em> is the set of native side-doors that an agentic Eshkol program reaches for when re-implementing the service in Eshkol itself would be wasteful, slow, or insecure. It covers the surfaces a long-running autonomous program needs in practice — HTTPS calls to model APIs, a structured local store, subprocesses to drive external tools, a way to receive events from the filesystem, regular-expression parsing, and cryptographic primitives. Each surface is a thin Scheme wrapper over a small C translation unit under <code>lib/agent/c/</code>. The split is deliberate:</p>
+<p>The Eshkol <em>agent FFI</em> is the set of native side-doors that an agentic Eshkol program reaches for when re-implementing the service in Eshkol itself would be wasteful, slow, or insecure. It covers the surfaces a long-running autonomous program needs in practice: HTTPS calls to model APIs, a structured local store, subprocesses to drive external tools, a way to receive events from the filesystem, regular-expression parsing, and cryptographic primitives. Each surface is a thin Scheme wrapper over a small C translation unit under <code>lib/agent/c/</code>. The split is deliberate:</p>
 <ul>
 <li><strong>C runtime</strong> owns the system call, the locking, the error envelope, and the resource lifetime. Most modules expose work through an opaque <code>int64_t</code> handle indexing a statically sized table in the runtime (see <code>lib/agent/c/agent_sqlite.c §alloc_db</code>, <code>agent_http_server.c §HttpServer</code>, <code>agent_watch.c §Watcher</code>). Subprocess returns a <code>void*</code> because the per-process struct is too large to pack into a single integer (<code>agent_subprocess.c §eshkol_subprocess_t</code>).</li>
 <li><strong>Eshkol wrapper</strong> does input validation, builds the higher- level shape (alists, lists, pairs), and binds tagged result values back into the language. Validation lives in the wrapper, not the runtime, so the rejection happens <em>before</em> the call crosses the FFI boundary.</li>
 </ul>
-<p>The security posture is <strong>validated by default</strong>. The argv-based subprocess wrappers refuse tab and NUL in any argument (<code>lib/agent/subprocess.esk §process-argv-check-args</code>); the HTTP client refuses CR/LF/NUL/TAB/VT/FF/DEL in URLs and headers (<code>lib/agent/http.esk §http-safe-string?</code>); the regex engine refuses to backtrack past 10 million steps (<code>lib/agent/c/agent_regex.c §get_match_context</code>); the SQLite <code>-safe</code> wrapper refuses statement-batching characters (<code>lib/agent/sqlite.esk §sqlite-exec-safe</code>).</p>
+<p>The security posture is <strong>validated by default</strong>. The argv-based subprocess wrappers refuse tab and NUL in any argument (<code>lib/agent/subprocess.esk §process-argv-check-args</code>). The HTTP client refuses CR/LF/NUL/TAB/VT/FF/DEL in URLs and headers (<code>lib/agent/http.esk §http-safe-string?</code>). The regex engine refuses to backtrack past 10 million steps (<code>lib/agent/c/agent_regex.c §get_match_context</code>). The SQLite <code>-safe</code> wrapper refuses statement-batching characters (<code>lib/agent/sqlite.esk §sqlite-exec-safe</code>).</p>
 <p>The agent FFI is <strong>optional</strong>: the CMake option <code>ESHKOL_BUILD_AGENT_FFI</code> defaults to <code>ON</code> on POSIX and <code>OFF</code> on Windows (<code>CMakeLists.txt:1705</code>), and individual modules degrade gracefully when their system library is absent. A build without <code>libcurl</code> still links the agent stub set but <code>http-get</code> returns <code>#f</code> at runtime because <code>qllm_http_get</code> is the weak unavailable form. A build without <code>pcre2-8</code> simply omits <code>agent_regex.c</code> from the agent archive entirely.</p>
 <hr />
 <h2 id="2-build-time-wiring">2. Build-time wiring</h2>
@@ -16,20 +16,20 @@
 <pre class="cmake"><code>pkg_check_modules(PCRE2_AGENT libpcre2-8)   # fallback: pcre2-8
 pkg_check_modules(SQLITE3_AGENT sqlite3)
 pkg_check_modules(LIBCURL_AGENT libcurl)</code></pre>
-<p>Each <code>*_FOUND</code> flag gates inclusion of the corresponding C source into <code>AGENT_FFI_SOURCES</code>; when libcurl is found, the build also defines <code>ESHKOL_HAVE_LIBCURL=1</code> on the agent target so the body of <code>agent_http_client.c</code> is compiled in (otherwise the entire file is <code>#ifdef</code>’d out and the qllm_http_* symbols remain satisfied by the existing weak unavailable stubs).</p>
-<p><strong>Update (2026-07):</strong> HMAC-SHA256/SHA256/secure-random moved out of this module entirely — they now live in <code>lib/core/crypto_primitives.c</code>, compiled into the core <code>eshkol-runtime</code> archive and linked into <em>every</em> <code>eshkol-run</code> AOT/<code>-r</code> binary unconditionally, independent of <code>ESHKOL_BUILD_AGENT_FFI</code> and of whether the program’s source happens to <code>(require agent.…)</code>. Previously they were part of this optional, separately-rebuilt archive and only spliced into an AOT link when <code>requires_agent_ffi()</code> detected <code>(require agent.crypto)</code> (directly or transitively) — which meant a link racing a concurrent rebuild of the (much larger, more frequently rebuilt) agent-FFI archive could see a partial <code>.a</code> and fail with spurious undefined-symbol errors for <code>eshkol_sha256</code>/<code>eshkol_hmac_sha256</code>/etc even though the runtime was otherwise fine (Noesis integration report #2, 2026-07-04). macOS picks up CommonCrypto + Security/SecRandom; Windows uses BCrypt; Linux/other uses OpenSSL via <code>find_package(OpenSSL)</code> — all three probed/linked unconditionally now (<code>lib/core/crypto_primitives.c §HAVE_COMMONCRYPTO</code>/<code>HAVE_BCRYPT</code>/<code>HAVE_OPENSSL</code>). See §9.1 below.</p>
+<p>Each <code>*_FOUND</code> flag gates inclusion of the corresponding C source into <code>AGENT_FFI_SOURCES</code>. When libcurl is found the build also defines <code>ESHKOL_HAVE_LIBCURL=1</code> on the agent target so the body of <code>agent_http_client.c</code> is compiled in. Otherwise the entire file is <code>#ifdef</code>’d out and the qllm_http_* symbols remain satisfied by the existing weak unavailable stubs.</p>
+<p><strong>Update (2026-07):</strong> HMAC-SHA256/SHA256/secure-random moved out of this module entirely. They now live in <code>lib/core/crypto_primitives.c</code>, compiled into the core <code>eshkol-runtime</code> archive and linked into <em>every</em> <code>eshkol-run</code> AOT/<code>-r</code> binary unconditionally, independent of <code>ESHKOL_BUILD_AGENT_FFI</code> and of whether the program’s source happens to <code>(require agent.…)</code>. Previously they were part of this optional, separately-rebuilt archive and only spliced into an AOT link when <code>requires_agent_ffi()</code> detected <code>(require agent.crypto)</code> (directly or transitively). This meant a link racing a concurrent rebuild of the much larger and more frequently rebuilt agent-FFI archive could see a partial <code>.a</code> and fail with spurious undefined-symbol errors for <code>eshkol_sha256</code>/<code>eshkol_hmac_sha256</code>/etc even though the runtime was otherwise fine (Noesis integration report #2, 2026-07-04). macOS picks up CommonCrypto + Security/SecRandom. Windows uses BCrypt. Linux/other uses OpenSSL via <code>find_package(OpenSSL)</code>. All three are probed and linked unconditionally now (<code>lib/core/crypto_primitives.c §HAVE_COMMONCRYPTO</code>/<code>HAVE_BCRYPT</code>/<code>HAVE_OPENSSL</code>). See §9.1 below.</p>
 <h3 id="22-force-load-into-eshkol-run-for-jit-discovery">2.2 Force-load into eshkol-run for JIT discovery</h3>
-<p><code>eshkol-run</code> itself links the agent archive PRIVATE with <code>-force_load</code> on macOS (or <code>-Wl,--whole-archive</code> on Linux) so the JIT in REPL mode can dlsym every symbol — none of these symbols are referenced from eshkol-run’s C++, only from <code>(extern … :real …)</code> declarations inside <code>lib/agent/*.esk</code> (<code>CMakeLists.txt:1970-1988</code>, see also the corresponding v2 entry in docs/HARDENING.md). The same force-load wiring is applied to <code>eshkol-repl</code> (<code>CMakeLists.txt:1990-2007</code>) so long-lived control sessions and warm <code>--machine</code>-mode workers can resolve the agent symbols identically to one-shot JIT runs.</p>
+<p><code>eshkol-run</code> links the agent archive PRIVATE with <code>-force_load</code> on macOS (or <code>-Wl,--whole-archive</code> on Linux) so the JIT in REPL mode can dlsym every symbol. None of these symbols are referenced from eshkol-run’s C++ but only from <code>(extern … :real …)</code> declarations inside <code>lib/agent/*.esk</code> (<code>CMakeLists.txt:1970-1988</code>, see also the corresponding v2 entry in docs/HARDENING.md). The same force-load wiring applies to <code>eshkol-repl</code> (<code>CMakeLists.txt:1990-2007</code>) so long-lived control sessions and warm <code>--machine</code>-mode workers can resolve the agent symbols identically to one-shot JIT runs.</p>
 <h3 id="23-aot-link-arguments--eshkol_host_agent_ffi_link_args">2.3 AOT link arguments — <code>ESHKOL_HOST_AGENT_FFI_LINK_ARGS</code></h3>
-<p>User binaries built via <code>eshkol-run file.esk -o out</code> need their own link line. <code>CMakeLists.txt</code> assembles the right ordered list of flags during configure and bakes it into <code>build_config.h</code> via the substitution in <code>cmake/build_config.h.in:15</code>:</p>
+<p>The link line required by user binaries built via <code>eshkol-run file.esk -o out</code> is assembled by <code>CMakeLists.txt</code> during the configure phase. This ordered list of flags is baked into <code>build_config.h</code> as a substitution defined in <code>cmake/build_config.h.in:15</code>:</p>
 <pre class="c"><code>#define ESHKOL_HOST_AGENT_FFI_LINK_ARGS &quot;@ESHKOL_HOST_AGENT_FFI_LINK_ARGS@&quot;</code></pre>
 <p>The order is:</p>
 <ol type="1">
 <li>The force-load fragment that prevents dead-stripping of the agent archive: <code>-Wl,-force_load,&lt;path&gt;</code> on macOS, or <code>-Wl,--whole-archive &lt;path&gt; -Wl,--no-whole-archive</code> on Linux (<code>CMakeLists.txt:1885-1891</code>).</li>
-<li>Each found pkg-config dependency’s link libraries (libcurl, sqlite3, pcre2-8) — full absolute paths when CMake populated <code>*_LINK_LIBRARIES</code>, otherwise short <code>-l&lt;name&gt;</code> plus a <code>-L&lt;dir&gt;</code> fallback (<code>CMakeLists.txt:1893-1930</code>).</li>
+<li>The link libraries of each found pkg-config dependency (libcurl, sqlite3, pcre2-8) are full absolute paths when CMake populated <code>*_LINK_LIBRARIES</code>. Otherwise they are short <code>-l&lt;name&gt;</code> plus a <code>-L&lt;dir&gt;</code> fallback (<code>CMakeLists.txt:1893-1930</code>).</li>
 <li>ncurses (for <code>agent_terminal.c</code>), and the crypto vendor libraries: <code>-framework Security -framework CoreFoundation</code> on macOS, <code>-lssl -lcrypto</code> on Linux when OpenSSL is found (<code>CMakeLists.txt:1931-1942</code>).</li>
 </ol>
-<p>The list is whitespace-joined into a single C string (<code>CMakeLists.txt:1952</code>). Splitting on whitespace inside eshkol-run is safe because the inputs are all system paths from pkg-config; user paths with embedded spaces would be a problem in principle but pkg-config does not produce them in practice.</p>
+<p>The list is whitespace-joined into a single C string (<code>CMakeLists.txt:1952</code>). Splitting on whitespace inside eshkol-run is safe because the inputs are all system paths from pkg-config, and user paths with embedded spaces would be a problem in principle but pkg-config does not produce them in practice.</p>
 <h3 id="24-ast-scan-before-process_requires">2.4 AST scan before <code>process_requires</code></h3>
 <p>The critical sequencing in <code>exe/eshkol-run.cpp</code> is that the agent-FFI usage flag must be captured <em>before</em> <code>process_requires</code> inlines the user’s <code>(require agent.…)</code> form into the AST tree. After inlining, the top-level <code>ESHKOL_REQUIRE_OP</code> no longer exists and the scanner would miss it (<code>eshkol-run.cpp</code>):</p>
 <pre class="cpp"><code>// #248: capture agent-FFI usage BEFORE process_requires expands
@@ -45,14 +45,14 @@ for (const auto &amp;source_file : source_files) {
     process_requires(asts, base_dir, debug_mode);
     process_imports(asts, base_dir, debug_mode);
 }</code></pre>
-<p><code>requires_agent_ffi</code> (<code>eshkol-run.cpp</code>) walks the top- level AST and returns true whenever any module name on a <code>(require …)</code> form begins with <code>agent.</code>. The downstream effect is that the link block at <code>eshkol-run.cpp</code> splices <code>ESHKOL_HOST_AGENT_FFI_LINK_ARGS</code> into the link command only when <code>needs_agent_ffi</code> is true — programs that never touch agent.* are linked without libcurl, sqlite3, or pcre2, paying no cost.</p>
+<p><code>requires_agent_ffi</code> (<code>eshkol-run.cpp</code>) walks the top-level AST and returns true whenever any module name on a <code>(require …)</code> form begins with <code>agent.</code>. The downstream effect is that the link block at <code>eshkol-run.cpp</code> splices <code>ESHKOL_HOST_AGENT_FFI_LINK_ARGS</code> into the link command only when <code>needs_agent_ffi</code> is true. Programs that never touch agent.* are linked without libcurl, sqlite3, or pcre2, paying no cost.</p>
 <h3 id="25-jit-path--dynamiclibrarysearchgenerator--explicit-registration">2.5 JIT path — DynamicLibrarySearchGenerator + explicit registration</h3>
-<p>For REPL JIT runs, the LLJIT instance attaches a <code>DynamicLibrarySearchGenerator::GetForCurrentProcess</code> generator to the main JITDylib (<code>lib/repl/repl_jit.cpp</code>). Because eshkol-run was linked with <code>-force_load</code>/<code>--whole-archive</code> against <code>libeshkol-agent-ffi.a</code>, every agent symbol — <code>qllm_http_*</code>, <code>eshkol_sqlite_*</code>, <code>qllm_process_*</code>, <code>eshkol_http_server_*</code>, <code>eshkol_ws_*</code>, <code>eshkol_regex_*</code>, <code>eshkol_watch_*</code>, the agent crypto family, etc. — is live in the process’s symbol table. <code>dlsym(RTLD_DEFAULT, "qllm_http_get")</code> therefore returns the real function pointer at the first <code>(extern :real qllm_http_get)</code> lookup the JIT performs.</p>
-<p>The macros <code>ESHKOL_AGENT_FFI_SYMBOL(name)</code> and <code>ADD_OPTIONAL_AGENT_FFI_SYMBOL(name)</code> (<code>lib/repl/repl_jit.cpp</code> and <code>:578</code>) additionally make every optional agent symbol’s <em>address</em> visible to the linker so the static archive isn’t dropped under LTO; they declare each <code>name</code> with weak linkage so the JIT can fall back to a null-check if a build omitted the underlying library. The full list of agent symbols registered by hand (rather than discovered via dlsym) spans <code>repl_jit.cpp</code> — that is the authoritative inventory of which native symbols every JIT and AOT run has visible.</p>
+<p>For REPL JIT runs, the LLJIT instance attaches a <code>DynamicLibrarySearchGenerator::GetForCurrentProcess</code> generator to the main JITDylib (<code>lib/repl/repl_jit.cpp</code>). Since eshkol-run was linked with <code>-force_load</code>/<code>--whole-archive</code> against <code>libeshkol-agent-ffi.a</code>, every agent symbol (including <code>qllm_http_*</code>, <code>eshkol_sqlite_*</code>, <code>qllm_process_*</code>, <code>eshkol_http_server_*</code>, <code>eshkol_ws_*</code>, <code>eshkol_regex_*</code>, <code>eshkol_watch_*</code>, the agent crypto family, etc.) is live in the process’s symbol table. <code>dlsym(RTLD_DEFAULT, "qllm_http_get")</code> therefore returns the real function pointer at the first <code>(extern :real qllm_http_get)</code> lookup the JIT performs.</p>
+<p>The macros <code>ESHKOL_AGENT_FFI_SYMBOL(name)</code> and <code>ADD_OPTIONAL_AGENT_FFI_SYMBOL(name)</code> (<code>lib/repl/repl_jit.cpp</code> and <code>:578</code>) additionally make every optional agent symbol’s <em>address</em> visible to the linker so the static archive isn’t dropped under LTO. They declare each <code>name</code> with weak linkage so the JIT can fall back to a null-check if a build omitted the underlying library. The full list of agent symbols registered by hand (rather than discovered via dlsym) spans <code>repl_jit.cpp</code> (that is the authoritative inventory of which native symbols every JIT and AOT run has visible).</p>
 <hr />
 <h2 id="3-http-client-agenthttp">3. HTTP client (<code>agent.http</code>)</h2>
 <h3 id="31-c-runtime--libagentcagent_http_clientc">3.1 C runtime — <code>lib/agent/c/agent_http_client.c</code></h3>
-<p>The HTTP client wraps libcurl’s <em>easy</em> interface. The whole translation unit is gated by <code>#ifdef ESHKOL_HAVE_LIBCURL</code> (<code>agent_http_client.c</code>) so the build degrades cleanly when libcurl is absent. Each call creates and destroys its own <code>CURL*</code> handle — libcurl easy handles are documented as per- thread, which lets multiple Eshkol threads call the FFI concurrently without synchronisation (<code>agent_http_client.c §threading</code> comment).</p>
+<p>The HTTP client wraps libcurl’s <em>easy</em> interface. The whole translation unit is gated by <code>#ifdef ESHKOL_HAVE_LIBCURL</code> (<code>agent_http_client.c</code>) so the build degrades cleanly when libcurl is absent. Each call creates and destroys its own <code>CURL*</code> handle (libcurl easy handles are documented as per-thread, which lets multiple Eshkol threads call the FFI concurrently without synchronisation (<code>agent_http_client.c §threading</code> comment)).</p>
 <p>Common-options application is centralised in <code>apply_common_opts</code> (<code>agent_http_client.c</code>) so TLS verification and redirect policy stay identical across <code>get</code>/<code>post</code>/<code>post_json</code>:</p>
 <pre class="c"><code>curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
 curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
@@ -65,7 +65,7 @@ curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);</code></pre>
 <p><code>CURLOPT_NOSIGNAL=1L</code> is the salient detail: libcurl normally installs SIGPIPE / SIGALRM handlers on the calling thread which collide with Eshkol’s own subprocess timeout handler. Setting NOSIGNAL keeps the thread signal mask untouched.</p>
 <p>TLS verification is <strong>on by default and not toggleable through the API surface</strong>. A caller that needs to talk to a self-signed dev origin has to do so via <code>subprocess</code> + <code>curl --insecure</code> until an explicit insecure-mode flag is wired (<code>agent_http_client.c</code>).</p>
 <p>The body buffer grows geometrically in <code>write_cb</code> (<code>agent_http_client.c</code>) — initial capacity 4096, doubled each time it runs short — keeping amortised cost O(n). A NUL terminator is always written one byte past the live region so the caller can use the body as a C string, but the binary-safe length is reported via <code>qllm_http_response_body_len</code>.</p>
-<p>Global libcurl init is reference-counted under a mutex (<code>agent_http_client.c §g_init_refs</code>, lines 145-168): the first <code>qllm_http_init</code> calls <code>curl_global_init(CURL_GLOBAL_DEFAULT)</code> and subsequent ones increment the refcount; only the last <code>qllm_http_shutdown</code> actually tears libcurl down. <code>qllm_http_get</code>, <code>qllm_http_post</code>, and <code>qllm_http_post_json</code> all lazy-init when <code>g_init_refs == 0</code> so callers that forget the explicit init stay well-defined (lines 182, 209, 247).</p>
+<p>Global libcurl init is reference-counted under a mutex (<code>agent_http_client.c §g_init_refs</code>, lines 145-168). The first <code>qllm_http_init</code> calls <code>curl_global_init(CURL_GLOBAL_DEFAULT)</code> and subsequent ones increment the refcount. Only the last <code>qllm_http_shutdown</code> actually tears libcurl down. <code>qllm_http_get</code>, <code>qllm_http_post</code>, and <code>qllm_http_post_json</code> all lazy-init when <code>g_init_refs == 0</code>. Callers that forget the explicit init stay well-defined (lines 182, 209, 247).</p>
 <h4 id="public-abi">Public ABI</h4>
 <table>
 <colgroup>
@@ -138,7 +138,7 @@ curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);</code></pre>
 </tr>
 </tbody>
 </table>
-<p>Resource ownership: every successful call returns a heap-allocated <code>qllm_http_response_t</code>. The caller must invoke <code>qllm_http_response_free</code> or the malloc’d body buffer leaks (<code>agent_http_client.c</code>, <code>:295</code>). The Scheme wrapper handles this automatically.</p>
+<p>Resource ownership dictates that every successful call returns a heap-allocated <code>qllm_http_response_t</code>. The caller must invoke <code>qllm_http_response_free</code> to prevent the malloc’d body buffer from leaking (<code>agent_http_client.c</code>, <code>:295</code>). The Scheme wrapper handles this automatically.</p>
 <h3 id="32-eshkol-surface--libagenthttpesk">3.2 Eshkol surface — <code>lib/agent/http.esk</code></h3>
 <table>
 <colgroup>
@@ -194,7 +194,7 @@ curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);</code></pre>
 </tr>
 </tbody>
 </table>
-<p>The wrapper’s contract is <code>(cons status-code body-string)</code> for success, <code>#f</code> for a libcurl transport-level error (<code>http.esk</code>). HTTP error statuses (4xx / 5xx) still produce a <code>cons</code>; only complete failures to receive a response return <code>#f</code>.</p>
+<p>The wrapper’s contract is <code>(cons status-code body-string)</code> for success, <code>#f</code> for a libcurl transport-level error (<code>http.esk</code>). HTTP error statuses (4xx / 5xx) still produce a <code>cons</code>, and only complete failures to receive a response return <code>#f</code>.</p>
 <h4 id="security-guard--http-safe-string">Security guard — <code>http-safe-string?</code></h4>
 <p>Before any URL or header reaches libcurl, the Scheme layer runs <code>http-safe-string?</code> (<code>http.esk</code>):</p>
 <pre class="scheme"><code>(define (http-safe-string? s)
@@ -237,8 +237,8 @@ curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);</code></pre>
 <p>The HTTP server is intentionally minimal: single-connection, blocking, loopback-only. It exists for OAuth PKCE callbacks, MCP authentication handshakes, and <code>/health</code> endpoints — <em>not</em> production web serving (<code>agent_http_server.c</code>, <code>http_server.esk</code>). The bind socket address is hard-coded to <code>INADDR_LOOPBACK</code>:</p>
 <pre class="c"><code>addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);  /* Bind to localhost only */
 addr.sin_port = htons((uint16_t)port);</code></pre>
-<p>(<code>agent_http_server.c</code>). Programs that need to expose themselves on a public interface must do so behind a real reverse proxy — this surface is deliberately not pluggable.</p>
-<p>Server slots are a static <code>MAX_HTTP_SERVERS = 4</code> table (<code>agent_http_server.c</code>); each entry holds the listening fd plus the currently-accepted client fd. <code>eshkol_http_server_create(0)</code> asks the kernel to allocate a free port and reads it back via <code>getsockname</code> so callers can advertise the bound port to a peer (<code>agent_http_server.c</code>). Accept is poll-driven with a caller-supplied timeout and a constant 5-second per-client <code>SO_RCVTIMEO</code> so a slow client can’t pin the server forever (<code>agent_http_server.c</code>).</p>
+<p>(<code>agent_http_server.c</code>). Programs that need to expose themselves on a public interface must do so behind a real reverse proxy (this surface is deliberately not pluggable).</p>
+<p>Server slots are a static <code>MAX_HTTP_SERVERS = 4</code> table (<code>agent_http_server.c</code>), and each entry holds the listening fd plus the currently-accepted client fd. <code>eshkol_http_server_create(0)</code> asks the kernel to allocate a free port and reads it back via <code>getsockname</code> so callers can advertise the bound port to a peer (<code>agent_http_server.c</code>). Accept is poll-driven with a caller-supplied timeout and a constant 5-second per-client <code>SO_RCVTIMEO</code> so a slow client can’t pin the server forever (<code>agent_http_server.c</code>).</p>
 <p>Response framing is one shot — <code>eshkol_http_server_respond</code> writes the status line, headers (<code>Content-Type</code>, <code>Content-Length</code>, <code>Connection: close</code>), the body, and closes the socket (<code>agent_http_server.c</code>). Recognised reason phrases: 200 OK / 301 Moved / 400 Bad Request / 404 Not Found / 500 Internal Server Error. Any other status emits “OK” — callers that need a richer reason set should send the raw bytes via the lower-level Unix-socket entry point.</p>
 <h4 id="websocket-client--rfc-6455">WebSocket client — RFC 6455</h4>
 <p><code>agent_http_server.c</code> also exposes a WebSocket client that wraps an existing TCP fd after the HTTP/1.1 upgrade has completed. The implementation supports text (opcode <code>0x1</code>) and binary (<code>0x2</code>) frames, close (<code>0x8</code>), ping (<code>0x9</code>), pong (<code>0xA</code>), and auto-replies to ping with pong (<code>agent_http_server.c</code>). It does <em>not</em> support:</p>
@@ -247,9 +247,9 @@ addr.sin_port = htons((uint16_t)port);</code></pre>
 <li>Fragmented frames (every frame must arrive in one piece).</li>
 <li>Masking with non-zero keys on outbound frames (the all- zero mask is per-RFC valid but unusual; see comment at <code>agent_http_server.c</code>).</li>
 </ul>
-<p>The handle table is capped at <code>MAX_WS_HANDLES = 8</code> (<code>agent_http_server.c</code>). The wrapper module <code>http_server.esk</code> documents this as suitable for MCP-over-WS and voice streaming; for production WS work, link libcurl 7.86+ or libwebsockets.</p>
+<p>The handle table is capped at <code>MAX_WS_HANDLES = 8</code> (<code>agent_http_server.c</code>). The wrapper module <code>http_server.esk</code> documents this as suitable for MCP-over-WS and voice streaming. For production WS work, link libcurl 7.86+ or libwebsockets.</p>
 <h4 id="unix-domain-socket--ide-ipc">Unix domain socket — IDE IPC</h4>
-<p><code>eshkol_unix_socket_connect(path)</code> (<code>agent_http_server.c</code>) connects to a <code>SOCK_STREAM</code> AF_UNIX socket at <code>path</code> and returns the raw fd. The only intended consumer today is the VS Code <code>VSCODE_IPC_HOOK</code> IPC channel that the Eshkol extension speaks to. Combine with <code>eshkol_ws_wrap_fd</code> for an IPC channel that exchanges WebSocket-framed messages.</p>
+<p><code>eshkol_unix_socket_connect(path)</code> (<code>agent_http_server.c</code>) connects to a <code>SOCK_STREAM</code> AF_UNIX socket at <code>path</code> and returns the raw fd. The sole intended consumer at present is the VS Code <code>VSCODE_IPC_HOOK</code> IPC channel which the Eshkol extension speaks to. Combine this with <code>eshkol_ws_wrap_fd</code> to form an IPC channel which exchanges WebSocket-framed messages.</p>
 <h4 id="public-abi-1">Public ABI</h4>
 <table>
 <colgroup>
@@ -381,8 +381,8 @@ addr.sin_port = htons((uint16_t)port);</code></pre>
 </tr>
 </tbody>
 </table>
-<p><code>(http-server-accept …)</code> returns the raw request bytes as a string with <code>"METHOD PATH\r\n…headers…\r\n\r\n…body"</code> shape (<code>http_server.esk</code>). The Eshkol code is expected to parse this — the runtime deliberately does not.</p>
-<p><code>(ws-receive …)</code> returns <code>(cons frame-type payload)</code> where frame-type is one of the <code>WS-FRAME-*</code> constants. Ping frames have already been answered by the C side before the call returns; the caller may still observe and log them.</p>
+<p><code>(http-server-accept …)</code> returns the raw request bytes as a string with <code>"METHOD PATH\r\n…headers…\r\n\r\n…body"</code> shape (<code>http_server.esk</code>). The Eshkol code is expected to parse this. The runtime deliberately does not.</p>
+<p><code>(ws-receive …)</code> returns <code>(cons frame-type payload)</code> where frame-type is one of the <code>WS-FRAME-*</code> constants. Ping frames have already been answered by the C side before the call returns. The caller may still observe and log them.</p>
 <h4 id="example-oauth-pkce-callback">Example: OAuth PKCE callback</h4>
 <pre class="scheme"><code>(require agent.http_server)
 
@@ -408,16 +408,16 @@ addr.sin_port = htons((uint16_t)port);</code></pre>
 <hr />
 <h2 id="5-sqlite-agentsqlite">5. SQLite (<code>agent.sqlite</code>)</h2>
 <h3 id="51-c-runtime--libagentcagent_sqlitec">5.1 C runtime — <code>lib/agent/c/agent_sqlite.c</code></h3>
-<p><code>agent_sqlite.c</code> is a thin handle-table over the <code>sqlite3</code> public C API. Database handles are kept in a 64-slot table, prepared statements in a 512-slot table (<code>agent_sqlite.c</code>). The slot allocator scans forward from <code>g_next_db</code>/<code>g_next_stmt</code>, wrapping around when the first half is full, so handle IDs are stable for the lifetime of the open object but reuse after close (<code>agent_sqlite.c</code>).</p>
+<p><code>agent_sqlite.c</code> is a thin handle-table over the <code>sqlite3</code> public C API. Database handles are kept in a 64-slot table, and prepared statements are kept in a 512-slot table (<code>agent_sqlite.c</code>). The slot allocator scans forward from <code>g_next_db</code>/<code>g_next_stmt</code>, wrapping around when the first half is full, so handle IDs are stable for the lifetime of the open object but reuse after close (<code>agent_sqlite.c</code>).</p>
 <p>Every database is opened with WAL journaling and a 5-second busy timeout (<code>agent_sqlite.c</code>):</p>
 <pre class="c"><code>sqlite3_open_v2(path, &amp;db,
                 SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE |
                 SQLITE_OPEN_FULLMUTEX, NULL);
 sqlite3_exec(db, &quot;PRAGMA journal_mode=WAL&quot;, NULL, NULL, NULL);
 sqlite3_busy_timeout(db, 5000);</code></pre>
-<p><code>SQLITE_OPEN_FULLMUTEX</code> lets concurrent Eshkol threads share the same <code>sqlite3*</code> without external synchronisation; WAL mode is essential for the pattern where one writer and many readers operate against an agent’s local store. There is no connection pool: the agent is expected to keep a single database handle alive for the duration of work.</p>
+<p><code>SQLITE_OPEN_FULLMUTEX</code> lets concurrent Eshkol threads share the same <code>sqlite3*</code> without external synchronisation. WAL mode is essential for the pattern where one writer and many readers operate against an agent’s local store. There is no connection pool. The agent is expected to keep a single database handle alive for the duration of work.</p>
 <h4 id="the-v12-dynamic-column-text-upgrade">The v1.2 dynamic column-text upgrade</h4>
-<p>The historical limitation was that <code>eshkol_sqlite_column_text</code> had no way to communicate the true payload size to the caller — the old wrapper passed a constant 8 KiB buffer and silently truncated larger values, after which JSON parsing of the partial result threw “invalid JSON” deep in the agent (<code>MEMORY.md §session persistence unblockers (#236/#246/#247)</code>). The v1.2 release added a companion function that returns the exact byte length without copying:</p>
+<p>The historical limitation was that <code>eshkol_sqlite_column_text</code> had no way to communicate the true payload size to the caller. The old wrapper passed a constant 8 KiB buffer and silently truncated larger values, after which JSON parsing of the partial result threw “invalid JSON” deep in the agent (<code>MEMORY.md §session persistence unblockers (#236/#246/#247)</code>). The v1.2 release added a companion function that returns the exact byte length without copying:</p>
 <pre class="c"><code>/* lib/agent/c/agent_sqlite.c */
 int64_t eshkol_sqlite_column_bytes(int64_t stmt_handle, int index) {
     sqlite3_stmt* stmt = get_stmt(stmt_handle);
@@ -429,7 +429,7 @@ int64_t eshkol_sqlite_column_bytes(int64_t stmt_handle, int index) {
     sqlite3_column_text(stmt, index);
     return (int64_t)sqlite3_column_bytes(stmt, index);
 }</code></pre>
-<p>The Scheme wrapper <code>(sqlite-column-text stmt idx)</code> then queries <code>sqlite-column-bytes-raw</code> first, allocates a buffer of exactly that size, and copies the payload in one shot — 2 MB session JSON round-trips losslessly (<code>sqlite.esk</code>).</p>
+<p>The Scheme wrapper <code>(sqlite-column-text stmt idx)</code> queries <code>sqlite-column-bytes-raw</code> first, allocates a buffer of exactly that size, and copies the payload in one shot (2 MB session JSON round-trips losslessly (<code>sqlite.esk</code>)).</p>
 <p><code>eshkol_sqlite_column_text</code> itself also encodes an overflow signal: if the caller’s buffer was too small, the return is <code>-(len + 1)</code> rather than the truncated count, so a wrapper that hasn’t migrated to the new sizing path can still detect truncation and retry rather than silently drop bytes (<code>agent_sqlite.c</code>).</p>
 <h4 id="public-abi-2">Public ABI</h4>
 <table>
@@ -553,7 +553,7 @@ int64_t eshkol_sqlite_column_bytes(int64_t stmt_handle, int index) {
 </tr>
 </tbody>
 </table>
-<p><code>sqlite3_bind_text</code> uses <code>SQLITE_TRANSIENT</code> so SQLite copies the text immediately; the Eshkol-side string can be freed or rebound before <code>sqlite_step</code> runs (<code>agent_sqlite.c</code>).</p>
+<p><code>sqlite3_bind_text</code> uses <code>SQLITE_TRANSIENT</code> so that SQLite copies the text immediately. The Eshkol-side string can be freed or rebound before <code>sqlite_step</code> runs (<code>agent_sqlite.c</code>).</p>
 <h3 id="52-eshkol-surface--libagentsqliteesk">5.2 Eshkol surface — <code>lib/agent/sqlite.esk</code></h3>
 <p>The wrapper exports both the low-level prepared-statement API and two convenience macros for resource management:</p>
 <pre class="scheme"><code>(with-db path
@@ -568,9 +568,9 @@ int64_t eshkol_sqlite_column_bytes(int64_t stmt_handle, int index) {
 builds the statement by concatenating user input is vulnerable
 to SQL injection. Prefer sqlite-prepare + sqlite-bind-* +
 sqlite-step for anything with user-controlled values.</code></pre>
-<p><code>sqlite-exec-safe</code> (<code>sqlite.esk</code>) refuses statements containing any of <code>;</code> (multi-statement), <code>--</code> (line comment), or <code>/*</code> (block comment). The documented contract is that this is <strong>not a substitute for prepared statements</strong> — it merely blocks textbook payloads on legacy call sites that cannot migrate to bind-* immediately. Future versions may further restrict it to a whitelist of statement kinds.</p>
+<p><code>sqlite-exec-safe</code> (<code>sqlite.esk</code>) refuses statements containing any of <code>;</code> (multi-statement), <code>--</code> (line comment), or <code>/*</code> (block comment). The documented contract is that this is <strong>not a substitute for prepared statements</strong>. It merely blocks textbook payloads on legacy call sites that cannot migrate to bind-* immediately. Future versions may further restrict it to a whitelist of statement kinds.</p>
 <h4 id="error-model">Error model</h4>
-<p>Functions that take a handle return <code>-1</code> on bad-handle. Status results from sqlite3_step are reported verbatim: <code>SQLITE_ROW</code> (100) when a row was produced, <code>SQLITE_DONE</code> (101) at the end of a query, anything else is an error (call <code>sqlite-last-error</code> for the message string). The Eshkol wrappers do not raise on SQLite-level errors — they return the integer code so the caller can decide whether to abort or retry.</p>
+<p>Functions that take a handle return <code>-1</code> on bad-handle. Status results from sqlite3_step are reported verbatim: <code>SQLITE_ROW</code> (100) when a row was produced, <code>SQLITE_DONE</code> (101) at the end of a query, anything else is an error (call <code>sqlite-last-error</code> for the message string). The Eshkol wrappers do not raise on SQLite-level errors (they return the integer code so the caller can decide whether to abort or retry).</p>
 <h4 id="example-insert--query">Example: insert + query</h4>
 <pre class="scheme"><code>(require agent.sqlite)
 
@@ -595,27 +595,27 @@ sqlite-step for anything with user-controlled values.</code></pre>
 <hr />
 <h2 id="6-subprocess-agentsubprocess">6. Subprocess (<code>agent.subprocess</code>)</h2>
 <h3 id="61-c-runtime--libagentcagent_subprocessc">6.1 C runtime — <code>lib/agent/c/agent_subprocess.c</code></h3>
-<p>Subprocess is the largest single agent FFI module (1524 lines). It exists because driving external tools — <code>git</code>, <code>lean</code>, <code>cmake</code>, <code>rustc</code>, model CLIs — is the single most common agentic side-effect, and the canonical <code>system(3)</code> / <code>popen(3)</code> interface is unsafe (shell injection) and slow (<code>/bin/sh -c</code> startup is 3-5 ms per call on macOS).</p>
+<p>Subprocess is the largest single agent FFI module (1524 lines). It exists because driving external tools such as <code>git</code>, <code>lean</code>, <code>cmake</code>, <code>rustc</code>, and model CLIs is the single most common agentic side-effect, and the canonical <code>system(3)</code> / <code>popen(3)</code> interface is unsafe due to shell injection and slow (<code>/bin/sh -c</code> startup is 3-5 ms per call on macOS).</p>
 <h4 id="the-three-spawn-entrypoints">The three spawn entrypoints</h4>
 <pre class="c"><code>qllm_process_spawn_shell  /* always /bin/sh -c (or cmd /c on Windows) */
 qllm_process_spawn_argv   /* always execvp on a tab-packed argv list, no shell */
 qllm_process_spawn        /* legacy compatibility — bypasses sh for safe inputs */</code></pre>
-<p>The boundary contract is documented at <code>agent_subprocess.c</code>. Callers that interpolate user-controlled values are required to use <code>argv</code>; callers that need shell grammar (pipes, redirections, globs) use <code>shell</code> and quote interpolated values themselves.</p>
+<p>The boundary contract is documented at <code>agent_subprocess.c</code>. Callers that interpolate user-controlled values are required to use <code>argv</code>, and callers that need shell grammar (pipes, redirections, globs) use <code>shell</code> and quote interpolated values themselves.</p>
 <p><code>qllm_process_spawn</code> is the historical command-string entry that mediates between the two: if the command string contains no shell metacharacters and no C0 control bytes other than space/tab, it splits on whitespace and runs <code>execvp</code> directly (<code>agent_subprocess.c §command_is_shell_safe</code>, lines 106-131). The metacharacter list is <code>| &amp; ; &lt; &gt; * ? $</code>  ’ ” ~ ( ) { } [ ] ! #<code>, plus a refusal of any C0 byte except space/tab (audit M5, which closed VT/FF/ESC/DEL holes) and any 8th-bit byte. Skipping</code>/bin/sh` saves 3-5 ms per call.</p>
 <h4 id="posix_spawn-vs-forkexec">posix_spawn vs fork+exec</h4>
 <p>Inside <code>eshkol-run</code>, the host address space is ~200 MB plus a worker thread pool. A naive <code>fork()</code> would copy-on-write the page tables and snapshot every libsystem thread, costing 10-15 ms per spawn (<code>agent_subprocess.c</code>). The hot path uses <code>posix_spawn</code> instead:</p>
 <pre class="c"><code>spawn_errno = posix_spawnp(&amp;pid, argv[0], &amp;fa, attr_ptr,
                            argv, env_to_pass);</code></pre>
-<p>Darwin’s <code>posix_spawn</code> is vfork-like and doesn’t touch page tables. The chdir branch (when cwd is non-empty and not <code>.</code>) falls back to <code>fork+exec</code> because <code>posix_spawn_file_actions_addchdir_np</code> is macOS 14.0+ only and the agent still ships on 13.x (<code>agent_subprocess.c §no_chdir</code>, lines 427, 781-783). Treating <code>cwd="."</code> as “no chdir needed” gives the fast path automatically.</p>
-<p>On macOS the spawn additionally uses <code>POSIX_SPAWN_CLOEXEC_DEFAULT</code>, which makes every fd not explicitly preserved in the file actions close-on-exec — saving six <code>addclose</code> entries per spawn and an implicit fd-table walk in the child (<code>agent_subprocess.c</code>).</p>
+<p>Darwin’s <code>posix_spawn</code> behaves like vfork and does not modify page tables. The chdir branch (when cwd is non-empty and not <code>.</code>) reverts to <code>fork+exec</code> since <code>posix_spawn_file_actions_addchdir_np</code> exists only in macOS 14.0+ while the agent remains on 13.x (<code>agent_subprocess.c §no_chdir</code>, lines 427, 781-783). Handling <code>cwd="."</code> as “no chdir needed” triggers the fast path automatically.</p>
+<p>On macOS the spawn uses <code>POSIX_SPAWN_CLOEXEC_DEFAULT</code>, which makes every fd not explicitly preserved in the file actions close-on-exec. This saves six <code>addclose</code> entries per spawn and an implicit fd-table walk in the child (<code>agent_subprocess.c</code>).</p>
 <h4 id="pipe-lifetime-hardening--v121">Pipe lifetime hardening — v1.2.1</h4>
 <p>The original spawn code used short-circuit evaluation:</p>
 <pre class="c"><code>if (pipe(stdin_pipe) != 0 ||
     pipe(stdout_pipe) != 0 ||
     pipe(stderr_pipe) != 0) return NULL;</code></pre>
-<p>When the first call succeeded and the second failed, the two stdin-pipe fds leaked — a classical partial-success resource leak (docs/HARDENING.md §<code>#182</code>). The current code gates every <code>pipe()</code> separately so cleanup closes exactly the fds that actually opened (<code>agent_subprocess.c</code> for shell form, <code>:730-753</code> for argv form). The pattern is identical on both paths.</p>
+<p>When the first call succeeded and the second failed, the two stdin-pipe fds leaked, a classical partial-success resource leak (docs/HARDENING.md §<code>#182</code>). The current code gates every <code>pipe()</code> separately so cleanup closes exactly the fds that actually opened (<code>agent_subprocess.c</code> for shell form, <code>:730-753</code> for argv form). The pattern is identical on both paths.</p>
 <h4 id="pipe-drainer--single-blocking-waitpid--kqueue">Pipe drainer — single blocking waitpid + kqueue</h4>
-<p>The historical implementation spawned two pthread drainers per <code>process-wait</code> (one for stdout, one for stderr) plus a SIGALRM timer for the timeout. Inside eshkol-run that cost 5-10 ms per spawn even when the child itself was sub-millisecond — entirely pthread setup + signal-handler bookkeeping. The current implementation on macOS / FreeBSD uses kqueue with <code>EVFILT_PROC NOTE_EXIT</code> joined to <code>EVFILT_READ</code> on the two pipe fds (<code>agent_subprocess.c</code>):</p>
+<p>The historical implementation spawned two pthread drainers per <code>process-wait</code> (one for stdout, one for stderr) plus a SIGALRM timer for the timeout. Inside eshkol-run that cost 5-10 ms per spawn even when the child itself was sub-millisecond (entirely pthread setup + signal-handler bookkeeping). The current implementation on macOS / FreeBSD uses kqueue with <code>EVFILT_PROC NOTE_EXIT</code> joined to <code>EVFILT_READ</code> on the two pipe fds (<code>agent_subprocess.c</code>):</p>
 <pre class="c"><code>EV_SET(&amp;evs[nev++], proc-&gt;pid, EVFILT_PROC,
        EV_ADD | EV_ENABLE | EV_ONESHOT, NOTE_EXIT, 0, NULL);
 EV_SET(&amp;evs[nev++], proc-&gt;stdout_fd, EVFILT_READ,
@@ -623,8 +623,8 @@ EV_SET(&amp;evs[nev++], proc-&gt;stdout_fd, EVFILT_READ,
 EV_SET(&amp;evs[nev++], proc-&gt;stderr_fd, EVFILT_READ,
        EV_ADD | EV_ENABLE, 0, 0, NULL);
 kevent(kq, evs, nev, NULL, 0, NULL);</code></pre>
-<p>The parent thread blocks in one syscall and wakes for any of: child exit, stdout-readable, stderr-readable. On Linux the path falls back to the pthread drainer pattern at <code>:1380-1450</code> because Linux pidfd_open arrived only in 5.3 — modern Linux distros are already past that and the fallback is the simpler-but-slower path.</p>
-<p>Per-stream drain cap is 16 MiB (<code>agent_subprocess.c</code>). Past the cap, the drainer keeps reading from the pipe so the child doesn’t deadlock on write but drops the bytes — agents that capture sub-tool output should size with this ceiling in mind.</p>
+<p>The parent thread blocks in one syscall and wakes for any of child exit, stdout-readable, or stderr-readable. On Linux the path falls back to the pthread drainer pattern at <code>:1380-1450</code> because Linux pidfd_open arrived only in 5.3. Modern Linux distros are already past that and the fallback is the simpler-but-slower path.</p>
+<p>The per-stream drain cap is 16 MiB (<code>agent_subprocess.c</code>). Past the cap, the drainer keeps reading from the pipe so the child does not deadlock on write but drops the bytes, and agents that capture sub-tool output should size with this ceiling in mind.</p>
 <h4 id="environment-scrubbing--audit-c6">Environment scrubbing — audit C6</h4>
 <p>Every spawn passes a filtered <code>environ</code> to the child. The filter strips the dynamic-linker injection variables that would otherwise let a compromised shell profile inject a library into every git/lean/python/cmake the agent launches (<code>agent_subprocess.c §eshkol_scrub_environ</code>, lines 317-382):</p>
 <pre><code>LD_PRELOAD, LD_AUDIT, LD_LIBRARY_PATH, LD_BIND_NOW, LD_BIND_NOT,
@@ -634,16 +634,16 @@ DYLD_FRAMEWORK_PATH, DYLD_FALLBACK_FRAMEWORK_PATH,
 DYLD_FORCE_FLAT_NAMESPACE, DYLD_PRINT_LIBRARIES,
 DYLD_PRINT_LIBRARIES_POST_LAUNCH, DYLD_PRINT_ENV,
 DYLD_PRINT_BINDINGS, DYLD_BIND_AT_LAUNCH, DYLD_IMAGE_SUFFIX</code></pre>
-<p>PATH / HOME / USER / LANG still pass through. The filter is cached under a mutex (<code>g_env_cache</code>) so repeated spawns don’t redo the linear walk of <code>environ</code> each time. On the fork+exec fallback path, <code>eshkol_unset_env_injection_vars</code> performs the equivalent scrub in the child after fork but before exec (<code>agent_subprocess.c</code>).</p>
+<p>PATH, HOME, USER and LANG still pass through. The filter is cached under a mutex (<code>g_env_cache</code>) so repeated spawns do not redo the linear walk of <code>environ</code> each time. On the fork+exec fallback path, <code>eshkol_unset_env_injection_vars</code> performs the equivalent scrub in the child after fork but before exec (<code>agent_subprocess.c</code>).</p>
 <h4 id="resource-limits--audit-h7">Resource limits — audit H7</h4>
 <p><code>eshkol_apply_subproc_rlimits</code> (<code>agent_subprocess.c</code>) applies four <code>setrlimit(2)</code> caps inside the fork+exec child before <code>execvp</code>:</p>
 <pre><code>RLIMIT_AS     virtual memory    default 4 GiB  (ESHKOL_SUBPROC_MEM_MB)
 RLIMIT_CPU    CPU seconds       default 300 s  (ESHKOL_SUBPROC_CPU_SEC)
 RLIMIT_NOFILE file descriptors  default 1024   (ESHKOL_SUBPROC_NOFILE)
 RLIMIT_NPROC  processes per UID default 512    (ESHKOL_SUBPROC_NPROC)</code></pre>
-<p>The coverage gap noted in the source comment is that <code>posix_spawn</code> has no <code>posix_spawnattr</code> analogue for rlimits; the hot posix_spawn path therefore skips them. Callers that need guaranteed limits on every child should <code>setrlimit</code> the eshkol-run process itself at startup so every child inherits identical caps via the normal POSIX inheritance rule.</p>
+<p>The coverage gap noted in the source comment is that <code>posix_spawn</code> has no <code>posix_spawnattr</code> analogue for rlimits, so the hot posix_spawn path skips them. Callers that need guaranteed limits on every child should <code>setrlimit</code> the eshkol-run process itself at startup so every child inherits identical caps via the normal POSIX inheritance rule.</p>
 <h4 id="windows-cmdline-buffer--audit-193">Windows cmdline buffer — audit #193</h4>
-<p><code>CreateProcessA</code> mutates its lpCommandLine buffer in place. The historical code passed a 4096-byte stack buffer and silently <code>snprintf</code>-truncated longer commands, producing a valid-looking but malformed command line (docs/HARDENING.md <code>#193</code> HIGH). The current code measures <code>"cmd /c " + command</code> ahead of time, rejects ≥ 32768 (the Windows cmdline limit), and heap-allocates the exact size — no silent truncation, no overflow (<code>agent_subprocess.c</code>).</p>
+<p><code>CreateProcessA</code> mutates its lpCommandLine buffer in place. The historical code passed a 4096-byte stack buffer and silently <code>snprintf</code>-truncated longer commands, producing a valid-looking but malformed command line (docs/HARDENING.md <code>#193</code> HIGH). The current code measures <code>"cmd /c " + command</code> ahead of time, rejects values at or above 32768 (the Windows cmdline limit), and heap-allocates the exact size. This avoids silent truncation and overflow (<code>agent_subprocess.c</code>).</p>
 <h4 id="public-abi-posix--windows">Public ABI (POSIX + Windows)</h4>
 <table>
 <colgroup>
@@ -746,11 +746,11 @@ RLIMIT_NPROC  processes per UID default 512    (ESHKOL_SUBPROC_NPROC)</code></pr
 </tr>
 </tbody>
 </table>
-<p><code>qllm_process_wait</code> returns 0/1/-1 not the exit code — the caller reads the code separately. This is corrected from the historical contract that returned <code>exit_code</code> directly: a child exiting with status 1 (test failure, bad-proof, etc.) collided with the “1=timeout” sentinel, so every legitimate non-zero exit was misreported as a 124 timeout (Noesis v5 audit item A, see comment at <code>:1249-1259</code>).</p>
+<p><code>qllm_process_wait</code> returns 0/1/-1 not the exit code. The caller reads the code separately. This is corrected from the historical contract that returned <code>exit_code</code> directly. A child exiting with status 1 (test failure, bad-proof, etc.) collided with the “1=timeout” sentinel. Every legitimate non-zero exit was misreported as a 124 timeout (Noesis v5 audit item A, see comment at <code>:1249-1259</code>).</p>
 <h4 id="read-all-buffer-ownership-and-cleanup">Read-all buffer ownership and cleanup</h4>
 <p><code>qllm_process_read_all_stdout</code> and <code>qllm_process_read_all_stderr</code> return malloc-owned C strings. Native callers must release those pointers with <code>qllm_process_free_buffer</code>. The Eshkol wrappers do this automatically: <code>process-read-stdout</code>, <code>process-read-stderr</code>, <code>process-read-all-stdout</code>, and <code>process-read-all-stderr</code> copy the C string with <code>ptr-&gt;string</code>, then immediately call <code>qllm_process_free_buffer</code> before returning the Eshkol string.</p>
 <p>The drain buffers attached to the process handle have a single transfer point. A successful read-all call copies any drained bytes into the returned malloc buffer and clears the handle’s internal buffer, so a second read-all call returns an empty string rather than the same pointer. If the caller never reads a stream, <code>qllm_process_destroy</code> frees the still-attached drain buffer.</p>
-<p><code>qllm_process_destroy</code> is also the final native cleanup boundary for the child process itself. If the child is still running, destroy terminates and reaps it before closing pipes and freeing the handle. Callers that need graceful application-level shutdown should call <code>process-kill</code>/<code>process-wait</code> explicitly before <code>process-destroy</code>; destroying a live handle is cleanup, not a protocol negotiation step.</p>
+<p><code>qllm_process_destroy</code> is also the final native cleanup boundary for the child process itself. If the child is still running, destroy terminates and reaps it before closing pipes and freeing the handle. Callers that need graceful application-level shutdown should call <code>process-kill</code> and <code>process-wait</code> explicitly before <code>process-destroy</code>. Destroying a live handle is cleanup, not a protocol negotiation step.</p>
 <h4 id="eshkol-surface--libagentsubprocessesk">Eshkol surface — <code>lib/agent/subprocess.esk</code></h4>
 <table>
 <colgroup>
@@ -869,8 +869,8 @@ RLIMIT_NPROC  processes per UID default 512    (ESHKOL_SUBPROC_NPROC)</code></pr
 </tbody>
 </table>
 <p><code>run-command-capture</code> and <code>run-argv-capture</code> return an association list of <code>((exit-code . N) (stdout . "…") (stderr . "…"))</code>. On timeout the exit code is 124 (matches GNU coreutils <code>timeout(1)</code> convention) and stderr is suffixed with <code>"\n[Process timed out after Ns]"</code> (<code>subprocess.esk</code>).</p>
-<p><code>process-spawn-shell</code>, <code>run-command</code>, and <code>run-command-capture</code> are the shell surfaces: use them only when the command string intentionally depends on pipes, redirection, globbing, variable expansion, shell builtins, or compound shell syntax. <code>process-spawn-argv</code>, <code>run-argv</code>, and <code>run-argv-capture</code> are the argv-safe surfaces: arguments are passed positionally and shell metacharacters stay literal. <code>process-spawn</code> remains the legacy command-string entrypoint for compatibility; callers must not rely on it as a guaranteed shell because the runtime may bypass the shell for simple commands where direct argv execution is equivalent.</p>
-<p><code>process-spawn-argv</code> enforces the argv invariants via <code>process-argv-check-args</code> (<code>subprocess.esk</code>): every element must be a string, contain no literal tab byte (which would be re-split by the tab-separated wire format) and no NUL byte (which would truncate at the C boundary).</p>
+<p><code>process-spawn-shell</code>, <code>run-command</code>, and <code>run-command-capture</code> are the shell surfaces. Use them only when the command string intentionally depends on pipes, redirection, globbing, variable expansion, shell builtins, or compound shell syntax. <code>process-spawn-argv</code>, <code>run-argv</code>, and <code>run-argv-capture</code> are the argv-safe surfaces. Arguments are passed positionally and shell metacharacters stay literal. <code>process-spawn</code> remains the legacy command-string entrypoint for compatibility. Callers must not rely on it as a guaranteed shell because the runtime may bypass the shell for simple commands where direct argv execution is equivalent.</p>
+<p><code>process-spawn-argv</code> enforces the argv invariants via <code>process-argv-check-args</code> (<code>subprocess.esk</code>). Every element must be a string which contains no literal tab byte, as such a byte would be re-split by the tab-separated wire format. It must also have no NUL byte, as this would truncate at the C boundary.</p>
 <h4 id="examples-1">Examples</h4>
 <pre class="scheme"><code>(require agent.subprocess)
 
@@ -892,7 +892,7 @@ RLIMIT_NPROC  processes per UID default 512    (ESHKOL_SUBPROC_NPROC)</code></pr
 <h2 id="7-filesystem-watch--two-surfaces">7. Filesystem watch — two surfaces</h2>
 <p>The agent FFI exposes filesystem watching at <strong>two distinct layers</strong>, and the choice matters.</p>
 <h3 id="71-native-kqueue--inotify--libagentcagent_watchc">7.1 Native kqueue / inotify — <code>lib/agent/c/agent_watch.c</code></h3>
-<p><code>agent_watch.c</code> is the proper native watcher. On macOS / FreeBSD it uses kqueue with <code>EVFILT_VNODE</code> and the <code>NOTE_WRITE|NOTE_DELETE|NOTE_RENAME|NOTE_ATTRIB</code> flags (<code>agent_watch.c</code>); on Linux it uses inotify with <code>IN_CREATE|IN_DELETE|IN_MODIFY|IN_MOVED_FROM|IN_MOVED_TO</code> (<code>agent_watch.c</code>). Recursive mode walks the directory tree at start time and adds a watch for each subdirectory (<code>agent_watch.c</code>); new directories created after start are <strong>not</strong> auto-watched.</p>
+<p><code>agent_watch.c</code> is the proper native watcher. On macOS and FreeBSD it uses kqueue with <code>EVFILT_VNODE</code> and the <code>NOTE_WRITE|NOTE_DELETE|NOTE_RENAME|NOTE_ATTRIB</code> flags (<code>agent_watch.c</code>) and on Linux it uses inotify with <code>IN_CREATE|IN_DELETE|IN_MODIFY|IN_MOVED_FROM|IN_MOVED_TO</code> (<code>agent_watch.c</code>). Recursive mode walks the directory tree at start time and adds a watch for each subdirectory (<code>agent_watch.c</code>) and new directories created after start are <strong>not</strong> auto-watched.</p>
 <p>Events accumulate in an internal ring buffer with capacity 64 (<code>agent_watch.c</code>). The agent calls <code>eshkol_watch_poll</code> in its event loop and receives one “type” string per poll, or 0 when the buffer is empty and the OS has no new events. Overflowing the ring drops oldest events (<code>agent_watch.c</code>).</p>
 <p>Public ABI:</p>
 <table>
@@ -926,10 +926,10 @@ RLIMIT_NPROC  processes per UID default 512    (ESHKOL_SUBPROC_NPROC)</code></pr
 </tr>
 </tbody>
 </table>
-<p>The JIT symbol table registers these at <code>repl_jit.cpp</code>, so they are available under <code>eshkol-repl</code> and <code>eshkol-run -e</code>. <strong>No <code>.esk</code> extern wrapper currently exposes these symbols</strong> — they are reachable from Scheme only by writing a fresh <code>(extern …)</code> declaration. This is an explicit limitation: the high-level wrapper at <code>lib/agent/fs-watch.esk</code> was written before the native runtime existed and still routes through <code>fswatch</code> / <code>inotifywait</code> subprocesses.</p>
+<p>The JIT symbol table registers these at <code>repl_jit.cpp</code>, so they are available under <code>eshkol-repl</code> and <code>eshkol-run -e</code>. <strong>No <code>.esk</code> extern wrapper currently exposes these symbols</strong> (they are reachable from Scheme only by writing a fresh <code>(extern …)</code> declaration). This is an explicit limitation. The high-level wrapper at <code>lib/agent/fs-watch.esk</code> was written before the native runtime existed and still routes through <code>fswatch</code> / <code>inotifywait</code> subprocesses.</p>
 <h3 id="72-polling-builtins--fs-watch-native--fs-watch-recursive--fs-watch-poll">7.2 Polling builtins — <code>fs-watch-native</code> / <code>fs-watch-recursive</code> / <code>fs-watch-poll</code></h3>
 <p>Separately, <code>lib/core/system_builtins.c §eshkol_builtin_fs_watch_start_v</code> (line 1911) implements a <em>poll-based</em> watcher that diffs mtime + size of the watched path on each call. It is exposed to user code via the codegen builtins <code>fs-watch-native</code>, <code>fs-watch-recursive</code>, <code>fs-watch-poll</code>, and <code>fs-unwatch</code> (<code>lib/backend/llvm_codegen.cpp</code> and the function_return_types entries above them). This path does <em>not</em> use kqueue / inotify and is independent of <code>agent_watch.c</code>.</p>
-<p>The watcher table is statically sized; events are derived from mtime/size diff between two consecutive <code>fs-watch-poll</code> calls, emitted as <code>"create"</code>, <code>"change"</code>, or <code>"delete"</code> (<code>system_builtins.c</code>). This is suitable for single files or coarse-grained polling but not for high-frequency directory monitoring — for that, use the native watcher above.</p>
+<p>The watcher table is statically sized, and events are derived from mtime/size diff between two consecutive <code>fs-watch-poll</code> calls. These are emitted as <code>"create"</code>, <code>"change"</code>, or <code>"delete"</code> (<code>system_builtins.c</code>). The approach is suitable for single files or coarse-grained polling. It is not suitable for high-frequency directory monitoring. For that use case, use the native watcher above.</p>
 <h3 id="73-subprocess-based-fallback--libagentfs-watchesk">7.3 Subprocess-based fallback — <code>lib/agent/fs-watch.esk</code></h3>
 <p><code>fs-watch.esk</code> provides <code>fs-watch-start</code>, <code>fs-watch-poll</code>, <code>fs-watch-stop</code> as subprocess wrappers (<code>fswatch -1 --recursive</code> on macOS, <code>inotifywait -r -m</code> on Linux, find-newer fallback). Quoting routes through <code>shell-quote</code> to escape the directory path. This is the <strong>legacy path</strong> preserved for existing agents; new code should prefer the native runtime symbols.</p>
 <hr />
@@ -944,7 +944,7 @@ RLIMIT_NPROC  processes per UID default 512    (ESHKOL_SUBPROC_NPROC)</code></pr
 <p><code>agent_regex.c §get_match_context</code> (line 91) builds a process-global, lazily-allocated match context with conservative caps:</p>
 <pre class="c"><code>pcre2_set_match_limit(s_ctx, 10000000);    /* ≈ 10 ms on modern CPUs */
 pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
-<p>Every <code>pcre2_match</code> and <code>pcre2_substitute</code> in the file passes this context (<code>agent_regex.c</code>). The context is allocated once and never freed — process-lifetime is fine and reusing one context is documented as thread-safe (the context is read-only during matching).</p>
+<p>Every <code>pcre2_match</code> and <code>pcre2_substitute</code> in the file passes this context (<code>agent_regex.c</code>). The context is allocated once and never freed, as process-lifetime is fine and reusing one context is documented as thread-safe (the context is read-only during matching).</p>
 <h4 id="public-abi-3">Public ABI</h4>
 <table>
 <colgroup>
@@ -1059,7 +1059,7 @@ pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
 <hr />
 <h2 id="9-crypto-agentcrypto">9. Crypto (<code>agent.crypto</code>)</h2>
 <h3 id="91-c-runtime--libcorecrypto_primitivesc">9.1 C runtime — <code>lib/core/crypto_primitives.c</code></h3>
-<p>Three primitives: HMAC-SHA256, SHA256, secure random bytes. This file lives in <code>lib/core/</code> (not <code>lib/agent/c/</code>) and is compiled into the core <code>eshkol-runtime</code> archive unconditionally — it is <strong>not</strong> part of the optional <code>eshkol-agent-ffi</code> bundle, even though <code>agent.crypto</code> (<code>lib/agent/crypto.esk</code>) is the only <code>.esk</code>-level module that declares <code>extern</code>s against it today. It moved out of <code>lib/agent/c/agent_crypto.c</code> in 2026-07 specifically so these symbols are always present in every <code>eshkol-run</code> AOT/<code>-r</code> binary, regardless of <code>ESHKOL_BUILD_AGENT_FFI</code> and regardless of whether the AOT link’s <code>(require agent.…)</code> scan fires — see the “Update (2026-07)” note in §2.1 above.</p>
+<p>Three primitives: HMAC-SHA256, SHA256, secure random bytes. This file lives in <code>lib/core/</code> (not <code>lib/agent/c/</code>) and is compiled into the core <code>eshkol-runtime</code> archive unconditionally. It is <strong>not</strong> part of the optional <code>eshkol-agent-ffi</code> bundle, even though <code>agent.crypto</code> (<code>lib/agent/crypto.esk</code>) is the only <code>.esk</code>-level module that declares <code>extern</code>s against it today. It moved out of <code>lib/agent/c/agent_crypto.c</code> in 2026-07 specifically so these symbols are always present in every <code>eshkol-run</code> AOT/<code>-r</code> binary, regardless of <code>ESHKOL_BUILD_AGENT_FFI</code> and regardless of whether the AOT link’s <code>(require agent.…)</code> scan fires. See the “Update (2026-07)” note in §2.1 above.</p>
 <p>The vendor backend is selected at compile time:</p>
 <pre class="c"><code>#ifdef __APPLE__
 #include &lt;CommonCrypto/CommonHMAC.h&gt;
@@ -1073,7 +1073,7 @@ pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
 #include &lt;openssl/rand.h&gt;
 #define HAVE_OPENSSL 1
 #endif</code></pre>
-<p>(<code>crypto_primitives.c</code>). Random bytes use <code>SecRandomCopyBytes</code> on macOS, <code>BCryptGenRandom</code> on Windows, or <code>RAND_bytes</code> on Linux/other — all cryptographically secure CSPRNG interfaces. HMAC and SHA256 produce 32-byte digests, hex-encoded into a 65-byte output buffer (64 hex chars + NUL).</p>
+<p>(<code>crypto_primitives.c</code>). Random bytes use <code>SecRandomCopyBytes</code> on macOS, <code>BCryptGenRandom</code> on Windows, or <code>RAND_bytes</code> on Linux/other (all cryptographically secure CSPRNG interfaces). HMAC and SHA256 produce 32-byte digests, hex-encoded into a 65-byte output buffer (64 hex chars + NUL).</p>
 <p>Public ABI:</p>
 <table>
 <colgroup>
@@ -1150,10 +1150,10 @@ pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
 </tbody>
 </table>
 <p><code>uuid-v4</code> derives 16 random bytes via <code>random-hex</code>, then patches the version (nibble 12 = <code>4</code>) and variant (nibble 16 in <code>{8,9,a,b}</code>) bits in place to comply with RFC 4122 (<code>crypto.esk</code>).</p>
-<p><code>base64url-encode</code> and <code>base64url-decode</code> route through <code>base64-encode-string</code> / <code>base64-decode-string</code> from <code>core.data.base64</code>. The MEMORY.md note on the <em>base64url-encode API entry</em> (<code>crypto.esk</code>, <code>:131-138</code>) documents that the previous version called <code>base64-encode</code> directly with a string, which expected a list of bytes and aborted with <code>cdr: argument is not a pair</code> — the entrypoints <code>*-string</code> exist precisely for the string-in / string-out symmetry agent callers need.</p>
+<p>The <code>base64url-encode</code> and <code>base64url-decode</code> functions route through <code>base64-encode-string</code> / <code>base64-decode-string</code> from <code>core.data.base64</code>. The MEMORY.md note on the <em>base64url-encode API entry</em> (<code>crypto.esk</code>, <code>:131-138</code>) documents that the previous version called <code>base64-encode</code> directly with a string, which expected a list of bytes and aborted with <code>cdr: argument is not a pair</code>. The entrypoints <code>*-string</code> exist precisely for the string-in / string-out symmetry that agent callers need.</p>
 <hr />
 <h2 id="10-security-model--every-guard-with-citation">10. Security model — every guard, with citation</h2>
-<p>The agent FFI uses defense in depth. Each guard is implemented in a specific place; this section lists them by threat class.</p>
+<p>The agent FFI uses defence in depth. Each guard is implemented in a specific place. This section lists them by threat class.</p>
 <h3 id="101-shell-injection--eliminated-by-argv">10.1 Shell injection — eliminated by argv</h3>
 <table>
 <colgroup>
@@ -1224,7 +1224,7 @@ pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
 </tr>
 </tbody>
 </table>
-<p><code>sqlite-exec-safe</code> is explicitly <em>not</em> a substitute for prepared statements — it blocks the dumbest injection attempts on call sites that absolutely cannot migrate today. The docs/HARDENING.md table records this as a documentation entry, not a code change.</p>
+<p><code>sqlite-exec-safe</code> is explicitly <em>not</em> a substitute for prepared statements. It blocks the dumbest injection attempts on call sites that absolutely cannot migrate today. The docs/HARDENING.md table records this as a documentation entry, not a code change.</p>
 <h3 id="103-crlf-injection--url--header-sanitisation">10.3 CRLF injection — URL + header sanitisation</h3>
 <table>
 <colgroup>
@@ -1252,7 +1252,7 @@ pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
 </tr>
 </tbody>
 </table>
-<p>The original CRLF audit was <code>#195</code>; the audit-M8 tightening added tab and the rest of C0 because some HTTP parsers re-split a header value on horizontal tab. The Scheme layer raises <code>error</code> on rejection — the byte never reaches libcurl.</p>
+<p>The original CRLF audit was <code>#195</code>. The audit-M8 tightening added tab and the rest of C0 because some HTTP parsers re-split a header value on horizontal tab. The Scheme layer raises <code>error</code> on rejection, and the byte never reaches libcurl.</p>
 <h3 id="104-path-traversal--toctou--o_nofollow">10.4 Path traversal — TOCTOU + O_NOFOLLOW</h3>
 <table>
 <colgroup>
@@ -1280,7 +1280,7 @@ pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
 </tr>
 </tbody>
 </table>
-<p><code>O_NOFOLLOW</code> refuses to follow symlinks: a symlink-swap attack between the open-of-src and open-of-dst calls cannot redirect writes to a sensitive target. <code>O_CLOEXEC</code> ensures the fds are closed across an exec — defensive against fd-passing amplification in the rare case file-copy is called from a about-to-exec context (docs/HARDENING.md <code>#193</code>).</p>
+<p><code>O_NOFOLLOW</code> refuses to follow symlinks, which means a symlink-swap attack between the open-of-src and open-of-dst calls cannot redirect writes to a sensitive target. <code>O_CLOEXEC</code> ensures the fds are closed across an exec. This is defensive against fd-passing amplification in the rare case file-copy is called from an about-to-exec context (docs/HARDENING.md <code>#193</code>).</p>
 <h3 id="105-redos--match-limit--depth-limit">10.5 ReDoS — match-limit + depth-limit</h3>
 <table>
 <colgroup>
@@ -1303,7 +1303,7 @@ pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
 </tr>
 </tbody>
 </table>
-<p>The numbers were chosen empirically: 10 M steps is ≈ a few tens of milliseconds on a modern CPU — well below the “noticeably slow” threshold but easily enough for any legitimate match. A pathological pattern hits the limit and returns a non-match instead of pinning the thread.</p>
+<p>The numbers were chosen empirically: 10 M steps is ≈ a few tens of milliseconds on a modern CPU, which is well below the “noticeably slow” threshold but easily enough for any legitimate match. A pathological pattern hits the limit and returns a non-match instead of pinning the thread.</p>
 <h3 id="106-windows-command-line-buffer-overflow">10.6 Windows command-line buffer overflow</h3>
 <table>
 <colgroup>
@@ -1326,7 +1326,7 @@ pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
 </tr>
 </tbody>
 </table>
-<p><code>CreateProcessA</code> mutates lpCommandLine in place; the previous 4096-byte stack buffer was overflowable. The current implementation measures the final length, rejects past the Windows hard limit, and heap-allocates exactly the needed size.</p>
+<p><code>CreateProcessA</code> mutates lpCommandLine in place, and the previous 4096-byte stack buffer was overflowable. The current implementation measures the final length, rejects past the Windows hard limit, and heap-allocates exactly the needed size.</p>
 <h3 id="107-dynamic-linker-env-injection--child-env-scrubbing">10.7 Dynamic-linker env injection — child env scrubbing</h3>
 <table>
 <colgroup>
@@ -1450,33 +1450,33 @@ pcre2_set_depth_limit(s_ctx, 100000);</code></pre>
 <h2 id="12-limitations-and-future-work">12. Limitations and future work</h2>
 <p>Items called out explicitly in the source as deferred:</p>
 <ul>
-<li><p><strong>SSE / streaming HTTP</strong> (<code>agent_http_client.c</code>). The <code>qllm_http_stream_*</code> functions are stubs; <code>http-stream-open</code> returns <code>#f</code> today. Real SSE needs the libcurl multi interface or chunked-transfer line parsing. <code>MEMORY.md §native HTTP client (#234)</code> lists this as a follow-up.</p></li>
+<li><p><strong>SSE / streaming HTTP</strong> (<code>agent_http_client.c</code>). The <code>qllm_http_stream_*</code> functions are stubs and <code>http-stream-open</code> returns <code>#f</code> today. Real SSE needs the libcurl multi interface or chunked-transfer line parsing. <code>MEMORY.md §native HTTP client (#234)</code> lists this as a follow-up.</p></li>
 <li><p><strong>TLS insecure mode</strong> (<code>agent_http_client.c</code>). No way through the API to disable peer/host verification. Callers needing self-signed dev origins shell out to <code>curl --insecure</code> via <code>subprocess</code>.</p></li>
-<li><p><strong><code>qllm_http_request</code> / <code>qllm_http_post</code> with header arrays</strong> (<code>http.esk</code>). The Eshkol wrapper currently routes everything via <code>qllm_http_post_json</code> and synthesises a single auth header from the alist; the full pass-through for arbitrary header lists is wired in the C ABI but not in the wrapper.</p></li>
-<li><p><strong>Subprocess spawn on Windows with argv form</strong> (<code>agent_subprocess.c</code>). The argv path is POSIX-only; the Windows branch returns NULL. A Windows port needs to build the cmdline string per Windows quoting rules and call CreateProcessW (or accept the lossy CreateProcessA path).</p></li>
+<li><p><strong><code>qllm_http_request</code> / <code>qllm_http_post</code> with header arrays</strong> (<code>http.esk</code>). The Eshkol wrapper currently routes everything via <code>qllm_http_post_json</code> and synthesises a single auth header from the alist. The full pass-through for arbitrary header lists is wired in the C ABI but not in the wrapper.</p></li>
+<li><p><strong>Subprocess spawn on Windows with argv form</strong> (<code>agent_subprocess.c</code>). The argv path is POSIX-only, while the Windows branch returns NULL. A Windows port needs to build the cmdline string per Windows quoting rules and call CreateProcessW, or accept the lossy CreateProcessA path.</p></li>
 <li><p><strong>Recursive watch — new directories</strong> (<code>agent_watch.c</code>). Recursive mode enumerates subdirectories at start time and adds a watch per directory. Directories created <em>after</em> start are not auto-watched. Linux inotify supports IN_MOVE_SELF and IN_CREATE on parents that would let us detect and add new dirs; macOS kqueue would require an FSEvents migration.</p></li>
 <li><p><strong>WebSocket extensions</strong> (<code>agent_http_server.c</code>). No permessage-deflate, no fragmentation handling. Production workloads should link libwebsockets or libcurl 7.86+.</p></li>
 <li><p><strong>HTTP server beyond loopback</strong> (<code>agent_http_server.c</code>). The bind is hard-coded to <code>INADDR_LOOPBACK</code>. Programs needing public exposure must front with a proper proxy.</p></li>
-<li><p><strong>Match-callback regex substitution</strong> (<code>agent_regex.c</code>). <code>pcre2_substitute_callback</code> is not part of PCRE2’s stable API; the Scheme layer composes <code>regex-match-groups</code> + <code>regex-replace</code> for the equivalent.</p></li>
-<li><p><strong>posix_spawn rlimits coverage</strong> (<code>agent_subprocess.c §coverage gap comment</code>, line 186). Only the fork+exec fallback applies <code>setrlimit</code>; the hot posix_spawn path skips it. Callers needing guaranteed caps set them at the parent process.</p></li>
+<li><p><strong>Match-callback regex substitution</strong> (<code>agent_regex.c</code>). <code>pcre2_substitute_callback</code> is not part of PCRE2’s stable API. The Scheme layer composes <code>regex-match-groups</code> + <code>regex-replace</code> for the equivalent.</p></li>
+<li><p><strong>posix_spawn rlimits coverage</strong> (<code>agent_subprocess.c §coverage gap comment</code>, line 186). The fork+exec fallback applies <code>setrlimit</code> while the hot posix_spawn path skips it. Callers needing guaranteed caps set them at the parent process.</p></li>
 </ul>
 <hr />
 <h2 id="13-see-also">13. See also</h2>
 <ul>
-<li><code>lib/agent/c/agent_http_client.c</code> — libcurl HTTP/HTTPS, qllm_http_* ABI</li>
-<li><code>lib/agent/c/agent_http_server.c</code> — minimal HTTP/1.1 + WebSocket client + AF_UNIX</li>
-<li><code>lib/agent/c/agent_sqlite.c</code> — SQLite3 bindings, dynamic column-text sizing</li>
-<li><code>lib/agent/c/agent_subprocess.c</code> — process spawn, pipe-drain, env scrub, rlimits</li>
-<li><code>lib/agent/c/agent_regex.c</code> — PCRE2 with ReDoS limits and capture groups</li>
-<li><code>lib/agent/c/agent_watch.c</code> — native kqueue / inotify watcher</li>
-<li><code>lib/core/crypto_primitives.c</code> — HMAC-SHA256 / SHA256 / CSPRNG (always linked into eshkol-runtime, not part of the optional agent-FFI bundle; moved here from <code>lib/agent/c/agent_crypto.c</code> in 2026-07)</li>
-<li><code>lib/agent/*.esk</code> — Scheme wrappers for each subsystem</li>
-<li><code>exe/eshkol-run.cpp §requires_agent_ffi</code> — AOT link-arg gating (for the <em>remaining</em> optional agent-FFI symbols — terminal, regex, sqlite, http; crypto no longer depends on this)</li>
-<li><code>cmake/build_config.h.in:15</code> — <code>ESHKOL_HOST_AGENT_FFI_LINK_ARGS</code></li>
-<li><code>CMakeLists.txt:1711-2007</code> — agent FFI build wiring and force-load</li>
-<li><code>lib/repl/repl_jit.cpp</code> — JIT symbol registration for agent FFI</li>
+<li><code>lib/agent/c/agent_http_client.c</code>: libcurl HTTP/HTTPS, qllm_http_* ABI</li>
+<li><code>lib/agent/c/agent_http_server.c</code>: minimal HTTP/1.1 + WebSocket client + AF_UNIX</li>
+<li><code>lib/agent/c/agent_sqlite.c</code>: SQLite3 bindings, dynamic column-text sizing</li>
+<li><code>lib/agent/c/agent_subprocess.c</code>: process spawn, pipe-drain, env scrub, rlimits</li>
+<li><code>lib/agent/c/agent_regex.c</code>: PCRE2 with ReDoS limits and capture groups</li>
+<li><code>lib/agent/c/agent_watch.c</code>: native kqueue / inotify watcher</li>
+<li><code>lib/core/crypto_primitives.c</code>: HMAC-SHA256 / SHA256 / CSPRNG (always linked into eshkol-runtime, not part of the optional agent-FFI bundle; moved here from <code>lib/agent/c/agent_crypto.c</code> in 2026-07)</li>
+<li><code>lib/agent/*.esk</code>: Scheme wrappers for each subsystem</li>
+<li><code>exe/eshkol-run.cpp §requires_agent_ffi</code>: AOT link-arg gating (for the <em>remaining</em> optional agent-FFI symbols — terminal, regex, sqlite, http; crypto no longer depends on this)</li>
+<li><code>cmake/build_config.h.in:15</code>: <code>ESHKOL_HOST_AGENT_FFI_LINK_ARGS</code></li>
+<li><code>CMakeLists.txt:1711-2007</code>: agent FFI build wiring and force-load</li>
+<li><code>lib/repl/repl_jit.cpp</code>: JIT symbol registration for agent FFI</li>
 <li><code>docs/HARDENING.md</code> <code>#178</code>, <code>#182</code>, <code>#190</code>, <code>#191</code>, <code>#192</code>, <code>#193</code>, <code>#195</code> — the hardening commits that closed each guard documented above</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/WEB_PLATFORM.md" target="_blank" rel="noopener noreferrer"><code>WEB_PLATFORM.md</code></a> — browser-side counterpart; the <code>--wasm</code> path emits the same kind of <code>(extern …)</code> bindings but with host JavaScript fulfilling the FFI rather than native C</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/REPL_JIT.md" target="_blank" rel="noopener noreferrer"><code>REPL_JIT.md</code></a> — JIT machinery, including the DynamicLibrarySearchGenerator that resolves agent FFI symbols at REPL time</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/COMPILATION_GUIDE.md" target="_blank" rel="noopener noreferrer"><code>COMPILATION_GUIDE.md</code></a> — AOT build pipeline</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/WEB_PLATFORM.md" target="_blank" rel="noopener noreferrer"><code>WEB_PLATFORM.md</code></a>: browser-side counterpart; the <code>--wasm</code> path emits the same kind of <code>(extern …)</code> bindings but with host JavaScript fulfilling the FFI rather than native C</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/REPL_JIT.md" target="_blank" rel="noopener noreferrer"><code>REPL_JIT.md</code></a>: JIT machinery, including the DynamicLibrarySearchGenerator that resolves agent FFI symbols at REPL time</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/COMPILATION_GUIDE.md" target="_blank" rel="noopener noreferrer"><code>COMPILATION_GUIDE.md</code></a>: AOT build pipeline</li>
 </ul>

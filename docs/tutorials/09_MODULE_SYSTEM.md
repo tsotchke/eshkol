@@ -72,34 +72,34 @@ Module names map to file paths with dots as separators:
 ## Part 4: Available Standard Library Modules
 
 ### Lists
-- `core.list.higher_order` — map, fold, fold-left, fold-right, filter, for-each, any, every
-- `core.list.transform` — take, drop, append, reverse, partition, list-copy
-- `core.list.sort` — sort (merge sort)
-- `core.list.search` — member, assoc, list-ref, list-tail
-- `core.list.query` — count-if, find, length
-- `core.list.generate` — iota, range, make-list, repeat, zip
-- `core.list.convert` — list->vector, vector->list
-- `core.list.compound` — caar, cadr, cdar, cddr, etc.
+- `core.list.higher_order`: map, fold, fold-left, fold-right, filter, for-each, any, every
+- `core.list.transform`: take, drop, append, reverse, partition, list-copy
+- `core.list.sort`: sort (merge sort)
+- `core.list.search`: member, assoc, list-ref, list-tail
+- `core.list.query`: count-if, find, length
+- `core.list.generate`: iota, range, make-list, repeat, zip
+- `core.list.convert`: list->vector, vector->list
+- `core.list.compound`: caar, cadr, cdar, cddr, etc.
 
 ### Functional
-- `core.functional.compose` — compose, pipe
-- `core.functional.curry` — curry, flip
+- `core.functional.compose`: compose, pipe
+- `core.functional.curry`: curry, flip
 
 ### Data
-- `core.json` — JSON parsing and generation
-- `core.data.csv` — CSV parsing and writing
-- `core.data.base64` — Base64 encode/decode
-- `core.strings` — string operations
+- `core.json`: JSON parsing and generation
+- `core.data.csv`: CSV parsing and writing
+- `core.data.base64`: Base64 encode/decode
+- `core.strings`: string operations
 
 ### I/O
-- `core.io` — display, write, read, newline, ports
+- `core.io`: display, write, read, newline, ports
 
 ### Operators
-- `core.operators.arithmetic` — +, -, *, /
-- `core.operators.compare` — <, >, <=, >=, =
-- `core.logic.predicates` — null?, pair?, number?, etc.
-- `core.logic.boolean` — and, or, not
-- `core.logic.types` — type predicates
+- `core.operators.arithmetic`: +, -, *, /
+- `core.operators.compare`: <, >, <=, >=, =
+- `core.logic.predicates`: null?, pair?, number?, etc.
+- `core.logic.boolean`: and, or, not
+- `core.logic.types`: type predicates
 
 ---
 

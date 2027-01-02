@@ -31,9 +31,9 @@ The R7RS-small standard defines 244 standard procedures and ~30 special forms. E
 Most well-formed R7RS Scheme programs compile and run in Eshkol without modification.
 
 **Implementation references:**
-- Parser: [parser.cpp](../../lib/frontend/parser.cpp) (12,995 lines)
-- Code generation: [llvm_codegen.cpp](../../lib/backend/llvm_codegen.cpp) (49,003 lines)
-- Type checker: [type_checker.cpp](../../lib/types/type_checker.cpp) (7,784 lines)
+- Parser: [parser.cpp](../../lib/frontend/parser.cpp) (1,435 lines + extracted `parser_*.inc` modules)
+- Code generation: [llvm_codegen.cpp](../../lib/backend/llvm_codegen.cpp) (1,096-line driver across 61 `*codegen*.cpp` modules)
+- Type checker: [type_checker.cpp](../../lib/types/type_checker.cpp) (3,958 lines)
 
 ---
 
@@ -453,11 +453,7 @@ Eshkol implements `call-with-current-continuation` (aliased as `call/cc`) using 
 ```
 
 **Semantics:**
-- Continuations are **multi-shot and re-entrant** on every engine — the `-r`
-  JIT, the AOT compiler, and the bytecode VM. A captured continuation may be
-  invoked any number of times, from any dynamic extent, including after the
-  procedure that captured it has returned. This is what generators,
-  coroutines and `amb`-style backtracking need.
+- Continuations are **multi-shot and re-entrant** on every engine: the `-r` JIT, the AOT compiler, and the bytecode VM. A captured continuation may be invoked any number of times, from any dynamic extent, including after the procedure that captured it has returned. This is what generators, coroutines and `amb`-style backtracking need.
 - The continuation object is a CALLABLE heap value with `CALLABLE_SUBTYPE_CONTINUATION`.
 - Escape-only continuations keep the zero-overhead `setjmp`/`longjmp` path.
   The compiler recognises a capture whose continuation cannot outlive its
@@ -476,7 +472,7 @@ Eshkol implements `call-with-current-continuation` (aliased as `call/cc`) using 
 **Comparison with other Scheme implementations:**
 - Racket/Chez Scheme: Full multi-shot continuations (can invoke the same continuation multiple times)
 - Gambit/Chicken: Full multi-shot via stack copying
-- Eshkol: Full multi-shot on every engine — stack copying on native, operand-stack/call-frame snapshotting on the bytecode VM — with escape-only captures kept on the zero-overhead setjmp/longjmp path
+- Eshkol: Full multi-shot on every engine (stack copying on native, operand-stack/call-frame snapshotting on the bytecode VM) with escape-only captures kept on the zero-overhead setjmp/longjmp path
 
 Coroutines, generators and backtracking search are supported directly. Worked
 examples live in `tests/continuations/`: a producer/consumer generator, a
@@ -601,7 +597,7 @@ R7RS requires that exact operations on exact arguments produce exact results. Es
 
 ## Promises
 
-Eshkol implements the full R7RS promise system (R7RS 4.2.5) with memoization and iterative forcing.
+Eshkol implements the full R7RS promise system (R7RS 4.2.5) with memoisation and iterative forcing.
 
 **Implementation:** [llvm_codegen.cpp](../../lib/backend/llvm_codegen.cpp)
 
@@ -671,7 +667,7 @@ Eshkol implements `eval` as a compiler-level builtin that compiles and executes 
 - `scheme-report-environment` ([llvm_codegen.cpp](../../lib/backend/llvm_codegen.cpp)) constructs an environment with the 232 R7RS standard procedures.
 - `null-environment` ([llvm_codegen.cpp](../../lib/backend/llvm_codegen.cpp)) creates an empty environment containing only syntax keywords.
 
-The runtime functions `eshkol_eval` and `eshkol_eval_env` handle the actual compilation and execution of the evaluated expression. Because Eshkol is a compiled language, `eval` involves a full compilation step (parse → type-check → codegen → execute), which makes it slower than in interpreted Scheme implementations but produces optimized native code.
+The runtime functions `eshkol_eval` and `eshkol_eval_env` handle the actual compilation and execution of the evaluated expression. Because Eshkol is a compiled language, `eval` involves a full compilation step (parse → type-check → codegen → execute), which makes it slower than in interpreted Scheme implementations but produces optimised native code.
 
 ---
 
@@ -698,7 +694,7 @@ Eshkol's native module system is `require`/`provide`. R7RS `define-library` and 
 
 ### Precompiled Stdlib
 
-The standard library is compiled to a single object file (`stdlib.o`) using the `--shared-lib -c` flags (`-c` pins the object flavour; `--shared-lib` alone links a loadable shared library). All symbols use `LinkOnceODRLinkage`, which means:
+The standard library is compiled to a single object file (`stdlib.o`) using the `--shared-lib -c` flags. The `-c` flag pins the object flavour, while `--shared-lib` alone links a loadable shared library. All symbols use `LinkOnceODRLinkage`, which means:
 - If a user defines a function with the same name, the user's definition wins (External linkage overrides LinkOnceODR).
 - No duplicate symbol errors at link time.
 - The linker keeps exactly one copy of each function.
@@ -711,7 +707,7 @@ Module discovery is automatic: `collect_all_submodules()` recursively discovers 
 
 ## Macro System
 
-Eshkol implements R7RS hygienic macros via `syntax-rules` pattern matching. The native compiler and the bytecode VM share one engine ([syntax_rules_core.h](../../inc/eshkol/frontend/syntax_rules_core.h)) and one renaming rule ([ADR-0026](../design/adr/0026-syntax-rules-one-engine-one-renaming-rule.md)); the full rules are in the [macro reference](../reference/language/macros.md).
+Eshkol implements R7RS hygienic macros via `syntax-rules` pattern matching. The native compiler and the bytecode VM share one engine ([syntax_rules_core.h](../../inc/eshkol/frontend/syntax_rules_core.h)) and one renaming rule ([ADR-0026](../design/adr/0026-syntax-rules-one-engine-one-renaming-rule.md)). The full rules are in the [macro reference](../reference/language/macros.md).
 
 ```scheme
 ;; Pattern-based macros
@@ -740,10 +736,10 @@ Eshkol implements R7RS hygienic macros via `syntax-rules` pattern matching. The 
 **Hygiene:** Both directions of R7RS 4.3.2 hold. A binding a template introduces can neither capture nor be captured by the caller's code, and an identifier a template uses freely (a special form, a builtin, a global, a definition-site local, another macro) means what it meant where the macro was defined, whatever the use site binds with the same spelling. The pattern language is complete: literals, `_`, custom ellipsis, ellipsis followed by further patterns, dotted tails, vectors, nested ellipses and `(... ...)`.
 
 **Supported forms:**
-- `define-syntax` — top-level macro definition
-- `syntax-rules` — pattern-based transformer with `...` (ellipsis) for repetition
-- `let-syntax` — local macro bindings
-- `letrec-syntax` — recursive local macro bindings
+- `define-syntax`: top-level macro definition
+- `syntax-rules`: pattern-based transformer with `...` (ellipsis) for repetition
+- `let-syntax`: local macro bindings
+- `letrec-syntax`: recursive local macro bindings
 
 **Not supported:** `syntax-case` (low-level macro system). Only `syntax-rules` is available. This covers the vast majority of practical macro patterns. Programs using `syntax-case` will need to be rewritten using `syntax-rules` or Eshkol's other metaprogramming facilities (homoiconic S-expression manipulation).
 
@@ -771,7 +767,7 @@ R7RS `define-record-type` is fully supported. The parser transforms record defin
 (map point-x points)                 ; => (1 3 5)
 ```
 
-**Implementation:** The parser recognizes `define-record-type` and generates:
+**Implementation:** The parser recognises `define-record-type` and generates:
 - A constructor function that creates a tagged vector with a type discriminator
 - A predicate that checks the type discriminator
 - Accessor functions mapped to `vector-ref` at the appropriate index
@@ -871,7 +867,7 @@ Three modes of automatic differentiation integrated into the compiler:
 
 ### Tensors (Distinct from Scheme Vectors)
 
-Homogeneous numeric arrays optimized for SIMD, GPU, and automatic differentiation:
+Homogeneous numeric arrays optimised for SIMD, GPU, and automatic differentiation:
 
 ```scheme
 ;; Scheme vector (heterogeneous, 16 bytes/element)
@@ -1136,10 +1132,10 @@ Eshkol includes comprehensive test suites verifying Scheme compatibility:
 
 ## See Also
 
-- [Language Overview](OVERVIEW.md) — Design philosophy and architecture
-- [Continuations](CONTINUATIONS.md) — Deep dive on call/cc, dynamic-wind, guard/raise
-- [Exact Arithmetic](EXACT_ARITHMETIC.md) — Numeric tower implementation details
-- [Module System](MODULE_SYSTEM.md) — require/provide, precompiled stdlib
-- [Function Composition](FUNCTION_COMPOSITION.md) — Closures and higher-order functions
-- [API Reference](../API_REFERENCE.md) — Complete function reference
-- [Getting Started](GETTING_STARTED.md) — Installation and first programs
+- [Language Overview](OVERVIEW.md): Design philosophy and architecture
+- [Continuations](CONTINUATIONS.md): Deep dive on call/cc, dynamic-wind, guard/raise
+- [Exact Arithmetic](EXACT_ARITHMETIC.md): Numeric tower implementation details
+- [Module System](MODULE_SYSTEM.md): require/provide, precompiled stdlib
+- [Function Composition](FUNCTION_COMPOSITION.md): Closures and higher-order functions
+- [API Reference](../API_REFERENCE.md): Complete function reference
+- [Getting Started](GETTING_STARTED.md): Installation and first programs

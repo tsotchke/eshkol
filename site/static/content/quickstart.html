@@ -1,6 +1,6 @@
 <h1 id="eshkol-quickstart-guide">Eshkol Quickstart Guide</h1>
 <p><strong>Get started with Eshkol in 15 minutes</strong></p>
-<p>This hands-on tutorial introduces Eshkol’s core features through practical examples. You’ll learn functions, lists, tensors, and automatic differentiation - the tools for scientific computing and AI systems programming.</p>
+<p>This hands-on tutorial introduces the core features of Eshkol through practical examples. It covers functions, lists, tensors, and automatic differentiation, which are the tools for scientific computing and AI systems programming.</p>
 <blockquote>
 <p><strong>Reading the <code>; =&gt;</code> annotations.</strong> They give an expression’s <strong>value</strong>. An inexact value is written with its <code>.0</code> (<code>6.0</code>), which is also what the compiler <em>prints</em> for an integral double, so an exact <code>6</code> and an inexact <code>6.0</code> are told apart on sight. <code>-0.0</code> prints in full, keeping its sign. Text inside a fenced result block is the exact printed output. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/numeric-tower.md#exactness" target="_blank" rel="noopener noreferrer">reference/language/numeric-tower.md</a>.</p>
 </blockquote>
@@ -8,9 +8,9 @@
 <h2 id="try-without-installing">Try Without Installing</h2>
 <p>Visit <strong><a href="https://eshkol.ai">eshkol.ai</a></strong> to try Eshkol in your browser:</p>
 <ul>
-<li><strong>Playground</strong> — Full REPL with a 73-opcode core VM and 1,095 VM-table builtins running in WebAssembly</li>
-<li><strong>Learn</strong> — interactive textbook with runnable code examples, plus 27 in-depth tutorials</li>
-<li><strong>Examples</strong> — 10 complete programs you can run instantly</li>
+<li><strong>Playground</strong>: Full REPL with a 73-opcode core VM and 1,097 VM-table builtins running in WebAssembly</li>
+<li><strong>Learn</strong>: interactive textbook with runnable code examples, plus 27 in-depth tutorials</li>
+<li><strong>Examples</strong>: 10 complete programs you can run instantly</li>
 </ul>
 <p>No installation required. The REPL runs the bytecode VM, compiled to WebAssembly through Emscripten. Automatic differentiation, exact arithmetic, knowledge bases, and more all work in the browser.</p>
 <hr />
@@ -92,7 +92,7 @@ echo &#39;(display &quot;Hello, Eshkol!&quot;)&#39; &gt; hello.esk
 eshkol-run hello.esk -o hello
 ./hello</code></pre>
 <p><strong>Requirements</strong>: LLVM 21 by default — the compiler builds against LLVM <strong>18 through 24</strong>, selected with <code>-DESHKOL_REQUIRED_LLVM_MAJOR=&lt;n&gt;</code>; a C++20 compiler; CMake 3.14+; Ninja. Image I/O needs no codec package: its PNG, JPEG, BMP and WebP codecs are built into the runtime <strong>Platforms</strong>: Linux (x86-64, ARM64), macOS (x86-64, ARM64), Windows (native x86-64, ARM64)</p>
-<p><strong>Web REPL</strong>: Visit <a href="https://eshkol.ai">eshkol.ai</a> for an interactive Eshkol environment without installation — includes a full REPL, tutorials, and runnable examples.</p>
+<p><strong>Web REPL</strong>: Visit <a href="https://eshkol.ai">eshkol.ai</a> for an interactive Eshkol environment without installation (includes a full REPL, tutorials, and runnable examples).</p>
 <p><strong>Bytecode</strong>: Emit portable ESKB bytecode alongside native compilation: <code>eshkol-run hello.esk -B hello.eskb</code></p>
 <hr />
 <h2 id="part-1-basics-2-minutes">Part 1: Basics (2 minutes)</h2>
@@ -113,7 +113,7 @@ eshkol-run hello.esk -o hello
 (sqrt 16)           ; =&gt; 4
 (sin 3.14159)       ; =&gt; 2.65358979335273e-06
 (pow 2 10)          ; =&gt; 1024</code></pre>
-<p><strong>Type System</strong>: Polymorphic arithmetic with automatic promotion (exact integer → rational → double, promoting only when a value actually requires it). An inexact value with no fractional part prints with its decimal point, so the <code>4</code> above is the exact integer (<code>(sqrt 16)</code> of an exact square is exact) and an inexact four would print <code>4.0</code>. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/numeric-tower.md" target="_blank" rel="noopener noreferrer">the numeric tower reference</a>.</p>
+<p><strong>Type System</strong>: Polymorphic arithmetic supports automatic promotion (exact integer → rational → double, promoting only when a value actually requires it). An inexact value with no fractional part prints with its decimal point. The <code>4</code> above is the exact integer (<code>(sqrt 16)</code> of an exact square is exact) and an inexact four would print <code>4.0</code>. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/numeric-tower.md" target="_blank" rel="noopener noreferrer">the numeric tower reference</a>.</p>
 <hr />
 <h3 id="variables-and-functions">Variables and Functions</h3>
 <pre class="scheme"><code>; Define variables
@@ -297,10 +297,10 @@ eshkol-run hello.esk -o hello
 
 ; Hessian (curvature)
 (hessian u #(1.0 1.0))  ; =&gt; #((2.0 0.0) (0.0 2.0))</code></pre>
-<p><strong>Applications</strong>: Physics simulations, optimization, PDE solvers</p>
+<p><strong>Applications</strong>: Physics simulations, optimisation, PDE solvers</p>
 <hr />
 <h2 id="part-6-complete-example---neural-network-training">Part 6: Complete Example - Neural Network Training</h2>
-<p>Here’s a complete 2-layer neural network with backpropagation. For a tensor parameter, <code>(gradient f w)</code> retains the parameter’s dimensions: a <code>(3 4)</code> weight matrix has a <code>(3 4)</code> gradient, which the weight update below uses.</p>
+<p>Here is a complete 2-layer neural network with backpropagation. For a tensor parameter, <code>(gradient f w)</code> retains the dimensions of the parameter: a <code>(3 4)</code> weight matrix has a <code>(3 4)</code> gradient, which the weight update below uses.</p>
 <pre class="scheme"><code>; Network parameters
 (define input-size 3)
 (define hidden-size 4)
@@ -387,7 +387,7 @@ eshkol-run hello.esk -o hello
 <ol type="1">
 <li><strong>Defined a neural network</strong> with 2 layers (3→4→2 neurons)</li>
 <li><strong>Automatic differentiation</strong> computed gradients of loss w.r.t. all weights</li>
-<li><strong>Gradient descent</strong> updated weights to minimize loss</li>
+<li><strong>Gradient descent</strong> updated weights to minimise loss</li>
 <li><strong>Zero manual derivatives</strong> - the compiler computed them automatically!</li>
 </ol>
 <hr />
@@ -607,14 +607,14 @@ f(optimum) = 8.4e-7</code></pre>
 <h2 id="next-steps">Next Steps</h2>
 <h3 id="learn-more">Learn More</h3>
 <ol type="1">
-<li><strong><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a></strong> — Complete function reference (1,144 built-in functions)</li>
-<li><strong><a href="/docs#page=eshkol_v1_architecture" data-url="/content/eshkol_v1_architecture.html">Architecture Guide</a></strong> — System internals (memory, types, compilation)</li>
-<li><strong><a href="/docs#page=reference_language" data-url="/content/reference_language.html">Language Reference</a></strong> — Comprehensive language guide</li>
-<li><strong><a href="/docs#page=breakdown_autodiff" data-url="/content/breakdown_autodiff.html">Autodiff Deep Dive</a></strong> — Three differentiation modes in detail</li>
+<li><strong><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a></strong>: Complete function reference (1,144 built-in functions)</li>
+<li><strong><a href="/docs#page=eshkol_v1_architecture" data-url="/content/eshkol_v1_architecture.html">Architecture Guide</a></strong>: System internals (memory, types, compilation)</li>
+<li><strong><a href="/docs#page=reference_language" data-url="/content/reference_language.html">Language Reference</a></strong>: Comprehensive language guide</li>
+<li><strong><a href="/docs#page=breakdown_autodiff" data-url="/content/breakdown_autodiff.html">Autodiff Deep Dive</a></strong>: Three differentiation modes in detail</li>
 </ol>
 <h3 id="example-programs">Example Programs</h3>
 <p>Explore the <code>examples/</code> directory: - <code>examples/hello.esk</code> - Simplest program - <code>examples/autodiff.esk</code> - Forward and reverse-mode automatic differentiation - <code>examples/tensors.esk</code> - Linear algebra with BLAS / GPU dispatch - <code>examples/parallel.esk</code> - Work-stealing parallel-map / futures - <code>examples/consciousness.esk</code> - Logic + factor-graph + workspace stack - <code>examples/milli_mag_bohrification.esk</code> - Exact-numeric tower applied to CODATA physical-constants computation - <code>tests/ml/impressive_demo.esk</code> - ML showcase</p>
-<p>For agent harnesses and the larger research-grade examples (<code>agent.esk</code>, <code>selene_*.esk</code>, <code>consciousness_inference.esk</code>), see the project tutorials at <a href="https://github.com/tsotchke/eshkol/tree/master/docs/tutorials" target="_blank" rel="noopener noreferrer"><code>tutorials/</code></a> — Tutorial 04 covers the consciousness engine and Tutorials 21–26 cover project-scale examples.</p>
+<p>For agent harnesses and the larger research-grade examples (<code>agent.esk</code>, <code>selene_*.esk</code>, <code>consciousness_inference.esk</code>), see the project tutorials at <a href="https://github.com/tsotchke/eshkol/tree/master/docs/tutorials" target="_blank" rel="noopener noreferrer"><code>tutorials/</code></a>. Tutorial 04 covers the consciousness engine and Tutorials 21 to 26 cover project-scale examples.</p>
 <h3 id="standard-library">Standard Library</h3>
 <pre class="scheme"><code>; Import modules
 (require core.list.higher_order)  ; fold, filter, any, every
@@ -737,7 +737,7 @@ eshkol-run --no-stdlib program.esk -o program</code></pre>
 <p><strong>Error: “Unknown function”</strong> - Check spelling and imports - Use <code>(require core.module)</code> for standard library</p>
 <p><strong>Error: “Type mismatch”</strong> - Eshkol uses gradual typing - type errors are warnings - Check if you’re mixing incompatible types</p>
 <p><strong>A memory fault</strong> - File a report with a minimal reproducer - Check that external pointers are used correctly</p>
-<p><strong>Slow performance</strong> - Compile with <code>eshkol-run</code> for production (not REPL) - Use tensors for numerical code - Enable tail call optimization with <code>letrec</code></p>
+<p><strong>Slow performance</strong> - Compile with <code>eshkol-run</code> for production (not REPL) - Use tensors for numerical code - Enable tail call optimisation with <code>letrec</code></p>
 <hr />
 <h2 id="repl-commands">REPL Commands</h2>
 <pre class="bash"><code># Start REPL
@@ -795,7 +795,7 @@ ar rcs libmylib.a mylib.o</code></pre>
 
 ;; …and differentiation, which reads the runtime value rather than the source
 (derivative (lambda (x) (* x x)) 1/3)   ; =&gt; 2/3   exact</code></pre>
-<p>Everything above answers identically under <code>eshkol-run -r</code>, under AOT, and under the bytecode VM — bignum-backed rationals included.</p>
+<p>Everything above answers identically under <code>eshkol-run -r</code>, under AOT, and under the bytecode VM, including bignum-backed rationals.</p>
 <hr />
 <h3 id="complex-numbers">Complex Numbers</h3>
 <pre class="scheme"><code>;; Create complex numbers
@@ -818,7 +818,7 @@ ar rcs libmylib.a mylib.o</code></pre>
 (define A (make-tensor (list 1000 1000) 1.0))
 (define B (make-tensor (list 1000 1000) 2.0))
 (define C (matmul A B))  ; Dispatches to Metal/CUDA if available</code></pre>
-<p>Control GPU behavior with environment variables:</p>
+<p>Control GPU behaviour with environment variables:</p>
 <pre class="bash"><code>ESHKOL_ENABLE_GPU=1 eshkol-run my_program.esk    # Force GPU
 ESHKOL_GPU_VERBOSE=1 eshkol-run my_program.esk   # See dispatch decisions</code></pre>
 <hr />
@@ -1000,13 +1000,13 @@ eshkol-run --wasm app.esk -o app.wasm</code></pre>
 <hr />
 <h2 id="next-steps-1">Next Steps</h2>
 <ul>
-<li><strong><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a></strong> — Complete function documentation (1,144 builtins)</li>
-<li><strong><a href="https://github.com/tsotchke/eshkol/tree/master/examples" target="_blank" rel="noopener noreferrer">Examples</a></strong> — Runnable programs demonstrating AD, tensors, parallelism, consciousness engine</li>
-<li><strong><a href="/docs#page=breakdown_consciousness_engine" data-url="/content/breakdown_consciousness_engine.html">Consciousness Engine</a></strong> — Logic programming, factor graphs, global workspace</li>
-<li><strong><a href="/docs#page=breakdown_autodiff" data-url="/content/breakdown_autodiff.html">Automatic Differentiation</a></strong> — Forward/reverse mode, vector calculus operators</li>
-<li><strong><a href="/docs#page=breakdown_machine_learning" data-url="/content/breakdown_machine_learning.html">Machine Learning</a></strong> — Neural network training, optimizers, activations</li>
-<li><strong><a href="/docs#page=eshkol_language_guide" data-url="/content/eshkol_language_guide.html">Language Guide</a></strong> — Comprehensive language tutorial</li>
-<li><strong><a href="https://eshkol.ai">eshkol.ai</a></strong> — Interactive browser REPL with runnable tutorials</li>
+<li><strong><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a></strong>: Complete function documentation (1,144 builtins)</li>
+<li><strong><a href="https://github.com/tsotchke/eshkol/tree/master/examples" target="_blank" rel="noopener noreferrer">Examples</a></strong>: Runnable programs demonstrating AD, tensors, parallelism, consciousness engine</li>
+<li><strong><a href="/docs#page=breakdown_consciousness_engine" data-url="/content/breakdown_consciousness_engine.html">Consciousness Engine</a></strong>: Logic programming, factor graphs, global workspace</li>
+<li><strong><a href="/docs#page=breakdown_autodiff" data-url="/content/breakdown_autodiff.html">Automatic Differentiation</a></strong>: Forward/reverse mode, vector calculus operators</li>
+<li><strong><a href="/docs#page=breakdown_machine_learning" data-url="/content/breakdown_machine_learning.html">Machine Learning</a></strong>: Neural network training, optimisers, activations</li>
+<li><strong><a href="/docs#page=eshkol_language_guide" data-url="/content/eshkol_language_guide.html">Language Guide</a></strong>: Comprehensive language tutorial</li>
+<li><strong><a href="https://eshkol.ai">eshkol.ai</a></strong>: Interactive browser REPL with runnable tutorials</li>
 </ul>
 <hr />
 <p><strong>Copyright</strong> © 2025-2026 tsotchke <strong>License</strong>: MIT</p>

@@ -56,7 +56,7 @@ The CI runs as two matrix jobs: one Unix matrix and one Windows matrix.
 
 Routine CI runs the portable Windows ARM64 lite/XLA lanes plus a hosted
 Windows x86-64 CUDA compilation lane. NVIDIA does not provide a native Windows
-ARM64 CUDA toolkit, so that unsupported combination is never labeled CUDA.
+ARM64 CUDA toolkit, so that unsupported combination is never labelled CUDA.
 
 | Job | Runner | Variant |
 |-----|--------|---------|
@@ -77,11 +77,11 @@ ARM64 CUDA toolkit, so that unsupported combination is never labeled CUDA.
    - Lite: `run_all_tests.sh` or `run_all_tests.ps1`
    - XLA: `run_xla_tests.sh` or `run_all_tests.ps1 -Mode xla`
    - CUDA: `run_gpu_tests.sh` or `run_all_tests.ps1 -Mode gpu`
-6. **Upload artifacts** for lite lanes only: `eshkol-run`, `eshkol-repl`, `stdlib.o`
+6. **Upload artefacts** for lite lanes only: `eshkol-run`, `eshkol-repl`, `stdlib.o`
 
 ### Artifacts
 
-Release builds upload platform-specific artifacts:
+Release builds upload platform-specific artefacts:
 
 | Artifact Name | Contents |
 |---------------|----------|
@@ -118,9 +118,7 @@ gh workflow run release.yml --ref <candidate-branch> \
   -f candidate_tag=v1.3.3-evolve
 ```
 
-The workflow always runs against the exact dispatched branch head or tag
-commit. A manual run validates and uploads one consolidated dry-run artifact;
-only a tag-triggered run may create a GitHub Release.
+The workflow always runs against the exact dispatched branch head or tag commit. A manual run validates and uploads one consolidated dry-run artefact, and only a tag-triggered run may create a GitHub Release.
 
 Tags containing `alpha`, `beta`, or `rc` are published as GitHub pre-releases automatically.
 
@@ -159,9 +157,7 @@ Each Windows lane produces `eshkol-<tag>-<lane>.zip`.
 
 #### 3. `publish-release`
 
-Downloads exactly 15 packaged artifacts and generates `SHA256SUMS.txt`. Manual
-runs upload the validated consolidated dry-run set; tag runs publish a GitHub
-Release with curated notes.
+Downloads exactly 15 packaged artefacts and generates `SHA256SUMS.txt`. Manual runs upload the validated consolidated dry-run set, and tag runs publish a GitHub Release with curated notes.
 
 ### Release Artifacts Summary
 
@@ -172,9 +168,9 @@ Release with curated notes.
 | `eshkol-<tag>-windows-*.zip` | Windows x64/ARM64 | zip |
 | `SHA256SUMS.txt` | All artifacts | text |
 
-Each packaged artifact contains:
+Each packaged artefact contains:
 
-- `bin/` — `eshkol-run`, `eshkol-repl`, plus Windows runtime DLLs when present
+- `bin/`: `eshkol-run`, `eshkol-repl`, plus Windows runtime DLLs when present
 - `lib/stdlib.o`
 - `lib/eshkol/stdlib.o`
 - `share/eshkol/stdlib.esk`
@@ -184,11 +180,9 @@ Each packaged artifact contains:
 
 ### Operational Notes
 
-- The release workflow rebuilds and retests artifacts on the tag; it does not download artifacts from the CI workflow.
+- The release workflow rebuilds and retests artefacts on the tag; it does not download artefacts from the CI workflow.
 - Windows release lanes reuse the same per-architecture LLVM SDK cache keys as CI.
-- Every CUDA-labeled lane fails configuration unless a real CUDA backend and
-  kernel sources are present in the generated build graph; the CPU stub cannot
-  satisfy this contract.
+- Every CUDA-labelled lane fails configuration unless a real CUDA backend and kernel sources are present in the generated build graph. The CPU stub cannot satisfy this contract.
 - A failed lane prevents `publish-release` from creating or updating the GitHub Release.
 - Changing `release.yml` is exercised by the next branch dry run or tag run.
 
@@ -206,13 +200,13 @@ Each packaged artifact contains:
 
 Deploys the contents of `site/static/` to GitHub Pages. This is intentionally a
 static deployment: `site/static/eshkol-site.wasm` and
-`site/static/eshkol-vm.{js,wasm}` are pre-built release artifacts committed to
+`site/static/eshkol-vm.{js,wasm}` are pre-built release artefacts committed to
 the repository. Rebuild them locally with the documented site scripts and commit
 the outputs when the website source or VM browser bundle changes.
 
 Before upload, the workflow validates that the committed site bundle exists and
 that `site/static/eshkol-site.wasm` compiles in the runner's browser WebAssembly
-engine. It also rejects oversized site WASM artifacts, which prevents a Pages
+engine. It also rejects oversized site WASM artefacts, which prevents a Pages
 deploy from publishing browser-invalid compiler output while still reporting a
 successful deployment.
 
@@ -249,7 +243,7 @@ When adding a new CI job:
 2. Use `ubuntu-22.04` or `macos-14` runners for consistency
 3. Follow the existing LLVM 21 installation pattern and prefer explicit `LLVM_CONFIG_EXECUTABLE` or `LLVM_DIR`
 4. Run tests via `./scripts/run_all_tests.sh`
-5. Upload artifacts with `actions/upload-artifact@v4`
+5. Upload artefacts with `actions/upload-artifact@v7`
 
 ---
 
@@ -274,13 +268,13 @@ The project runs a parallel CI pipeline on GitLab CI in addition to GitHub Actio
 
 ### Toolchain
 
-All GitLab CI runners use **LLVM 21** via `cmake/LLVMToolchain.cmake` — the same toolchain contract as local builds and GitHub Actions. Linux runners install from the official LLVM apt repository (`llvm-toolchain-jammy-21`). macOS runners use Homebrew `llvm@21`. Windows uses the LLVM 21 SDK with Visual Studio 2022.
+All GitLab CI runners use **LLVM 21** via `cmake/LLVMToolchain.cmake`, the same toolchain contract as local builds and GitHub Actions. Linux runners install from the official LLVM apt repository (`llvm-toolchain-jammy-21`). macOS runners use Homebrew `llvm@21`. Windows uses the LLVM 21 SDK with Visual Studio 2022.
 
 ### Pipeline Stages
 
-1. **build** — CMake configure + build (Ninja)
-2. **test** — `scripts/run_all_tests.sh`
-3. **package** — artifact collection (release matrix only)
+1. **build**: CMake configure + build (Ninja)
+2. **test**: `scripts/run_all_tests.sh`
+3. **package**: artefact collection (release matrix only)
 
 ---
 

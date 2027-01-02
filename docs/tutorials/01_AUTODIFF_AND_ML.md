@@ -1,8 +1,6 @@
 # Tutorial 1: Automatic Differentiation and Machine Learning
 
-Learn to use Eshkol's compiler-native automatic differentiation to build
-gradient-based machine learning from scratch. No libraries, no frameworks —
-the compiler itself computes derivatives.
+Learn to use Eshkol's compiler-native automatic differentiation to build gradient-based machine learning from scratch. No libraries, no frameworks. The compiler itself computes derivatives.
 
 **Prerequisites:** Eshkol installed (`brew install tsotchke/eshkol/eshkol` or from source).
 
@@ -141,7 +139,7 @@ Available operators: `derivative`, `gradient`, `jacobian`, `hessian`,
 ## Part 5: Gradient Descent from Scratch
 
 Now let's use autodiff to train a model. We'll fit a linear function
-`y = w*x` to data by minimizing squared error.
+`y = w*x` to data by minimising squared error.
 
 ```scheme
 ;; Loss function: (w*x - y)^2
@@ -247,9 +245,7 @@ The same names take a tensor and return a tensor, elementwise:
 (silu #(1.0))           ;; => #(0.7311...)   ; silu is swish with beta = 1
 ```
 
-Several take an optional second argument — `softplus`'s beta, `leaky-relu`'s
-and `elu`'s and `celu`'s alpha, `swish`'s beta — and it applies to a number and
-to a tensor alike:
+Several take an optional second argument (`softplus`'s beta, `leaky-relu`'s and `elu`'s and `celu`'s alpha, `swish`'s beta) and it applies to a number and to a tensor alike:
 
 ```scheme
 (leaky-relu -2.0 0.1)   ;; => -0.2
@@ -328,11 +324,11 @@ them.
 
 ## What's Next
 
-- **Tutorial 2: The Bytecode VM** — compile to portable bytecode, inspect,
+- **Tutorial 2: The Bytecode VM**: compile to portable bytecode, inspect,
   run on any platform
-- **Tutorial 3: Weight Matrix Transformer** — compile Eshkol programs into
+- **Tutorial 3: Weight Matrix Transformer**: compile Eshkol programs into
   neural network weight matrices
-- **Tutorial 4: Consciousness Engine** — logic programming, active
+- **Tutorial 4: Consciousness Engine**: logic programming, active
   inference, and global workspace theory
 
 ---

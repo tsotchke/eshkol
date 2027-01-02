@@ -1,8 +1,6 @@
 # Project: Build a Calculator in Eshkol
 
-A complete interpreter for arithmetic expressions, demonstrating
-homoiconicity — in Eshkol, code IS data, so building an interpreter
-is natural.
+A complete interpreter for arithmetic expressions demonstrates homoiconicity: in Eshkol, code is data, so building an interpreter is natural.
 
 ---
 
@@ -97,16 +95,16 @@ Homoiconicity: code = data
 
 ## Key Concepts
 
-1. **Homoiconicity** — Eshkol code and Eshkol data have the same structure
+1. **Homoiconicity**: Eshkol code and Eshkol data have the same structure
    (s-expressions). A quoted expression `'(+ 1 2)` is a list you can
    traverse with `car`/`cdr` — AND valid Eshkol code.
 
-2. **Recursive evaluation** — `calc` calls itself on sub-expressions,
+2. **Recursive evaluation**: `calc` calls itself on sub-expressions,
    building up results from leaves to root. This is exactly how a real
    interpreter works.
 
-3. **Pattern dispatch** — `cond` with type predicates (`number?`, `pair?`)
+3. **Pattern dispatch**: `cond` with type predicates (`number?`, `pair?`)
    dispatches on the structure of the input.
 
-4. **Variadic arithmetic** — `(+ 1 2 3)` handles any number of arguments
+4. **Variadic arithmetic**: `(+ 1 2 3)` handles any number of arguments
    via `fold-left`.

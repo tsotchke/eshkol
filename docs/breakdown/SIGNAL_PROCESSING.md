@@ -8,10 +8,7 @@
 
 ## Overview
 
-Eshkol's signal processing library is implemented entirely in the Eshkol language itself, as
-first-class stdlib code compiled alongside user programs. There is no separate C++ codegen for
-these routines — they use the same tagged-value arithmetic, complex number primitives, and
-vector operations that are available to any Eshkol program.
+Eshkol's signal processing library is implemented entirely in the Eshkol language itself as first-class stdlib code compiled alongside user programs. There is no separate C++ codegen for these routines. They use the same tagged-value arithmetic, complex number primitives, and vector operations that are available to any Eshkol program.
 
 The library is split into two modules with a clean dependency:
 
@@ -51,7 +48,7 @@ X[k] =  sum  x[n] * e^(-2*pi*i*k*n/N)    for k = 0, 1, ..., N-1
 
 Direct evaluation of this sum costs O(N²) operations per output bin, giving O(N²) overall.
 The Fast Fourier Transform (FFT) achieves O(N log N) via the Cooley-Tukey divide-and-conquer
-factorization.
+factorisation.
 
 ### 1.2 Cooley-Tukey Radix-2 DIT Algorithm
 
@@ -182,7 +179,7 @@ X[k] = DFT(x[n] * w[n])
 
 ### 2.2 Hamming Window
 
-The Hamming window is an optimally weighted sum of two cosine terms designed to minimize the
+The Hamming window is an optimally weighted sum of two cosine terms designed to minimise the
 peak side lobe level:
 
 ```
@@ -231,7 +228,7 @@ expense of frequency resolution.
 
 ### 2.5 Kaiser Window
 
-The Kaiser window is parameterized by a shape parameter β that continuously trades main lobe
+The Kaiser window is parameterised by a shape parameter β that continuously trades main lobe
 width for side lobe attenuation:
 
 ```
@@ -268,15 +265,14 @@ accuracy for β ≤ 20.
 
 #### `(kaiser-window N beta)` → vector of N real values
 
-- `N` — window length (integer)
-- `beta` — shape parameter β ≥ 0 (real). β = 0 gives a rectangular window.
+- `N`: window length (integer)
+- `beta`: shape parameter β ≥ 0 (real). β = 0 gives a rectangular window.
 
 ### 2.6 Applying a Window
 
 #### `(apply-window signal window)` → vector of N real values
 
-Element-wise multiplication of `signal` and `window` vectors. Both must have the same length.
-Returns a new vector; neither input is modified.
+Element-wise multiplication of the `signal` and `window` vectors, which must have the same length. Returns a new vector. Neither input is modified.
 
 ```scheme
 (define w (hamming-window 512))
@@ -331,7 +327,7 @@ Computes the linear convolution using the direct O(N_a * N_b) double loop.
 ; → #(1.0 3.0 5.0 3.0)
 ```
 
-Use when either signal is short (M ≤ ~32), or when minimizing allocation is a priority.
+Use when either signal is short (M ≤ ~32), or when minimising allocation is a priority.
 
 **Source:** `lib/signal/filters.esk`, lines 116-135.
 
@@ -396,8 +392,8 @@ where b[k] are the M+1 filter coefficients (the impulse response). Properties:
 
 Apply an FIR filter to a signal.
 
-- `coeffs` — vector of filter coefficients b[0], b[1], ..., b[M].
-- `signal` — vector of input samples.
+- `coeffs`: vector of filter coefficients b[0], b[1], ..., b[M].
+- `signal`: vector of input samples.
 
 For each output sample y[n], only past and present input samples are used. If n-k < 0 (before
 the start of the signal), the contribution is zero (zero initial conditions).
@@ -433,10 +429,10 @@ This is the Direct Form I difference equation. Properties:
 
 Apply an IIR filter in Direct Form I.
 
-- `b-coeffs` — feedforward coefficients b[0], b[1], ..., b[M].
-- `a-coeffs` — feedback coefficients a[0], a[1], ..., a[N]. a[0] is the normalization factor
-  (typically 1.0 for normalized designs).
-- `signal` — vector of input samples.
+- `b-coeffs`: feedforward coefficients b[0], b[1], ..., b[M].
+- `a-coeffs`: feedback coefficients a[0], a[1], ..., a[N]. a[0] is the normalisation factor
+  (typically 1.0 for normalised designs).
+- `signal`: vector of input samples.
 
 ```scheme
 (require signal.filters)
@@ -497,13 +493,13 @@ z = (1 + s * T/2) / (1 - s * T/2)
 ```
 
 The parameter T is chosen via **frequency prewarping** to place the digital cutoff frequency
-at the desired normalized angular frequency ωc:
+at the desired normalised angular frequency ωc:
 
 ```
 T = 2 * tan(ωc / 2)
 ```
 
-where ωc = π * cutoff (cutoff normalized to [0, 1] where 1 = Nyquist = fs/2).
+where ωc = π * cutoff (cutoff normalised to [0, 1] where 1 = Nyquist = fs/2).
 
 The bilinear transform compresses the entire infinite analog frequency axis [−∞, +∞] onto the
 unit circle [−π, π] in the z-domain. This compression is nonlinear (the "frequency warping"
@@ -518,7 +514,7 @@ a(z) = (z - p_0)(z - p_1)···(z - p_{N-1}) is expanded by successive polynomia
 The internal helper `poly-from-roots` (lines 284-307) performs this expansion iteratively.
 
 For the Butterworth lowpass, all N digital zeros are placed at z = -1 (DC gain of 1, zero at
-Nyquist), giving the numerator polynomial b(z) = (z + 1)^N. The gain is then normalized so
+Nyquist), giving the numerator polynomial b(z) = (z + 1)^N. The gain is then normalised so
 that H(z=1) = 1 (unity DC response).
 
 ### 5.4 Lowpass Design
@@ -527,9 +523,9 @@ that H(z=1) = 1 (unity DC response).
 
 Design an N-th order Butterworth lowpass filter.
 
-- `order` — filter order N (integer ≥ 1). Higher order = steeper rolloff. Each order adds
+- `order`: filter order N (integer ≥ 1). Higher order = steeper rolloff. Each order adds
   6 dB/octave rolloff beyond the cutoff. A 4th-order filter rolls off at 24 dB/octave.
-- `cutoff` — normalized cutoff frequency in (0, 1), where 1.0 = Nyquist (fs/2). For a
+- `cutoff`: normalised cutoff frequency in (0, 1), where 1.0 = Nyquist (fs/2). For a
   1000 Hz sample rate and 100 Hz cutoff, use cutoff = 100/500 = 0.2.
 
 Returns a cons pair. Access with `(car result)` for b-coefficients, `(cdr result)` for
@@ -614,8 +610,8 @@ H(e^jω) = --------- = -------------------------
 The magnitude |H(e^jω)| and phase angle(H(e^jω)) are stored in separate vectors.
 
 - Returns `(cons magnitudes phases)` where each is a vector of length `n-points`.
-- `(car result)` — magnitudes (linear scale, not dB).
-- `(cdr result)` — phases in radians, range [-π, π].
+- `(car result)`: magnitudes (linear scale, not dB).
+- `(cdr result)`: phases in radians, range [-π, π].
 
 ```scheme
 (require signal.filters)
@@ -752,10 +748,7 @@ When using Butterworth designs via `butterworth-lowpass` / `butterworth-highpass
 
 ### 7.4 Recursive FFT Allocation
 
-The recursive Cooley-Tukey implementation allocates new vectors at each recursion level,
-totaling O(N log N) allocation for an N-point FFT. For N = 1024 this is approximately
-10 × 1024 = 10240 vector elements. Eshkol's arena allocator handles this efficiently;
-allocation is not expected to be a bottleneck at moderate block sizes (N ≤ 65536).
+The recursive Cooley-Tukey implementation allocates new vectors at each recursion level. This totals O(N log N) allocation for an N-point FFT. For N = 1024 this is approximately 10 × 1024 = 10240 vector elements. Eshkol's arena allocator handles this efficiently. Allocation is not expected to be a bottleneck at moderate block sizes (N ≤ 65536).
 
 For N > 65536 or repeated FFT calls in a real-time loop, consider pre-allocating working
 buffers using tensors and reusing them across calls (not currently exposed in the stdlib API).
@@ -770,13 +763,13 @@ cost — the window vector is created once and reused via `apply-window`.
 
 ## 8. See Also
 
-- `lib/signal/fft.esk` — FFT/IFFT source
-- `lib/signal/filters.esk` — Window functions, convolution, FIR/IIR, Butterworth source
-- `docs/breakdown/README.md` — Module breakdown index
-- `docs/reference/language/INDEX.md` — Complex number primitives (`make-rectangular`,
+- `lib/signal/fft.esk`: FFT/IFFT source
+- `lib/signal/filters.esk`: Window functions, convolution, FIR/IIR, Butterworth source
+- `docs/breakdown/README.md`: Module breakdown index
+- `docs/reference/language/INDEX.md`: Complex number primitives (`make-rectangular`,
   `real-part`, `imag-part`, `magnitude`, `angle`)
-- `lib/math/constants.esk` — Mathematical constants used across stdlib
-- `benchmarks/matmul_bench.esk` — Example of tensor/vector operations at scale
+- `lib/math/constants.esk`: Mathematical constants used across stdlib
+- `benchmarks/matmul_bench.esk`: Example of tensor/vector operations at scale
 
 **External references:**
 - Cooley, J.W.; Tukey, J.W. (1965). "An algorithm for the machine calculation of complex

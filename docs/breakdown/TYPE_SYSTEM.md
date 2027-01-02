@@ -54,36 +54,35 @@ sources:
 
 ## Overview
 
-Eshkol features a **triple-layer type system** that unifies runtime efficiency, compile-time
-safety, and mathematical expressiveness:
+Eshkol features a **four-layer type architecture** that unifies runtime efficiency, compile-time
+safety, algebraic extensibility, and mathematical expressiveness:
 
-1. **Runtime layer** — 16-byte tagged values with 8-bit type discriminators and 8-byte object
-   headers for heap-allocated data. Every value is self-describing at runtime, enabling
-   polymorphic dispatch without separate type metadata.
+1. **Runtime layer**: 16-byte tagged values with 8-bit type discriminators and OALR Object Memory ABI v2 32-byte, 16-byte-aligned object headers (default since v1.4.1; legacy 8-byte v1 headers available via `-DESHKOL_MEMORY_ABI_V2=OFF`) for heap-allocated data. Every value is self-describing at runtime. This lets polymorphic dispatch happen without separate type metadata.
 
-2. **Compile-time layer** — A Homotopy Type Theory (HoTT)-inspired type system with a universe
-   hierarchy, dependent function types (Pi-types), dependent pair types (Sigma-types), and
-   identity/path types. Type checking is bidirectional (synthesis and checking modes) and
-   gradual (type errors produce warnings, not compilation failures).
+2. **Compile-time HoTT layer**: A Homotopy Type Theory (HoTT) type system with a universe
+   hierarchy, dependent function types (Pi-types), dependent pair types (Sigma-types),
+   refinements (`ADR-0044`), algebraic effects (`ADR-0045`), structural/session types
+   (`ADR-0046`), and computing Cubical HoTT identity/path types (`ADR-0043`). Type checking is
+   bidirectional (synthesis and checking modes) and gradual by default, with fatal static
+   enforcement under `--strict-types` and `--strict-resources`.
 
-3. **Dependent layer** — Compile-time value tracking for array dimensions, tensor shapes, and
-   bounds checking. Values known at compile time (CTValues) flow through the type system to
-   enable static verification of matrix multiplication dimensions, tensor reshapes, and
-   index bounds.
+3. **Dependent dimension layer**: Compile-time value tracking for array dimensions, tensor
+   shapes, and bounds checking. Values known at compile time (CTValues) flow through the type
+   system to enable static verification of matrix multiplication dimensions, tensor reshapes,
+   and index bounds.
 
-The three layers interact coherently: the HoTT type system informs codegen optimization
-(type-directed specialization), while the runtime tagged values provide a safety net for
-gradual typing (any value can be inspected at runtime). Dependent dimension tracking bridges
-compile-time guarantees with runtime tensor operations.
+4. **Zero-LLVM `Eshkol-Core` HIR layer (since v1.4.1)**: exposes Polarized quantitative sequent IR (`ADR-0066`), cohesive `♭`, and Danos–Regnier proof-net verification (`inc/eshkol/hir/`, `lib/hir/`), laying the compiler-IR foundation for post-v1.4.1 type classes, parent-indexed ring carriers, and cohesive/synthetic differential types.
 
 **Implementation:**
 
 | Component | File | Lines | Purpose |
 |-----------|------|-------|---------|
-| Runtime Types | [eshkol.h](../../inc/eshkol/eshkol.h) | ~550 | Type tags, struct definitions, macros |
-| HoTT Environment | [hott_types.cpp](../../lib/types/hott_types.cpp) | 1,247 | Universe hierarchy, subtyping, type nodes |
-| Type Checker | [type_checker.cpp](../../lib/types/type_checker.cpp) | 4,913 | Bidirectional checking, constraint solving |
+| Runtime Types | [eshkol.h](../../inc/eshkol/eshkol.h) | 4,135 | Type tags, struct definitions, macros |
+| HoTT Environment | [hott_types.cpp](../../lib/types/hott_types.cpp) | ~1,390 | Universe hierarchy, subtyping, type nodes |
+| Type Checker | [type_checker.cpp](../../lib/types/type_checker.cpp) | 3,958 | Bidirectional checking, constraint solving |
+| Type Relation | [type_relation.cpp](../../lib/types/type_relation.cpp) | 523 | Central gradual relation (ADR-0013) |
 | Dependent Types | [dependent.cpp](../../lib/types/dependent.cpp) | 534 | Compile-time value tracking, dimension checks |
+| Zero-LLVM HIR Type Classes | [`lib/hir/typeclass*.cpp`](../../lib/hir/) | 42,792 (`lib/hir/` total) | Kinded classes, instances, solver, generalization, `FlowEnv` |
 | LLVM Type Gen | [type_system.cpp](../../lib/backend/type_system.cpp) | 187 | Type-to-LLVM-type mapping |
 
 ---
@@ -111,8 +110,7 @@ typedef struct eshkol_tagged_value {
 } eshkol_tagged_value_t;  // 16 bytes total
 ```
 
-**LLVM struct type:** `{i8, i8, i16, i32, i64}` — the data field is at **index 4** (not 3).
-This is critical for correct `ExtractValue` / `InsertValue` operations in codegen.
+**LLVM struct type:** The data field sits at **index 4** (not 3) within `{i8, i8, i16, i32, i64}`. This placement is critical for correct `ExtractValue` / `InsertValue` operations in codegen.
 
 **Memory layout:**
 
@@ -146,9 +144,7 @@ Types 0-7 store data directly in the tagged value (no heap allocation required):
 
 ### Consolidated Pointer Types
 
-Types 8-9 are **consolidated pointer types**. The `data.ptr_val` field points to a
-heap-allocated object with an 8-byte header prepended at offset -8 from the data pointer.
-The header's subtype field distinguishes the specific data structure.
+Types 8-9 are **consolidated pointer types**. The `data.ptr_val` field points to a heap-allocated object, which has an 8-byte header prepended at offset -8 from the data pointer. The subtype field of this header distinguishes the specific data structure.
 
 #### HEAP_PTR (Type 8) — Data Structures
 
@@ -242,15 +238,12 @@ of mathematics that unifies type theory with homotopy theory. In HoTT, types are
 as spaces, terms as points in those spaces, and equality proofs as paths between points.
 This foundation provides:
 
-- **Universe hierarchy** — a stratified tower of type universes avoiding Russell's paradox
-- **Dependent types** — types that depend on values, enabling dimension-indexed tensors
-- **Path types** — proofs of equality that can be transported along type families
-- **Proof erasure** — propositions (proofs) carry no runtime cost
+- **Universe hierarchy**: a stratified tower of type universes avoiding Russell's paradox
+- **Dependent types**: types that depend on values, enabling dimension-indexed tensors
+- **Path types**: proofs of equality that can be transported along type families
+- **Proof erasure**: propositions (proofs) carry no runtime cost
 
-Eshkol implements a **practical subset** of HoTT suitable for scientific computing: the
-universe hierarchy organizes types, dependent function types (Pi-types) model dimension-polymorphic
-operations, and path types provide a foundation for type equality reasoning. Proofs are
-erased at compile time — they inform optimization but incur zero runtime overhead.
+Eshkol implements a **practical subset** of HoTT suitable for scientific computing: the universe hierarchy organises types, dependent function types (Pi-types) model dimension-polymorphic operations, and path types provide a foundation for type equality reasoning. Proofs are erased at compile time (they inform optimisation but incur zero runtime overhead).
 
 **Key references:**
 - The HoTT Book (Univalent Foundations Program, 2013) — formal foundations
@@ -259,15 +252,13 @@ erased at compile time — they inform optimization but incur zero runtime overh
 
 ### Universe Hierarchy
 
-Types in Eshkol are organized into a cumulative hierarchy of **universes**:
+Types in Eshkol are organised into a cumulative hierarchy of **universes**:
 
 ```
 U₀ : U₁ : U₂ : ... : Uω
 ```
 
-**Cumulativity:** If `Γ ⊢ A : Uₙ` then `Γ ⊢ A : Uₙ₊₁`. Every type at level n is also
-a type at level n+1, ensuring that functions operating on types can accept types from any
-lower universe.
+**Cumulativity:** If `Γ ⊢ A : Uₙ` then `Γ ⊢ A : Uₙ₊₁`. Every type at level n is also a type at level n+1. This ensures that functions operating on types can accept types from any lower universe.
 
 **Universe contents:**
 
@@ -280,11 +271,7 @@ lower universe.
 
 Universes U₀–U₂ are realised by the type checker, and `(universe n)` names the universe at any level `n` (ADR 0042): `(universe n)` lives in `(universe n+1)`, so the hierarchy is predicative. The Uω row records the intended elaboration target for universe-polymorphic operations and is not exercised by the inference engine.
 
-**Checking universes.** A `define-type` family parameter declared with a universe sort,
-`(a : (universe k))`, accepts a type whose universe is at most `k` (cumulativity). The universe of
-a type is computed by the formation rules below over the levels the nominal types are registered
-at. Passing `(universe 0)` itself where `(universe 0)` is required is a compile-time error, the
-predicativity check:
+**Checking universes.** A `define-type` family parameter declared with a universe sort, `(a : (universe k))`, accepts a type whose universe is at most `k` due to cumulativity. The formation rules below compute the universe of a type over the levels at which the nominal types are registered. When `(universe 0)` is passed where `(universe 0)` is required, the predicativity check triggers a compile-time error:
 
 ```scheme
 (define-type (Box (a : (universe 0))) (list a))
@@ -301,16 +288,11 @@ predicativity check:
          Γ ⊢ A : Uᵢ₊₁
 ```
 
-**Implementation:** Each type is represented as a `TypeNode` with a `TypeId` containing a
-universe level. The type environment ([hott_types.cpp](../../lib/types/hott_types.cpp))
-registers ~35 builtin types across U₀-U₂, with IDs 0-999 reserved for builtins and 1000+
-for user-defined types.
+**Implementation:** Each type is represented as a `TypeNode` with a `TypeId` which contains a universe level. The type environment ([hott_types.cpp](../../lib/types/hott_types.cpp)) registers ~35 builtin types across U₀-U₂. IDs 0-999 are reserved for builtins, while 1000+ are for user-defined types.
 
 ### Dependent Function Types (Pi-Types)
 
-A **dependent function type** `Π(x:A).B(x)` represents functions whose return type depends
-on the input value. When B does not depend on x, this reduces to the ordinary function
-type `A → B`.
+A **dependent function type** `Π(x:A).B(x)` defines functions where the return type depends on the input value. If B does not depend on x, this reduces to the ordinary function type `A → B`.
 
 **Formation:**
 
@@ -399,11 +381,7 @@ to the ordinary product type `A × B`.
        Γ ⊢ π₂(p) : B[π₁(p)/x]
 ```
 
-**Eshkol implementation:** a Sigma type is a term of the core term language (ADR 0042),
-written `(Sigma ((x : A) ...) B)`; its values are pairs. Construction is checked component by
-component: `(cons a b)` against `Σ(x:A).B` checks `a` against `A` and `b` against `B[a/x]`. The
-first projection `(car p)` has type `A`; the second `(cdr p)` has type `B[(car p)/x]` when `p` is
-a stable variable.
+**Eshkol implementation:** A Sigma type is a term of the core term language (ADR 0042), written `(Sigma ((x : A) ...) B)`. Its values are pairs. Construction is checked component by component. `(cons a b)` against `Σ(x:A).B` checks `a` against `A` and `b` against `B[a/x]`. The first projection `(car p)` has type `A`. The second `(cdr p)` has type `B[(car p)/x]` when `p` is a stable variable.
 
 **Example — existential type (length-indexed vector):**
 
@@ -450,9 +428,7 @@ Given `p : Id_A(a, b)` and a type family `P : A → U`, we obtain:
 
 Transport allows "moving" a proof of `P(a)` to a proof of `P(b)` along the path `p`.
 
-**Eshkol implementation:** Path types are represented with `HOTT_TYPE_PATH` kind in the
-type expression AST. They are used at the U₂ (proposition) level and are **erased at runtime**
-— they exist only to guide type checking and optimization.
+**Eshkol implementation:** Path types are represented with `HOTT_TYPE_PATH` kind in the type expression AST. They are used at the U₂ (proposition) level and are **erased at runtime** (they exist only to guide type checking and optimisation).
 
 **Example — type-safe vector operations:**
 
@@ -550,23 +526,11 @@ argument: `(define-type (Matrix (a : (universe 0)) (m : integer) (n : integer)) 
 `(vector (vector real 3) 2)`. A standalone declaration `(: name type)` is the type the
 following definition of `name` is checked against.
 
-**Implementation:** Type expressions are parsed into `hott_type_expr_t` AST nodes
-([eshkol.h](../../inc/eshkol/eshkol.h)) with kind tags (`hott_type_kind_t`) for each
-construct: `HOTT_TYPE_ARROW`, `HOTT_TYPE_LIST`, `HOTT_TYPE_FORALL`, `HOTT_TYPE_DEPENDENT`
-(Pi), `HOTT_TYPE_SIGMA`, `HOTT_TYPE_APP` (family application), `HOTT_TYPE_INDEX_LIT` and
-`HOTT_TYPE_INDEX_OP` (index terms), `HOTT_TYPE_PATH`, `HOTT_TYPE_UNIVERSE`, `HOTT_TYPE_SUM`,
-`HOTT_TYPE_PRODUCT`, etc. An annotation in the dependent language is resolved to a core term by
-`TypeChecker::resolveTerm`; every other annotation resolves to the nominal type it always has.
+**Implementation:** Type expressions are parsed into `hott_type_expr_t` AST nodes ([eshkol.h](../../inc/eshkol/eshkol.h)) with kind tags (`hott_type_kind_t`) for each construct: `HOTT_TYPE_ARROW`, `HOTT_TYPE_LIST`, `HOTT_TYPE_FORALL`, `HOTT_TYPE_DEPENDENT` (Pi), `HOTT_TYPE_SIGMA`, `HOTT_TYPE_APP` (family application), `HOTT_TYPE_INDEX_LIT` and `HOTT_TYPE_INDEX_OP` (index terms), `HOTT_TYPE_PATH`, `HOTT_TYPE_UNIVERSE`, `HOTT_TYPE_SUM`, `HOTT_TYPE_PRODUCT`, etc. An annotation in the dependent language is resolved to a core term by `TypeChecker::resolveTerm`. Every other annotation resolves to the nominal type it always has.
 
 ### Definitional Equality
 
-Two types are definitionally equal when their normal forms are the same term
-(`TypeEnvironment::areEquivalent`, ADR 0042). Normalization unfolds a `let`-bound index variable
-to its value, expands `define-type` families with their arguments, and puts index arithmetic in
-polynomial normal form over the integers, which decides equality of polynomial index
-expressions: `(vector real (+ n 1))` and `(vector real (+ 1 n))` are one type, and
-`(vector real (+ m n))` at `m = 2`, `n = 3` is `(vector real 5)`. Terms are interned with binder
-names excluded, so alpha-equivalent types are one term.
+Two types are definitionally equal when their normal forms are the same term (`TypeEnvironment::areEquivalent`, ADR 0042). Normalisation unfolds a `let`-bound index variable to its value, expands `define-type` families with their arguments, and puts index arithmetic in polynomial normal form over the integers, which decides equality of polynomial index expressions. `(vector real (+ n 1))` and `(vector real (+ 1 n))` are one type, and `(vector real (+ m n))` at `m = 2`, `n = 3` is `(vector real 5)`. Terms are interned with binder names excluded, so alpha-equivalent types are one term.
 
 ---
 
@@ -621,55 +585,37 @@ untyped code to interoperate seamlessly. Arguments, return annotations, branch r
 `the` ascriptions all go through the same judgment, so a type that fits in one position fits
 in the others.
 
-**How checking runs (ADR 0042).** Checking is synthesis followed by the tail rule: synthesis
-records the precise type of every node, and each expression whose value becomes the value of the
-checked expression (each branch of `if`, `cond`, `case`, `when`, `unless`, the last expression
-of a body) is judged against the expected type at its own type. The join of two branches can be
-`Value`, which is consistent with anything; judging the branches one by one finds the branch that
-does not fit and reports it there, with the expected type, the type found and the source span:
+**How checking runs (ADR 0042).** Checking is synthesis followed by the tail rule. Synthesis records the precise type of every node. Each expression whose value becomes the value of the checked expression (each branch of `if`, `cond`, `case`, `when`, `unless`, the last expression of a body) is judged against the expected type at its own type. The join of two branches can be `Value`, which is consistent with anything. Judging the branches one by one finds the branch that does not fit and reports it there, with the expected type, the type found and the source span:
 
 ```scheme
 (define (f (b : boolean)) : integer (if b 1 "no"))
 ;; [WARN] Type warning: result of 'f': expected Int64, got String (line 1:45)
 ```
 
-Expected types come from: a call's parameter types (`argument i of 'f'`); a parameter's function
-type, against which a lambda argument is checked with its parameters at the domains and its body
-against the codomain (`result of the lambda in argument i of 'f'`); return annotations
-(`result of 'f'`); annotated `let` bindings (`binding 'x'`); `(: name type)` declarations
-(`definition of 'name'`); and `(the T e)`, whose branches are judged by castability. Checking
-never changes the types written into the AST, which code generation reads: a pass that binds
-variables at types synthesis did not see leaves the AST untouched and adds only new diagnostics.
+Expected types come from a call's parameter types (`argument i of 'f'`), a parameter's function type against which a lambda argument is checked with its parameters at the domains and its body against the codomain (`result of the lambda in argument i of 'f'`), return annotations (`result of 'f'`), annotated `let` bindings (`binding 'x'`), `(: name type)` declarations (`definition of 'name'`), and `(the T e)` whose branches are judged by castability. Checking never changes the types written into the AST which code generation reads. A pass that binds variables at types synthesis did not see leaves the AST untouched and adds only new diagnostics.
 
 ### Constraint Generation and Unification
 
 The type checker processes the AST in a single pass, generating constraints and solving them
 via **unification**:
 
-1. **Constraint generation** — Recursive AST traversal produces a set of type equality
+1. **Constraint generation**: Recursive AST traversal produces a set of type equality
    constraints `τ₁ = τ₂` and subtype constraints `τ₁ <: τ₂`.
 
-2. **Unification** — Constraints are solved by finding a substitution σ mapping type
+2. **Unification**: Constraints are solved by finding a substitution σ mapping type
    variables to concrete types such that all constraints are satisfied.
 
-3. **Subtype resolution** — Subtype constraints use the type hierarchy: `Integer <: Number`,
+3. **Subtype resolution**: Subtype constraints use the type hierarchy: `Integer <: Number`,
    `Number <: Value`, etc. The type environment caches subtype judgments in a
-   `map<(sub_id, super_id), bool>` for O(1) amortized lookup.
+   `map<(sub_id, super_id), bool>` for O(1) amortised lookup.
 
-4. **Error reporting** — When a judgment fails, the checker reports the expected type, the
-   type found and the source location (and the span, when the reader measured one); each
-   diagnostic is also emitted as a structured Diagnostic v1 record (`E-TYPE`,
-   `E-TYPE-DEPENDENT`). Severity follows the enforcement mode (see
-   [Enforcement Modes](#enforcement-modes)).
+4. **Error reporting**: When a judgment fails, the checker reports the expected type, the type found and the source location (and the span, when the reader measured one). Each diagnostic is also emitted as a structured Diagnostic v1 record (`E-TYPE`, `E-TYPE-DEPENDENT`). Severity follows the enforcement mode (see [Enforcement Modes](#enforcement-modes)).
 
-**Implementation:** The `Context` class ([type_checker.cpp](../../lib/types/type_checker.cpp))
-maintains a scope stack for lexical scoping, type aliases from `define-type`, and tracks
-the current checking mode. Each AST node is processed by `TypeChecker::check` (checking mode)
-or `TypeChecker::synthesize` (synthesis mode).
+**Implementation:** The `Context` class ([type_checker.cpp](../../lib/types/type_checker.cpp)) maintains a scope stack for lexical scoping. It also holds type aliases from `define-type` and tracks the current checking mode. Each AST node is processed by `TypeChecker::check` in checking mode or by `TypeChecker::synthesize` in synthesis mode.
 
 ### Which Forms Are Synthesized
 
-The checker synthesizes **every evaluated subexpression of every form it receives**
+The checker synthesises **every evaluated subexpression of every form it receives**
 (since v1.3.5). A call is therefore checked against its callee's annotations wherever it is
 written: inside a `cond` clause, a `do` step, a `guard` handler or a quasiquote escape
 exactly as at top level.
@@ -705,19 +651,13 @@ The typing rules for the multi-branch forms:
   not fail the form. `and` yields the join of `Boolean` with its last operand; `or` yields
   the join of its operands. `dynamic-wind` and `call-with-values` yield their thunk's or
   consumer's codomain; `with-region` and `borrow` yield their body's type.
-- **Bound variables.** A `match` variable at the top of a pattern has the scrutinee's type;
-  `(? pred name)` gives `name` the type a narrowing predicate proves. Variables inside cons,
-  list and or patterns, a `guard` condition variable and `let-values` variables are `Value`.
+- **Bound variables.** A `match` variable at the top of a pattern has the scrutinee's type. `(? pred name)` gives `name` the type a narrowing predicate proves. Variables inside cons, list and or patterns, a `guard` condition variable and `let-values` variables are `Value`.
 - **Calculus operators.** An operator applied at a point yields `Value`; without a point it
   yields a function.
 
 ### Inferred Slots: Loop Parameters and Recursive Results
 
-A named `let` binds a procedure whose parameters carry no annotation. Each parameter is an
-**inferred slot**: its type is the least common supertype of its seed and of every argument
-passed to it at a call that resolves to that loop's own binding (same scope index and bound
-type, so an inner binding that shadows the name does not count). The checker finds it by
-iterating to a fixpoint over the body:
+A named `let` binds a procedure whose parameters carry no annotation. Each parameter is an **inferred slot** whose type is the least common supertype of its seed and of every argument passed to it at a call that resolves to that loop's own binding (same scope index and bound type, so an inner binding that shadows the name does not count). The checker finds it by iterating to a fixpoint over the body:
 
 1. Check the body with diagnostics held back.
 2. If the pass widened a slot, roll back its diagnostics, recorded errors, linearity count
@@ -756,11 +696,7 @@ This design enables rapid prototyping with progressive type safety.
 | A linearity violation | error | error | not reported |
 | An index not known statically at a typed boundary | accepted | accepted | accepted |
 
-A dependent obligation is fatal in every mode but `--unsafe` because only a program that writes
-a dependent type can incur one. A rejected program writes no artifact on any engine: the
-bytecode VM asks the same front end before compiling (ADR 0042). A runtime check of an index that
-is not known statically is planned for v1.9.1; the ladder that makes strict mode the default is
-in [ADR 0042](../design/adr/0042-dependent-type-enforcement.md).
+A dependent obligation is fatal in every mode but `--unsafe` because only a program that writes a dependent type can incur one. A rejected program writes no artefact on any engine. The bytecode VM asks the same front end before compiling (ADR 0042). A runtime check of an index that is not known statically is planned for v1.9.1, and the ladder that makes strict mode the default is in [ADR 0042](../design/adr/0042-dependent-type-enforcement.md).
 
 ### Consistency Relation
 
@@ -774,18 +710,11 @@ Two types `τ` and `σ` are **consistent** (written `τ ~ σ`) if and only if:
    - Both are container types with consistent element types
    - `τ <: σ` in the type hierarchy (subtype consistency)
 
-Consistency is **reflexive** and **symmetric** but **not transitive** — this is the key
-difference from subtyping that makes gradual typing work.
+Consistency is **reflexive** and **symmetric** but **not transitive**. This is the key difference from subtyping that makes gradual typing work.
 
 ### The Type Relation
 
-One module owns every judgment over types: `TypeRelation`
-([type_relation.h](../../inc/eshkol/types/type_relation.h),
-[type_relation.cpp](../../lib/types/type_relation.cpp)), decided in
-[ADR 0013](../design/adr/0013-gradual-type-relation.md). It is a lightweight view over the
-interned types of one `TypeEnvironment`; the checker constructs it wherever it needs a
-judgment. `TypeEnvironment` keeps small facades for static subtyping, join and printing
-that delegate to it and contain no rules of their own.
+One module owns every judgment over types, `TypeRelation` ([type_relation.h](../../inc/eshkol/types/type_relation.h), [type_relation.cpp](../../lib/types/type_relation.cpp)), decided in [ADR 0013](../design/adr/0013-gradual-type-relation.md). It is a lightweight view over the interned types of one `TypeEnvironment`, and the checker constructs it wherever it needs a judgment. `TypeEnvironment` maintains small facades for static subtyping, join and printing that delegate to it and contain no rules of their own.
 
 | Judgment | Meaning |
 |---|---|
@@ -814,16 +743,11 @@ Structural rules:
   `cond` have the same type. Branches with no more specific representable common type
   produce `Value`.
 
-Diagnostics use the relation printer, so a function signature prints as its arrow
-(`(-> Number Int64)`, `(-> String ... Value)` for a variadic procedure) and the generic
-procedure type prints as `Function`. The user-facing account of these rules, with runnable
-examples, is [the gradual typing guide](../guide/GRADUAL_TYPING.md).
+Diagnostics use the relation printer, so a function signature prints as its arrow (`(-> Number Int64)`, `(-> String ... Value)` for a variadic procedure) and the generic procedure type prints as `Function`. The user-facing account of these rules, which includes runnable examples, is [the gradual typing guide](../guide/GRADUAL_TYPING.md).
 
 ### Cast Insertion
 
-At type boundaries (where typed code meets untyped code), the compiler conceptually inserts
-**runtime casts**. In Eshkol, these casts are trivially satisfied by the tagged value system:
-every value already carries its type tag at runtime, so "casting" is simply a runtime type check.
+At type boundaries where typed code meets untyped code, the compiler conceptually inserts **runtime casts**. In Eshkol, these casts are trivially satisfied by the tagged value system, as every value already carries its type tag at runtime, which means casting is simply a runtime type check.
 
 ```scheme
 ;; Typed function
@@ -836,13 +760,13 @@ every value already carries its type tag at runtime, so "casting" is simply a ru
 
 ### Practical Implications
 
-- **All Scheme code compiles** — untyped programs have type `?` everywhere, and `? ~ τ` for
+- **All Scheme code compiles**: untyped programs have type `?` everywhere, and `? ~ τ` for
   all `τ`, so no type errors are possible.
-- **Type annotations are optimization hints** — when the compiler knows a value is `Int64`,
+- **Type annotations are optimisation hints**: when the compiler knows a value is `Int64`,
   it can emit direct machine instructions instead of polymorphic dispatch.
-- **Progressive typing** — developers can add annotations incrementally, each one providing
+- **Progressive typing**: developers can add annotations incrementally, each one providing
   more compile-time safety and better performance.
-- **Warnings guide improvement** — type warnings identify potential errors without blocking
+- **Warnings guide improvement**: type warnings identify potential errors without blocking
   development.
 
 ---
@@ -896,8 +820,7 @@ for performance.
 
 ### Linear Types
 
-Eshkol supports **linear types** for resource management. A linear value must be used
-**exactly once** — it cannot be duplicated or silently discarded.
+Eshkol supports **linear types** for resource management. A linear value must be used **exactly once** and cannot be duplicated or silently discarded.
 
 ```
     Γ, x:!A ⊢ e : B      x used exactly once in e
@@ -906,9 +829,9 @@ Eshkol supports **linear types** for resource management. A linear value must be
 ```
 
 The `LinearContext` class tracks usage counts for linear variables:
-- `Unused` — declared but not yet consumed
-- `UsedOnce` — consumed exactly once (valid)
-- `UsedMultiple` — consumed more than once (error: duplication)
+- `Unused`: declared but not yet consumed
+- `UsedOnce`: consumed exactly once (valid)
+- `UsedMultiple`: consumed more than once (error: duplication)
 
 Linear types are used for:
 - File handles (must be closed)
@@ -941,8 +864,7 @@ bypassing linear type and borrow checking within explicitly marked unsafe blocks
 
 ## Dependent Dimension Tracking
 
-The dependent type layer tracks **compile-time values** (CTValues) that flow through tensor
-operations, enabling static verification of dimension constraints.
+The dependent type layer tracks **compile-time values** (CTValues) that flow through tensor operations. This arrangement supports static verification of dimension constraints.
 
 ```cpp
 // CTValue can be:
@@ -1010,7 +932,7 @@ Eshkol supports several annotation forms:
 (define-type Predicate (-> any boolean))
 ```
 
-**Parameterized type aliases:**
+**Parameterised type aliases:**
 
 ```scheme
 (define-type (Maybe a) (+ a null))
@@ -1023,7 +945,7 @@ Eshkol supports several annotation forms:
 
 ### Subtype Caching
 
-The type environment caches subtype judgments for O(1) amortized lookup:
+The type environment caches subtype judgments for O(1) amortised lookup:
 
 ```cpp
 mutable map<pair<uint16_t, uint16_t>, bool> subtype_cache_;
@@ -1078,14 +1000,14 @@ Logic variables are the only new *immediate* type added in v1.1. They occupy typ
 | `reserved` | `uint16_t` | `0`                            |
 | `data.int_val` | `int64_t` | Variable ID (monotonic, 0-based) |
 
-**Parser integration.** The parser recognizes the `?x` syntax (where `?` is followed by one or more identifier characters) as a logic variable. This is R7RS-compatible because `?` is a valid identifier-start character in Scheme. When the lexer produces a `TOKEN_SYMBOL` whose value begins with `?` and has length > 1, the parser sets the AST node type to `ESHKOL_OP` with operation `ESHKOL_LOGIC_VAR_OP`. It calls `eshkol_make_logic_var(name)` to obtain the variable ID, which is stored in `ast.operation.logic_var_op.var_id`. The variable name string is also copied into the AST node for display purposes.
+**Parser integration.** The parser recognises the `?x` syntax (where `?` is followed by one or more identifier characters) as a logic variable. This is R7RS-compatible because `?` is a valid identifier-start character in Scheme. When the lexer produces a `TOKEN_SYMBOL` whose value begins with `?` and has length > 1, the parser sets the AST node type to `ESHKOL_OP` with operation `ESHKOL_LOGIC_VAR_OP`. It calls `eshkol_make_logic_var(name)` to obtain the variable ID, which is stored in `ast.operation.logic_var_op.var_id`. The variable name string is also copied into the AST node for display purposes.
 
 **Variable ID allocation.** The global variable registry in `logic.cpp` maintains:
 - `g_var_names[LOGIC_VAR_MAX]` -- static array of interned name pointers (max 65,536 variables)
 - `g_var_count` -- `std::atomic<uint64_t>` counter for ID allocation
 - `g_var_mutex` -- `std::mutex` protecting the name array
 
-`eshkol_make_logic_var(name)` acquires the mutex, performs a linear scan of `g_var_names` to check for an existing registration (same name always returns the same ID), and if not found, atomically increments `g_var_count` via `fetch_add(1)` to allocate a new slot. Name strings are interned in a separate `g_var_name_pool` (lock-free atomic offset bump allocator) to avoid per-variable heap allocation. The mutex serializes the compound find-then-register operation, while the atomic counter provides the unique ID guarantee even under concurrent registration attempts that race past the limit check.
+`eshkol_make_logic_var(name)` acquires the mutex, performs a linear scan of `g_var_names` to check for an existing registration (same name always returns the same ID), and if not found, atomically increments `g_var_count` via `fetch_add(1)` to allocate a new slot. Name strings are interned in a separate `g_var_name_pool` (lock-free atomic offset bump allocator) to avoid per-variable heap allocation. The mutex serialises the compound find-then-register operation, while the atomic counter provides the unique ID guarantee even under concurrent registration attempts that race past the limit check.
 
 **Unification semantics.** The `eshkol_unify()` function implements Robinson's unification algorithm with occurs check:
 
@@ -1139,7 +1061,7 @@ Lookup is linear scan over the `var_ids` array (sufficient for v1.1 workloads). 
 
 #### HEAP_SUBTYPE_FACT (13)
 
-Facts represent predicate-argument structures of the form `(predicate arg1 arg2 ...)`. The predicate is stored as a pointer to an interned symbol (`HEAP_SUBTYPE_SYMBOL`), enabling O(1) predicate matching via pointer equality.
+Facts represent predicate-argument structures of the form `(predicate arg1 arg2 ...)`. The predicate is stored as a pointer to an interned symbol (`HEAP_SUBTYPE_SYMBOL`), which supports O(1) predicate matching via pointer equality.
 
 **Memory layout:** `[eshkol_object_header_t (8 bytes)][eshkol_fact_t][args...]`
 
@@ -1170,9 +1092,9 @@ Access macro:
 
 #### HEAP_SUBTYPE_KNOWLEDGE_BASE (15)
 
-The knowledge base is a growable collection of fact pointers with query support. It uses arena allocation -- when the facts array is full, a new larger array is allocated and the old pointers are copied. v1.2 will add predicate indexing for O(1) lookup.
+The knowledge base is a growable collection of fact pointers with query support. It uses arena allocation. When the facts array is full, a new larger array is allocated and the old pointers are copied. An optional arena-allocated predicate hash index (`pred_index`) is populated once `num_facts` reaches the index threshold.
 
-**Memory layout:** `[eshkol_object_header_t (8 bytes)][eshkol_knowledge_base_t]`
+**Memory layout:** `[eshkol_object_header_t][eshkol_knowledge_base_t]`
 
 **Struct definition** (`inc/eshkol/core/logic.h`):
 
@@ -1181,16 +1103,18 @@ typedef struct eshkol_knowledge_base {
     uint32_t num_facts;              // Number of asserted facts
     uint32_t capacity;               // Array capacity
     eshkol_fact_t** facts;           // Arena-allocated array of fact pointers
+    void* pred_index;                // Optional arena-allocated predicate index (NULL when small/evacuated)
 } eshkol_knowledge_base_t;
 ```
 
 | Field        | Type              | Size    | Description                              |
 |--------------|-------------------|---------|------------------------------------------|
-| `num_facts`  | `uint32_t`        | 4 bytes  | Current fact count                      |
-| `capacity`   | `uint32_t`        | 4 bytes  | Allocated array slots                   |
-| `facts`      | `eshkol_fact_t**` | 8 bytes  | Pointer to arena-allocated fact pointer array |
+| `num_facts`  | `uint32_t`        | 4 bytes | Current fact count                       |
+| `capacity`   | `uint32_t`        | 4 bytes | Allocated array slots                    |
+| `facts`      | `eshkol_fact_t**` | 8 bytes | Pointer to arena-allocated fact pointer array |
+| `pred_index` | `void*`           | 8 bytes | Optional arena-allocated predicate hash index |
 
-Total struct size: 16 bytes (plus 8-byte header). The facts array itself is a separately arena-allocated block of `capacity * 8` bytes.
+Total struct size: 24 bytes (plus object header). The facts array itself is a separately arena-allocated block of `capacity * 8` bytes.
 
 Query (`eshkol_kb_query`) returns a cons list of substitutions by attempting unification of the query pattern against each fact in the knowledge base. An optional initial substitution may be provided to constrain the query.
 
@@ -1252,13 +1176,13 @@ typedef struct eshkol_factor_graph {
 
 Total struct size: 60 bytes (with 4 bytes trailing padding to 64 for alignment, plus 8-byte header).
 
-Beliefs are initialized to uniform (`log(1/dim)`) on construction. The `eshkol_fg_infer()` function performs loopy BP with configurable iteration limit and convergence tolerance. `fg-update-cpt!` enables learning by mutating a factor's CPT and resetting all messages, causing beliefs to reconverge on the next inference pass.
+Beliefs are initialised to uniform (`log(1/dim)`) on construction. The `eshkol_fg_infer()` function performs loopy BP with configurable iteration limit and convergence tolerance. `fg-update-cpt!` enables learning by mutating a factor's CPT and resetting all messages, causing beliefs to reconverge on the next inference pass.
 
-Free energy computation follows the variational formulation: `F = E_q[ln q(s)] - E_q[ln p(o,s)]`. Observations are passed as `#(var_index observed_state)` pairs, not full state vectors. Expected free energy decomposes into pragmatic value (goal achievement) and epistemic value (uncertainty reduction).
+Free energy computation follows the variational formulation: `F = E_q[ln q(s)] - E_q[ln p(o,s)]`. Observations are passed as `#(var_index observed_state)` pairs, not full state vectors. Expected free energy decomposes into pragmatic value, which is goal achievement, and epistemic value, which is uncertainty reduction.
 
 #### HEAP_SUBTYPE_WORKSPACE (17)
 
-The global workspace implements Global Workspace Theory (Baars 1988, Bengio 2017). Cognitive modules (Eshkol closures) compete for attention via softmax over salience scores. The winning module's proposal becomes the new workspace content, broadcast to all modules in the next cycle.
+The global workspace implements Global Workspace Theory (Baars 1988, Bengio 2017). Cognitive modules, which are Eshkol closures, compete for attention by using softmax over salience scores. The proposal from the winning module becomes the new content of the workspace, broadcast to all modules in the next cycle.
 
 **Memory layout:** `[eshkol_object_header_t (8 bytes)][eshkol_workspace_t][modules...]`
 
@@ -1377,14 +1301,14 @@ typedef struct {
 
 Total allocation: `8 (header) + 16 (struct) = 24` bytes.
 
-**GCD reduction invariant.** Every `eshkol_rational_create()` call normalizes the result:
+**GCD reduction invariant.** Every `eshkol_rational_create()` call normalises the result:
 1. If `denominator == 0`, fall back to `0/1`.
 2. If `denominator < 0`, negate both numerator and denominator.
 3. Compute `g = gcd(|numerator|, denominator)` and divide both by `g`.
 
 Arithmetic operations (`add`, `sub`, `mul`, `div`) use 128-bit intermediate arithmetic (`__int128_t`) to avoid overflow during cross-multiplication, with a corresponding `gcd128()` for safe reduction. If the result does not fit in `int64_t` after GCD reduction, the operation falls back to double-precision floating-point.
 
-**R7RS exactness rule.** The tagged dispatch function `eshkol_rational_binary_tagged` returns a rational (exact) if both operands are exact, and a double (inexact) if either operand is inexact. Mixed int/rational operands are handled by promoting the integer to rational form (`n/1`).
+**R7RS exactness rule.** The tagged dispatch function `eshkol_rational_binary_tagged` returns an exact rational if both operands are exact, and an inexact double if either operand is inexact. Mixed int/rational operands are handled by promoting the integer to rational form (`n/1`).
 
 Rounding operations (`floor`, `ceil`, `truncate`, `round`) return exact `int64_t` results. The `rationalize` function implements R7RS `(rationalize x epsilon)` to find the simplest rational within epsilon of x.
 
@@ -1423,11 +1347,11 @@ bool is_port = (type_tag == ESHKOL_VALUE_HEAP_PTR);  // WRONG
 
 This encoding was the root cause of a hanging-stdin failure mode in `readChar`/`peekChar`: the old code checked `type_tag == ESHKOL_VALUE_HEAP_PTR` (0x08), which never matched a port type byte like `0x18`, causing the fallback to stdin. The correct check is `AND(type_tag, 0x50) != 0`.
 
-The heap object itself still has `HEAP_SUBTYPE_PORT` (9) in its `eshkol_object_header_t`, so subtype-based dispatch (e.g., in the display system) works normally. The flag-bit encoding is specific to the *tagged value's type byte* and exists to enable fast port-direction checks without dereferencing the heap pointer.
+The heap object retains `HEAP_SUBTYPE_PORT` (9) within its `eshkol_object_header_t`, so subtype-based dispatch (for example, in the display system) operates as normal. The flag-bit encoding is specific to the *tagged value's type byte* and exists to enable fast port-direction checks without dereferencing the heap pointer.
 
 ### 5. Promise Type (HEAP_SUBTYPE_PROMISE = 18)
 
-Promises implement R7RS `delay`/`force` with memoization. The parser desugars `(delay expr)` into a call to `%make-lazy-promise` with a thunk `(lambda () expr)` as its argument.
+Promises implement R7RS `delay`/`force` with memoisation. The parser desugars `(delay expr)` into a call to `%make-lazy-promise` with a thunk `(lambda () expr)` as its argument.
 
 **Memory layout:** `[eshkol_object_header_t (8 bytes)][forced (8 bytes)][thunk (16 bytes)][cached (16 bytes)]`
 
@@ -1471,18 +1395,18 @@ The type system is implemented across several files:
 
 ### Key Type System Concepts in Code
 
-**Universe levels** (`hott_types.h`): The type hierarchy is organized into four universe levels:
+**Universe levels** (`hott_types.h`): The type hierarchy is organised into four universe levels:
 
-- `U0` — Ground types: integer, float64, string, char, boolean
-- `U1` — Type constructors: list, vector, function (->), pair (*), tensor, handle, buffer
-- `U2` — Propositions: Eq, <:, Bounded, Linear (proof types, erased at runtime)
-- `UOmega` — Universe polymorphic (for generic functions)
+- `U0`: Ground types: integer, float64, string, char, boolean
+- `U1`: Type constructors: list, vector, function (->), pair (*), tensor, handle, buffer
+- `U2`: Propositions: Eq, <:, Bounded, Linear (proof types, erased at runtime)
+- `UOmega`: Universe polymorphic (for generic functions)
 
 **Type flags** (`hott_types.h`): Additional properties carried on types:
 
-- `TYPE_FLAG_EXACT` — Scheme exactness (integer vs inexact)
-- `TYPE_FLAG_LINEAR` — Must use exactly once (linear types)
-- `TYPE_FLAG_PROOF` — Compile-time only, erased at runtime
+- `TYPE_FLAG_EXACT`: Scheme exactness (integer vs inexact)
+- `TYPE_FLAG_LINEAR`: Must use exactly once (linear types)
+- `TYPE_FLAG_PROOF`: Compile-time only, erased at runtime
 
 **Compile-time values** (`dependent.h`): The `CTValue` class represents values known at compile time, used for:
 
@@ -1497,11 +1421,11 @@ CTValue kinds: `Nat` (uint64_t), `Bool`, `Expr` (AST reference), `Unknown` (runt
 
 ## See Also
 
-- [Memory Management (OALR System)](MEMORY_MANAGEMENT.md) — Arena allocation, object headers, lifetimes
-- [Vector Operations](VECTOR_OPERATIONS.md) — Scheme vectors vs. tensors, heterogeneous vs. homogeneous
-- [Automatic Differentiation](AUTODIFF.md) — Dual numbers, AD nodes, computational graphs
-- [Gradual typing guide](../guide/GRADUAL_TYPING.md) — Annotations, what is checked where, function types, branch joins, loop typing, reading a diagnostic
+- [Memory Management (OALR System)](MEMORY_MANAGEMENT.md): Arena allocation, object headers, lifetimes
+- [Vector Operations](VECTOR_OPERATIONS.md): Scheme vectors vs. tensors, heterogeneous vs. homogeneous
+- [Automatic Differentiation](AUTODIFF.md): Dual numbers, AD nodes, computational graphs
+- [Gradual typing guide](../guide/GRADUAL_TYPING.md): Annotations, what is checked where, function types, branch joins, loop typing, reading a diagnostic
 - [ADR 0013 — One gradual type relation](../design/adr/0013-gradual-type-relation.md)
-- [Compiler Architecture](COMPILER_ARCHITECTURE.md) — Type checking pipeline, LLVM codegen
-- [Exact Arithmetic](EXACT_ARITHMETIC.md) — Bignums, rationals, numeric tower implementation
-- [API Reference](../API_REFERENCE.md) — Complete function reference with types
+- [Compiler Architecture](COMPILER_ARCHITECTURE.md): Type checking pipeline, LLVM codegen
+- [Exact Arithmetic](EXACT_ARITHMETIC.md): Bignums, rationals, numeric tower implementation
+- [API Reference](../API_REFERENCE.md): Complete function reference with types

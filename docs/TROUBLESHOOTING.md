@@ -25,10 +25,7 @@ sources:
 Build and run problems the repository already knows the answer to. Each entry
 is **symptom** (the message as the tool prints it), **cause**, **remedy**.
 
-For language-level limits see [KNOWN_ISSUES.md](KNOWN_ISSUES.md); for
-per-platform build detail see [platform/BUILD_NOTES.md](platform/BUILD_NOTES.md);
-for every variable named here see
-[reference/runtime/environment-variables.md](reference/runtime/environment-variables.md).
+For language-level limits see [KNOWN_ISSUES.md](KNOWN_ISSUES.md). For per-platform build detail see [platform/BUILD_NOTES.md](platform/BUILD_NOTES.md). For every variable named here see [reference/runtime/environment-variables.md](reference/runtime/environment-variables.md).
 
 Contents:
 [LLVM](#llvm-version-discovery) ·
@@ -153,8 +150,8 @@ build (`ESHKOL_GPU_ENABLED=ON`) falls back to the CPU stub on its own.
 
 ## Standard library and module discovery
 
-Every install artifact is resolved in one order, highest precedence first:
-`$ESHKOL_LIB_DIR` (native artifacts) or `$ESHKOL_PATH` (module sources); `-L`
+Every install artefact is resolved in one order, highest precedence first:
+`$ESHKOL_LIB_DIR` (native artefacts) or `$ESHKOL_PATH` (module sources); `-L`
 or `-I` directories; the install the running compiler belongs to; the working
 directory and its `build/` trees; the system prefixes. The full rule is in
 [environment-variables.md](reference/runtime/environment-variables.md#resolution-precedence).
@@ -209,7 +206,7 @@ ERROR: Searched, in order: $ESHKOL_LIB_DIR, every -L directory, the directory
 **Cause.** An ahead-of-time link needs the runtime archive and `stdlib.o`, and
 the compiler binary was moved away from them, or only `eshkol-run` was built.
 
-**Remedy.** Build the artifacts, or say where they are:
+**Remedy.** Build the artefacts, or say where they are:
 
 ```sh
 cmake --build build --target stdlib          # in a source build
@@ -217,19 +214,14 @@ ESHKOL_LIB_DIR=/path/to/lib/eshkol eshkol-run program.esk -o program
 eshkol-run -L /path/to/lib/eshkol program.esk -o program
 ```
 
-`ESHKOL_LIB_DIR` has the highest precedence, and its `eshkol/` subdirectory is
-searched with it. When an artifact comes from a system location, `eshkol-run`
-says so on stderr with the path it used; an archive built from a different
-Eshkol version produces a warning.
+`ESHKOL_LIB_DIR` has the highest precedence, and its `eshkol/` subdirectory is searched alongside it. When an artefact comes from a system location, `eshkol-run` says so on stderr with the path it used. An archive built from a different Eshkol version produces a warning.
 
 ### `Warning: stdlib.bc not found — stdlib symbol discovery unavailable`
 
 **Cause.** The JIT discovers standard-library symbols from `stdlib.bc`, and it
 is not beside `stdlib.o` in any searched location.
 
-**Remedy.** Keep `stdlib.o` and `stdlib.bc` together; both are produced by the
-`stdlib` target and both ship in `lib/eshkol/` of a package. Point
-`ESHKOL_LIB_DIR` at the directory that holds the pair.
+**Remedy.** Keep `stdlib.o` and `stdlib.bc` together. The `stdlib` target produces both, and both ship in `lib/eshkol/` of a package. Point `ESHKOL_LIB_DIR` at the directory that holds the pair.
 
 ## Stale JIT and module caches
 
@@ -276,9 +268,7 @@ read-only home), give each its own directory with `ESHKOL_JIT_CACHE_DIR`.
 
 ### `Ignoring ESHKOL_AOT_MODULE_CACHE_DIR under a forbidden temp root`
 
-**Cause.** The AOT module cache refuses a directory under `/tmp` or
-`/private/tmp`; the compiler does not create cache artifacts under the system
-temporary directories.
+**Cause.** The AOT module cache refuses a directory under `/tmp` or `/private/tmp`. The compiler does not create cache artefacts under the system temporary directories.
 
 **Remedy.** Name a durable directory, or unset the variable to use the default.
 
@@ -331,9 +321,7 @@ ends in this diagnostic rather than in a bare signal.
 (newline)
 ```
 
-With `ESHKOL_STACK_SIZE=1M` the tail form prints `100000` and the non-tail form
-ends in the diagnostic above with exit status 121, under both `eshkol-run -r`
-and an ahead-of-time binary; with the default ceiling both print `100000`.
+With `ESHKOL_STACK_SIZE=1M` the tail form prints `100000` and the non-tail form ends in the diagnostic above with exit status 121 under both `eshkol-run -r` and an ahead-of-time binary. With the default ceiling both print `100000`.
 
 Or raise the ceiling. `ESHKOL_STACK_SIZE` accepts `K`, `M` and `G` suffixes and
 has a 1 MiB floor:
@@ -430,10 +418,7 @@ component (headers and library) with
 `find_package(Python3 REQUIRED COMPONENTS Interpreter Development)`. The
 interpreter is installed without its development files.
 
-**Remedy.** Install them (`python3-dev` on Debian and Ubuntu, `python3-devel` on
-Fedora; Homebrew and python.org builds include them), and make both
-`Python3_EXECUTABLE` and `ESHKOL_PYTHON3_EXECUTABLE` name the same interpreter
-so the module and its test agree.
+**Remedy.** Install them (`python3-dev` on Debian and Ubuntu, `python3-devel` on Fedora, while Homebrew and python.org builds include them), and make both `Python3_EXECUTABLE` and `ESHKOL_PYTHON3_EXECUTABLE` name the same interpreter so the module and its test agree.
 
 ### A link error asking to `recompile with -fPIC`
 
@@ -450,11 +435,7 @@ directory.
 
 ### `FFI JIT runtime is not linked; link eshkol-repl-lib`
 
-**Cause.** The FFI context found no JIT bridge. The bridge registers itself
-from a static constructor in the REPL library, so a link that does not
-force-load that archive drops it. The `eshkol_py` target force-loads both
-`eshkol-static` and `eshkol-repl-lib`; the message appears in an embedding of
-your own that links the FFI without them.
+**Cause.** The FFI context found no JIT bridge. The bridge registers itself from a static constructor in the REPL library, so a link that does not force-load that archive drops it. The `eshkol_py` target force-loads both `eshkol-static` and `eshkol-repl-lib`, and the message appears in an embedding of your own that links the FFI without them.
 
 **Remedy.** Force-load both archives: `-Wl,-force_load,<archive>` once per archive
 on macOS, `-Wl,--whole-archive ... -Wl,--no-whole-archive` around both on ELF.
@@ -468,10 +449,7 @@ on macOS, `-Wl,--whole-archive ... -Wl,--no-whole-archive` around both on ELF.
 test is not evidence. It prints `SKIP:` when the module or NumPy cannot be
 imported by the interpreter CMake recorded.
 
-**Remedy.** Build the `eshkol_py` target, and install NumPy into the interpreter
-named by `ESHKOL_PYTHON3_EXECUTABLE`. The test finds the module through
-`ESHKOL_PYTHON_MODULE_DIR`, which CTest sets to the target's output directory;
-for a manual run set it yourself:
+**Remedy.** Build the `eshkol_py` target and install NumPy into the interpreter named by `ESHKOL_PYTHON3_EXECUTABLE`. The test finds the module through `ESHKOL_PYTHON_MODULE_DIR`, which CTest sets to the target's output directory. For a manual run set it yourself:
 
 ```sh
 ESHKOL_PYTHON_MODULE_DIR=build python3 tests/bindings/python_capsule_lifetime_test.py
@@ -550,9 +528,7 @@ installation, or set `LLVM_HOME` to its root.
 
 ### `function import requires a callable` when the page instantiates the module
 
-**Cause.** A runtime function that a WebAssembly build imports has no entry in
-the JavaScript glue. The build picks up a new host helper as an `env` import on
-its own; the browser then refuses to instantiate the module.
+**Cause.** A runtime function that a WebAssembly build imports has no entry in the JavaScript glue. The build picks up a new host helper as an `env` import on its own, and the browser then refuses to instantiate the module.
 
 **Remedy.** Add the import to **both** glue files, `web/eshkol-repl.js` and
 `site/static/eshkol-runtime.js`, and to the core-key manifest. The procedure
@@ -602,10 +578,7 @@ assuming.
 
 ### A `network-error?` condition with no obvious cause
 
-**Cause.** Socket failures are reported as structured conditions, and the
-operation that failed is often not the one the message is read against —
-`tcp-connect` on a closed port, `tcp-read` after the peer shut down, a
-non-blocking socket reporting that it would block.
+**Cause.** Socket failures are reported as structured conditions, and the operation that failed is often not the one the message is read against. This includes `tcp-connect` on a closed port, `tcp-read` after the peer shut down, and a non-blocking socket reporting that it would block.
 
 **Remedy.** Read the three accessors rather than the printed text:
 `(network-error-operation e)` names the call, `(network-error-code e)` the
@@ -620,12 +593,7 @@ socket, TLS session, file and region to be used exactly once, so a handle left
 unclosed on some path, or closed twice, is a compile-time error. A handle
 stored into a data structure and closed elsewhere cannot be tracked.
 
-**Remedy.** Use the scoped forms — `call-with-tcp-connection`,
-`call-with-tcp-listener`, `call-with-tcp-accept`, `call-with-udp-socket`,
-`call-with-tls-client`, `call-with-tls-server` — which close the handle on
-normal return and on a raise. They are also the borrow pattern: pass the handle
-into a procedure without transferring ownership. Drop the flag to compile the
-older shape unchanged.
+**Remedy.** Use the scoped forms (`call-with-tcp-connection`, `call-with-tcp-listener`, `call-with-tcp-accept`, `call-with-udp-socket`, `call-with-tls-client`, `call-with-tls-server`), which close the handle on normal return and on a raise. They are also the borrow pattern: pass the handle into a procedure without transferring ownership. Drop the flag to compile the older shape unchanged.
 
 ### An SSE stream ends sooner than expected
 
@@ -640,9 +608,7 @@ site if the work genuinely takes longer.
 
 ### A subprocess refuses to launch
 
-**Cause.** Subprocesses run confined — Darwin Seatbelt, or Linux seccomp with
-Landlock. Where no confinement mechanism is available, the launch is refused
-rather than run unconfined.
+**Cause.** Subprocesses run confined via Darwin Seatbelt or Linux seccomp with Landlock. Where no confinement mechanism is available, the launch is refused rather than run unconfined.
 
 **Remedy.** Run on a platform with a confinement mechanism, or do the work
 in-process. The refusal is deliberate: an unconfined subprocess would be a
@@ -652,12 +618,7 @@ silent widening of what the program may do.
 
 **Symptom.** A program that compiled quietly now prints type warnings.
 
-**Cause.** Eshkol is gradually typed. Annotations are optional, a type finding
-is a warning by default, and the program still compiles and runs. Each release
-checks the relations its type system defines, so a newer compiler can report a
-finding on unchanged code that an older one did not examine. The warning
-describes the code, not a change in its behaviour. `--strict-types` makes type
-errors fatal; `--unsafe` skips the checks.
+**Cause.** Eshkol is gradually typed. Annotations are optional, a type finding is a warning by default, and the program still compiles and runs. Each release checks the relations its type system defines, so a newer compiler can report a finding on unchanged code that an older one did not examine. The warning describes the code, not a change in its behaviour. `--strict-types` makes type errors fatal. `--unsafe` skips the checks.
 
 **Remedy.** Read [guide/GRADUAL_TYPING.md](guide/GRADUAL_TYPING.md): it explains
 what each warning means, which are advisory, and how to annotate or restructure
@@ -745,10 +706,6 @@ If a page under `site/static/content/` is reported, regenerate it with
 
 ### Evidence is reported stale or the trace directory is empty
 
-**Cause.** `scripts/check_evidence_staleness.py --require-trace-dir` refuses to
-grade an empty trace root, and fails a high-severity criterion whose newest
-evidence is older than the window (14 days by default;
-`ESHKOL_EVIDENCE_MAX_AGE_DAYS` or `--max-age-days`).
+**Cause.** `scripts/check_evidence_staleness.py --require-trace-dir` refuses to grade an empty trace root. It fails a high-severity criterion whose newest evidence is older than the window, 14 days by default. The window can be changed with `ESHKOL_EVIDENCE_MAX_AGE_DAYS` or `--max-age-days`.
 
-**Remedy.** Regenerate the evidence with the producer the criterion names; do not
-widen the window to pass. Trace files are build products and are not committed.
+**Remedy.** Regenerate the evidence with the producer the criterion names. Do not widen the window to pass. Trace files are build products and are not committed.

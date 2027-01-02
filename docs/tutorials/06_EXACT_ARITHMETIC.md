@@ -1,8 +1,6 @@
 # Tutorial 6: Exact Arithmetic
 
-Eshkol's numeric tower includes arbitrary-precision integers (bignums),
-exact rationals, and complex numbers. Arithmetic automatically promotes
-when precision demands it — no overflow, no truncation.
+Eshkol's numeric tower includes arbitrary-precision integers (bignums), exact rationals, and complex numbers. Arithmetic automatically promotes when precision demands it, with no overflow or truncation.
 
 ---
 
@@ -66,9 +64,7 @@ Rationals are written as `numerator/denominator` and stay exact:
 
 ## Part 3: Complex Numbers
 
-Complex components are always inexact binary64 values, even when their
-mathematical values are whole numbers; the `.0` in their printed form shows
-that inexactness.
+Complex components are always inexact binary64 values, even when their mathematical values are whole numbers. The `.0` in their printed form shows that inexactness.
 
 ```scheme
 (define z (make-rectangular 3.0 4.0))  ;; inexact components: 3.0 + 4.0i
@@ -85,12 +81,7 @@ that inexactness.
 (display w)              ;; => ~0+2i
 ```
 
-Complex numbers integrate with autodiff — you can differentiate holomorphic
-functions of complex arguments. A complex evaluation point seeds the
-holomorphic derivative with `dz = 1`; a derivative with respect to a real parameter passes
-through every complex operation: `(derivative (lambda (x) (magnitude (make-rectangular x 4.0))) 3.0)`
-is `0.6`, and the filter-design derivatives in the signal-processing tutorial are
-computed this way.
+Complex numbers integrate with autodiff: you can differentiate holomorphic functions of complex arguments. A complex evaluation point seeds the holomorphic derivative with `dz = 1`, and a derivative with respect to a real parameter passes through every complex operation: `(derivative (lambda (x) (magnitude (make-rectangular x 4.0))) 3.0)` is `0.6`. The filter-design derivatives in the signal-processing tutorial are computed this way.
 
 ---
 

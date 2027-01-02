@@ -24,7 +24,7 @@
 <p>Eshkol is a <strong>compiled Scheme-family language</strong> that implements approximately 95% of the R7RS-small standard while extending it with automatic differentiation, tensor computing, a consciousness engine, GPU acceleration, and other scientific computing capabilities. The compiler translates R7RS programs to native code via LLVM, producing standalone binaries with no runtime interpreter overhead.</p>
 <p>The R7RS-small standard defines 244 standard procedures and ~30 special forms. Eshkol implements 232 of these procedures and all essential special forms. The missing procedures are concentrated in a small set of error introspection functions (<code>error-object?</code>, <code>error-object-message</code>, <code>error-object-irritants</code>) and one arithmetic function (<code>exact-integer-sqrt</code>). R7RS <code>define-library</code> and <code>import</code> forms lower through the existing <code>require</code>/<code>provide</code> module system, with strict library isolation still tracked as future module-privacy work.</p>
 <p>Most well-formed R7RS Scheme programs compile and run in Eshkol without modification.</p>
-<p><strong>Implementation references:</strong> - Parser: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer">parser.cpp</a> (12,995 lines) - Code generation: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">llvm_codegen.cpp</a> (49,003 lines) - Type checker: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer">type_checker.cpp</a> (7,784 lines)</p>
+<p><strong>Implementation references:</strong> - Parser: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer">parser.cpp</a> (1,435 lines + extracted <code>parser_*.inc</code> modules) - Code generation: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">llvm_codegen.cpp</a> (1,096-line driver across 61 <code>*codegen*.cpp</code> modules) - Type checker: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer">type_checker.cpp</a> (3,958 lines)</p>
 <hr />
 <h2 id="r7rs-small-compliance-summary">R7RS-small Compliance Summary</h2>
 <h3 id="section-by-section-compliance-matrix">Section-by-Section Compliance Matrix</h3>
@@ -553,8 +553,8 @@ x
     (if (= n 0) &quot;done&quot;
         (if (= n 500000) (exit &quot;early!&quot;)
             (loop (- n 1)))))))       ; =&gt; &quot;early!&quot;</code></pre>
-<p><strong>Semantics:</strong> - Continuations are <strong>multi-shot and re-entrant</strong> on every engine — the <code>-r</code> JIT, the AOT compiler, and the bytecode VM. A captured continuation may be invoked any number of times, from any dynamic extent, including after the procedure that captured it has returned. This is what generators, coroutines and <code>amb</code>-style backtracking need. - The continuation object is a CALLABLE heap value with <code>CALLABLE_SUBTYPE_CONTINUATION</code>. - Escape-only continuations keep the zero-overhead <code>setjmp</code>/<code>longjmp</code> path. The compiler recognises a capture whose continuation cannot outlive its frame and omits the stack copy entirely, so early return and exception-style unwinding cost exactly what they always did. - A continuation that may outlive its frame carries a durable copy of the C stack it needs, restored to the original addresses before the jump. On the bytecode VM the equivalent snapshot covers the operand stack and call frames but deliberately excludes top-level binding slots, which are the store: <code>set!</code> and <code>define</code> effects survive re-entry rather than being rolled back with the control state. - <code>dynamic-wind</code> is rerooted, not merely unwound: re-entering a continuation captured inside a <code>dynamic-wind</code> whose extent was left re-runs that extent’s <code>before</code> thunk on the way back in.</p>
-<p><strong>Comparison with other Scheme implementations:</strong> - Racket/Chez Scheme: Full multi-shot continuations (can invoke the same continuation multiple times) - Gambit/Chicken: Full multi-shot via stack copying - Eshkol: Full multi-shot on every engine — stack copying on native, operand-stack/call-frame snapshotting on the bytecode VM — with escape-only captures kept on the zero-overhead setjmp/longjmp path</p>
+<p><strong>Semantics:</strong> - Continuations are <strong>multi-shot and re-entrant</strong> on every engine: the <code>-r</code> JIT, the AOT compiler, and the bytecode VM. A captured continuation may be invoked any number of times, from any dynamic extent, including after the procedure that captured it has returned. This is what generators, coroutines and <code>amb</code>-style backtracking need. - The continuation object is a CALLABLE heap value with <code>CALLABLE_SUBTYPE_CONTINUATION</code>. - Escape-only continuations keep the zero-overhead <code>setjmp</code>/<code>longjmp</code> path. The compiler recognises a capture whose continuation cannot outlive its frame and omits the stack copy entirely, so early return and exception-style unwinding cost exactly what they always did. - A continuation that may outlive its frame carries a durable copy of the C stack it needs, restored to the original addresses before the jump. On the bytecode VM the equivalent snapshot covers the operand stack and call frames but deliberately excludes top-level binding slots, which are the store: <code>set!</code> and <code>define</code> effects survive re-entry rather than being rolled back with the control state. - <code>dynamic-wind</code> is rerooted, not merely unwound: re-entering a continuation captured inside a <code>dynamic-wind</code> whose extent was left re-runs that extent’s <code>before</code> thunk on the way back in.</p>
+<p><strong>Comparison with other Scheme implementations:</strong> - Racket/Chez Scheme: Full multi-shot continuations (can invoke the same continuation multiple times) - Gambit/Chicken: Full multi-shot via stack copying - Eshkol: Full multi-shot on every engine (stack copying on native, operand-stack/call-frame snapshotting on the bytecode VM) with escape-only captures kept on the zero-overhead setjmp/longjmp path</p>
 <p>Coroutines, generators and backtracking search are supported directly. Worked examples live in <code>tests/continuations/</code>: a producer/consumer generator, a McCarthy <code>amb</code> search that re-enters each choice point once per alternative, and a continuation captured inside <code>with-region</code> and resumed after the region exits. All are gated in CI on all three engines.</p>
 <h3 id="dynamic-wind-r7rs-610">dynamic-wind (R7RS 6.10)</h3>
 <p><code>dynamic-wind</code> installs before/after thunks that execute on entry to and exit from a dynamic extent, including non-local exits via continuations.</p>
@@ -629,7 +629,7 @@ x
 (inexact 1/3)                        ; =&gt; 0.3333...</code></pre>
 <hr />
 <h2 id="promises">Promises</h2>
-<p>Eshkol implements the full R7RS promise system (R7RS 4.2.5) with memoization and iterative forcing.</p>
+<p>Eshkol implements the full R7RS promise system (R7RS 4.2.5) with memoisation and iterative forcing.</p>
 <p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">llvm_codegen.cpp</a></p>
 <p>Promises are heap-allocated objects (<code>HEAP_SUBTYPE_PROMISE = 18</code>) with a 40-byte structure:</p>
 <pre><code>[forced:i64 | thunk:tagged_value | cached:tagged_value]</code></pre>
@@ -697,7 +697,7 @@ x
 </tbody>
 </table>
 <p><strong>Implementation details:</strong> - <code>interaction-environment</code> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">llvm_codegen.cpp</a>) walks the symbol table to build an environment containing all currently-visible bindings. - <code>scheme-report-environment</code> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">llvm_codegen.cpp</a>) constructs an environment with the 232 R7RS standard procedures. - <code>null-environment</code> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">llvm_codegen.cpp</a>) creates an empty environment containing only syntax keywords.</p>
-<p>The runtime functions <code>eshkol_eval</code> and <code>eshkol_eval_env</code> handle the actual compilation and execution of the evaluated expression. Because Eshkol is a compiled language, <code>eval</code> involves a full compilation step (parse → type-check → codegen → execute), which makes it slower than in interpreted Scheme implementations but produces optimized native code.</p>
+<p>The runtime functions <code>eshkol_eval</code> and <code>eshkol_eval_env</code> handle the actual compilation and execution of the evaluated expression. Because Eshkol is a compiled language, <code>eval</code> involves a full compilation step (parse → type-check → codegen → execute), which makes it slower than in interpreted Scheme implementations but produces optimised native code.</p>
 <hr />
 <h2 id="module-system">Module System</h2>
 <p>Eshkol’s native module system is <code>require</code>/<code>provide</code>. R7RS <code>define-library</code> and <code>import</code> forms are accepted as compatibility syntax and lower to that same module graph. This keeps module loading integrated with precompiled stdlib objects and LLVM’s <code>LinkOnceODRLinkage</code> for efficient linking.</p>
@@ -716,12 +716,12 @@ x
 ;; Export symbols
 (provide my-function my-variable)</code></pre>
 <h3 id="precompiled-stdlib">Precompiled Stdlib</h3>
-<p>The standard library is compiled to a single object file (<code>stdlib.o</code>) using the <code>--shared-lib -c</code> flags (<code>-c</code> pins the object flavour; <code>--shared-lib</code> alone links a loadable shared library). All symbols use <code>LinkOnceODRLinkage</code>, which means: - If a user defines a function with the same name, the user’s definition wins (External linkage overrides LinkOnceODR). - No duplicate symbol errors at link time. - The linker keeps exactly one copy of each function.</p>
+<p>The standard library is compiled to a single object file (<code>stdlib.o</code>) using the <code>--shared-lib -c</code> flags. The <code>-c</code> flag pins the object flavour, while <code>--shared-lib</code> alone links a loadable shared library. All symbols use <code>LinkOnceODRLinkage</code>, which means: - If a user defines a function with the same name, the user’s definition wins (External linkage overrides LinkOnceODR). - No duplicate symbol errors at link time. - The linker keeps exactly one copy of each function.</p>
 <p>Module discovery is automatic: <code>collect_all_submodules()</code> recursively discovers all modules in the stdlib by parsing source files, so new stdlib directories work without hardcoded prefix checks.</p>
 <p><strong>Stdlib directories:</strong> <code>core/</code>, <code>math/</code>, <code>signal/</code>, <code>ml/</code>, <code>random/</code>, <code>web/</code>, <code>tensor/</code>, <code>quantum/</code></p>
 <hr />
 <h2 id="macro-system">Macro System</h2>
-<p>Eshkol implements R7RS hygienic macros via <code>syntax-rules</code> pattern matching. The native compiler and the bytecode VM share one engine (<a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/frontend/syntax_rules_core.h" target="_blank" rel="noopener noreferrer">syntax_rules_core.h</a>) and one renaming rule (<a href="/docs#page=adr_0026_macro_hygiene" data-url="/content/adr_0026_macro_hygiene.html">ADR-0026</a>); the full rules are in the <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/macros.md" target="_blank" rel="noopener noreferrer">macro reference</a>.</p>
+<p>Eshkol implements R7RS hygienic macros via <code>syntax-rules</code> pattern matching. The native compiler and the bytecode VM share one engine (<a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/frontend/syntax_rules_core.h" target="_blank" rel="noopener noreferrer">syntax_rules_core.h</a>) and one renaming rule (<a href="/docs#page=adr_0026_macro_hygiene" data-url="/content/adr_0026_macro_hygiene.html">ADR-0026</a>). The full rules are in the <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/macros.md" target="_blank" rel="noopener noreferrer">macro reference</a>.</p>
 <pre class="scheme"><code>;; Pattern-based macros
 (define-syntax my-if
   (syntax-rules ()
@@ -744,7 +744,7 @@ x
     (swap! x y)
     (list x y)))                      ; =&gt; (2 1)</code></pre>
 <p><strong>Hygiene:</strong> Both directions of R7RS 4.3.2 hold. A binding a template introduces can neither capture nor be captured by the caller’s code, and an identifier a template uses freely (a special form, a builtin, a global, a definition-site local, another macro) means what it meant where the macro was defined, whatever the use site binds with the same spelling. The pattern language is complete: literals, <code>_</code>, custom ellipsis, ellipsis followed by further patterns, dotted tails, vectors, nested ellipses and <code>(... ...)</code>.</p>
-<p><strong>Supported forms:</strong> - <code>define-syntax</code> — top-level macro definition - <code>syntax-rules</code> — pattern-based transformer with <code>...</code> (ellipsis) for repetition - <code>let-syntax</code> — local macro bindings - <code>letrec-syntax</code> — recursive local macro bindings</p>
+<p><strong>Supported forms:</strong> - <code>define-syntax</code>: top-level macro definition - <code>syntax-rules</code>: pattern-based transformer with <code>...</code> (ellipsis) for repetition - <code>let-syntax</code>: local macro bindings - <code>letrec-syntax</code>: recursive local macro bindings</p>
 <p><strong>Not supported:</strong> <code>syntax-case</code> (low-level macro system). Only <code>syntax-rules</code> is available. This covers the vast majority of practical macro patterns. Programs using <code>syntax-case</code> will need to be rewritten using <code>syntax-rules</code> or Eshkol’s other metaprogramming facilities (homoiconic S-expression manipulation).</p>
 <hr />
 <h2 id="records">Records</h2>
@@ -764,7 +764,7 @@ x
 ;; Records work with higher-order functions
 (define points (list (make-point 1 2) (make-point 3 4) (make-point 5 6)))
 (map point-x points)                 ; =&gt; (1 3 5)</code></pre>
-<p><strong>Implementation:</strong> The parser recognizes <code>define-record-type</code> and generates: - A constructor function that creates a tagged vector with a type discriminator - A predicate that checks the type discriminator - Accessor functions mapped to <code>vector-ref</code> at the appropriate index - Mutator functions mapped to <code>vector-set!</code> at the appropriate index</p>
+<p><strong>Implementation:</strong> The parser recognises <code>define-record-type</code> and generates: - A constructor function that creates a tagged vector with a type discriminator - A predicate that checks the type discriminator - Accessor functions mapped to <code>vector-ref</code> at the appropriate index - Mutator functions mapped to <code>vector-set!</code> at the appropriate index</p>
 <hr />
 <h2 id="bytevectors">Bytevectors</h2>
 <p>Full R7RS 6.9 bytevector support:</p>
@@ -836,7 +836,7 @@ x
                          (* (vref v 1) (vref v 1))))
           #(3.0 4.0))                     ; =&gt; #(6.0 8.0)</code></pre>
 <h3 id="tensors-distinct-from-scheme-vectors">Tensors (Distinct from Scheme Vectors)</h3>
-<p>Homogeneous numeric arrays optimized for SIMD, GPU, and automatic differentiation:</p>
+<p>Homogeneous numeric arrays optimised for SIMD, GPU, and automatic differentiation:</p>
 <pre class="scheme"><code>;; Scheme vector (heterogeneous, 16 bytes/element)
 (define v (vector 1 &quot;hello&quot; #t))
 
@@ -1119,11 +1119,11 @@ x
 <hr />
 <h2 id="see-also">See Also</h2>
 <ul>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/OVERVIEW.md" target="_blank" rel="noopener noreferrer">Language Overview</a> — Design philosophy and architecture</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/CONTINUATIONS.md" target="_blank" rel="noopener noreferrer">Continuations</a> — Deep dive on call/cc, dynamic-wind, guard/raise</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/EXACT_ARITHMETIC.md" target="_blank" rel="noopener noreferrer">Exact Arithmetic</a> — Numeric tower implementation details</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/MODULE_SYSTEM.md" target="_blank" rel="noopener noreferrer">Module System</a> — require/provide, precompiled stdlib</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/FUNCTION_COMPOSITION.md" target="_blank" rel="noopener noreferrer">Function Composition</a> — Closures and higher-order functions</li>
-<li><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a> — Complete function reference</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/GETTING_STARTED.md" target="_blank" rel="noopener noreferrer">Getting Started</a> — Installation and first programs</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/OVERVIEW.md" target="_blank" rel="noopener noreferrer">Language Overview</a>: Design philosophy and architecture</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/CONTINUATIONS.md" target="_blank" rel="noopener noreferrer">Continuations</a>: Deep dive on call/cc, dynamic-wind, guard/raise</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/EXACT_ARITHMETIC.md" target="_blank" rel="noopener noreferrer">Exact Arithmetic</a>: Numeric tower implementation details</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/MODULE_SYSTEM.md" target="_blank" rel="noopener noreferrer">Module System</a>: require/provide, precompiled stdlib</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/FUNCTION_COMPOSITION.md" target="_blank" rel="noopener noreferrer">Function Composition</a>: Closures and higher-order functions</li>
+<li><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a>: Complete function reference</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/GETTING_STARTED.md" target="_blank" rel="noopener noreferrer">Getting Started</a>: Installation and first programs</li>
 </ul>

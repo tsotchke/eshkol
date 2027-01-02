@@ -1,14 +1,14 @@
 # Eshkol REPL JIT System
 
-**Status**: Production (v1.2.1-scale)
-**Source file**: `lib/repl/repl_jit.cpp` (5,406 lines)
+**Status**: Production (v1.4.1-connection)
+**Source file**: `lib/repl/repl_jit.cpp` (2,823 lines)
 **Header**: `lib/repl/repl_jit.h`
 
 ---
 
 ## 1. Overview
 
-The Eshkol REPL is backed by LLVM's ORC (On-Request Compilation) JIT framework, specifically the `LLJIT` API introduced in LLVM 11. Rather than interpreting Eshkol code, the REPL compiles each expression to native machine code via the same codegen pipeline used by the AOT compiler (`eshkol-run`), then executes the result within the same process. This gives REPL sessions full native performance and byte-for-byte ABI compatibility with precompiled artifacts (stdlib.o, user libraries).
+The Eshkol REPL is backed by LLVM's ORC (On-Request Compilation) JIT framework, specifically the `LLJIT` API introduced in LLVM 11. Rather than interpreting Eshkol code, the REPL compiles each expression to native machine code via the same codegen pipeline used by the AOT compiler (`eshkol-run`), then executes the result within the same process. This gives REPL sessions full native performance and byte-for-byte ABI compatibility with precompiled artefacts (stdlib.o, user libraries).
 
 Key design commitments:
 
@@ -68,7 +68,7 @@ InitializeNativeTargetAsmParser();
 sys::DynamicLibrary::LoadLibraryPermanently(nullptr);
 ```
 
-`LoadLibraryPermanently(nullptr)` loads the current process as a dynamic library, making every exported symbol (arena functions, printf, math builtins, etc.) resolvable by JIT-compiled code. This is the first layer of symbol resolution; explicit registration in `registerRuntimeSymbols()` is the second layer for symbols that may not survive dead-stripping on macOS.
+`LoadLibraryPermanently(nullptr)` loads the current process as a dynamic library, making every exported symbol (arena functions, printf, math builtins, etc.) resolvable by JIT-compiled code. This is the first layer of symbol resolution. Explicit registration in `registerRuntimeSymbols()` is the second layer for symbols that may not survive dead-stripping on macOS.
 
 ### 3.2 Target Machine Builder
 
@@ -89,7 +89,7 @@ auto jit_or_err = LLJITBuilder()
     .create();
 ```
 
-Single compile thread avoids races on the `ReplJITContext` data structures, which are not internally synchronized. Thread safety is the responsibility of callers (the REPL loop is single-threaded).
+Single compile thread avoids races on the `ReplJITContext` data structures, which are not internally synchronised. Thread safety is the responsibility of callers (the REPL loop is single-threaded).
 
 ### 3.4 Symbol Generator
 
@@ -190,7 +190,7 @@ for (auto& G : mod.globals()) {
 }
 ```
 
-LLVM bitcode preserves the pre-scalarization function signatures, so `F.arg_size()` reports the true arity of each stdlib function — this is not available from the object file alone. Results (237 functions, 305 globals as of v1.1-accelerate) are registered into the REPL compiler's symbol tables so subsequent user code can call stdlib functions without redeclaring them.
+LLVM bitcode preserves the pre-scalarization function signatures, so `F.arg_size()` reports the true arity of each stdlib function (not available from the object file alone). Results (237 functions, 305 globals as of v1.1-accelerate) are registered into the REPL compiler's symbol tables, so subsequent user code can call stdlib functions without redeclaring them.
 
 Skipped during discovery: `__eshkol_*` internal names, `lambda_*` closures, `main`.
 
@@ -250,7 +250,7 @@ Full pipeline for one REPL expression:
 
 `ReplJITContext::executeBatch()` — `lib/repl/repl_jit.cpp`
 
-Used when loading a module file (which may define many functions). All ASTs are passed to `eshkol_generate_llvm_ir(asts.data(), asts.size(), ...)` in a single call, enabling forward references between functions within the same file. The entry function is renamed `__repl_batch_eval_N`.
+Used when loading a module file, which may define many functions. All ASTs are passed to `eshkol_generate_llvm_ir(asts.data(), asts.size(), ...)` in a single call. This permits forward references between functions within the same file. The entry function is renamed `__repl_batch_eval_N`.
 
 ### 6.3 Module Path Resolution
 
@@ -308,9 +308,9 @@ for (auto& func : *module) {
 ```
 
 Skipped from removal:
-- `LinkOnceODRLinkage` — shared builtins like `builtin_+_2arg` that must not be replaced
-- `lambda_*` — each lambda gets a fresh unique name, no collision
-- `__repl_*` — REPL infrastructure functions
+- `LinkOnceODRLinkage`: shared builtins like `builtin_+_2arg` that must not be replaced
+- `lambda_*`: each lambda gets a fresh unique name, no collision
+- `__repl_*`: REPL infrastructure functions
 
 ### 7.2 Forward Reference Stubs
 
@@ -353,7 +353,7 @@ This is the most critical correctness constraint in the JIT system.
 
 ### 8.1 The Problem
 
-`JITTargetMachineBuilder::detectHost()` defaults to `CodeGenOptLevel::Default` (-O2). The pre-compiled `stdlib.o` is built at `-O0` (`CodeGenOptLevel::None`). On ARM64 (Apple Silicon), these two optimization levels produce different calling conventions for struct arguments.
+`JITTargetMachineBuilder::detectHost()` defaults to `CodeGenOptLevel::Default` (-O2). The pre-compiled `stdlib.o` is built at `-O0` (`CodeGenOptLevel::None`). On ARM64 (Apple Silicon), these two optimisation levels produce different calling conventions for struct arguments.
 
 The Eshkol tagged value is a 5-field struct:
 
@@ -367,7 +367,7 @@ typedef struct {
 } eshkol_tagged_value_t;
 ```
 
-At `-O2`, the ARM64 backend uses LLVM's struct scalarization pass, which decomposes the struct into separate registers. At `-O0`, the struct is passed on the stack as a contiguous 16-byte block. When the JIT generates a call to a stdlib function compiled at `-O0`, and the JIT itself uses `-O2` conventions, the callee reads the third argument from the wrong stack slot — observing all-zero bytes.
+At `-O2`, the ARM64 backend uses LLVM's struct scalarization pass, which decomposes the struct into separate registers. At `-O0`, the struct is passed on the stack as a contiguous 16-byte block. When the JIT generates a call to a stdlib function compiled at `-O0`, and the JIT itself uses `-O2` conventions, the callee reads the third argument from the wrong stack slot. It observes all-zero bytes.
 
 ### 8.2 The Fix
 
@@ -376,11 +376,11 @@ At `-O2`, the ARM64 backend uses LLVM's struct scalarization pass, which decompo
 jtmb->setCodeGenOptLevel(CodeGenOptLevel::None);
 ```
 
-This single line ensures the JIT's `ConcurrentIRCompiler` generates the same ABI as `stdlib.o`. The fix was identified by observing that 3+ argument stdlib calls (e.g., `(substring str 2 5)`) returned garbage — the first two arguments arrived correctly but the third was zero.
+This single line ensures the JIT's `ConcurrentIRCompiler` generates the same ABI as `stdlib.o`. The fix was identified by observing that 3+ argument stdlib calls (e.g., `(substring str 2 5)`) returned garbage. The first two arguments arrived correctly but the third was zero.
 
 ### 8.3 Generality
 
-The same issue would affect any precompiled object file that passes structs by value. The root constraint is: **the JIT compiler's `CodeGenOptLevel` must exactly match the optimization level used when compiling any `.o` file loaded via `addObjectFile`**.
+The same issue would affect any precompiled object file that passes structs by value. The root constraint is: **the JIT compiler's `CodeGenOptLevel` must exactly match the optimisation level used when compiling any `.o` file loaded via `addObjectFile`**.
 
 ---
 
@@ -546,13 +546,13 @@ eshkol> (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 
 ## 13. See Also
 
-- `lib/repl/repl_jit.h` — `ReplJITContext` class declaration and `LambdaInfo` struct
-- `exe/eshkol-run.cpp` — AOT compiler entry point; `process_requires()` uses `collect_all_submodules()` for precompiled library discovery
-- `lib/backend/llvm_codegen.cpp` — `eshkol_generate_llvm_ir()` entry point (line ~14097), `eshkol_repl_enable()`, `eshkol_repl_register_function()`, `eshkol_extract_module_context_for_jit()`
-- `lib/core/arena_memory.h` — Arena allocator API used by all runtime symbol categories
-- `docs/breakdown/COMPILER_ARCHITECTURE.md` — Full LLVM backend pipeline overview
-- `docs/breakdown/MEMORY_MANAGEMENT.md` — OALR arena model that the shared arena implements
-- `CHANGELOG.md` — v1.1-accelerate section covers JIT `CodeGenOptLevel` fix and stdlib duplicate-symbol fix (`LinkOnceODRLinkage`)
+- `lib/repl/repl_jit.h`: `ReplJITContext` class declaration and `LambdaInfo` struct
+- `exe/eshkol-run.cpp`: AOT compiler entry point; `process_requires()` uses `collect_all_submodules()` for precompiled library discovery
+- `lib/backend/llvm_codegen.cpp`: `eshkol_generate_llvm_ir()` entry point (line ~14097), `eshkol_repl_enable()`, `eshkol_repl_register_function()`, `eshkol_extract_module_context_for_jit()`
+- `lib/core/arena_memory.h`: Arena allocator API used by all runtime symbol categories
+- `docs/breakdown/COMPILER_ARCHITECTURE.md`: Full LLVM backend pipeline overview
+- `docs/breakdown/MEMORY_MANAGEMENT.md`: OALR arena model that the shared arena implements
+- `CHANGELOG.md`: v1.1-accelerate section covers JIT `CodeGenOptLevel` fix and stdlib duplicate-symbol fix (`LinkOnceODRLinkage`)
 
 ---
 
@@ -576,13 +576,13 @@ invocation paid a ~30 s JIT-init + stdlib-load tax. The team needed
 either a persistent `eshkol-server` daemon or a `(persist-runtime!)`
 primitive that would snapshot LLVM ORC state to disk. The latter is
 impractical: LLVM ORC holds relocations, RuntimeDyld symbol tables, and
-materialized object files in process memory with no clean serialization
+materialised object files in process memory with no clean serialisation
 contract. A long-running process is the correct architectural answer.
 
 `exe/eshkol-repl.cpp` §764–851 introduces the `--machine` flag. When
 supplied, it:
 
-- Forces non-interactive mode (no banner, no readline prompt, no color
+- Forces non-interactive mode (no banner, no readline prompt, no colour
   output): `g_interactive = false` (line 803).
 - Implies `--stdlib` (`load_stdlib = true` on line 788), because the
   point of warm-worker mode is to be JIT-warm with stdlib pre-loaded.
@@ -625,7 +625,7 @@ subprocess libraries (Python `subprocess.Popen`, Node.js
 - 5× cold `eshkol-run -r` invocations: 3:59.74 wall (~48 s per form,
   dominated by JIT init each time).
 - 5 forms via a single `eshkol-repl --machine`: 47.35 s wall (~9.5 s
-  amortized; one cold start, five essentially-free forms).
+  amortised; one cold start, five essentially-free forms).
 
 This is ~5× at N=5 and the marginal cost per additional warm form is
 sub-millisecond. For an 80-frame benchmark, this is the difference
@@ -634,7 +634,7 @@ between 64 minutes and ~30 s of overhead.
 **Caveats.**
 
 - `eshkol-repl` evaluates one top-level form per submission (existing
-  behavior: `parse_string` reads the first form and drops the rest).
+  behaviour: `parse_string` reads the first form and drops the rest).
   Clients should send one form per submission unit, or use multi-line
   forms with balanced parens.
 - Sentinels are line-prefix matches, not length-prefixed framing.
@@ -702,12 +702,7 @@ on POSIX. `findStdlibObject()` (§1597–1626) does the same for `stdlib.o`.
 
 ### 14.3 `__eshkol_lib_init__` Explicit Invocation
 
-In AOT-compiled binaries, `main()` calls `__eshkol_lib_init__(arena)` to
-populate every module-local `define` after stdlib link time — e.g.
-`core.data.base64`'s `base64-chars` alphabet, `core.json`'s `JSON_SPACE`,
-`core.testing`'s counters. ORC does not call this Eshkol-level library
-initializer for REPL preloads (it has no equivalent of an Eshkol-defined
-constructor list), so the REPL must invoke it explicitly.
+In AOT-compiled binaries, `main()` calls `__eshkol_lib_init__(arena)` to populate every module-local `define` after stdlib link time, including `core.data.base64`'s `base64-chars` alphabet, `core.json`'s `JSON_SPACE`, and `core.testing`'s counters. ORC does not call this Eshkol-level library initializer for REPL preloads as it has no equivalent of an Eshkol-defined constructor list, so the REPL must invoke it explicitly.
 
 `lib/repl/repl_jit.cpp` §1813–1830:
 
@@ -730,7 +725,7 @@ auto run_stdlib_initializers = [this](const std::string& source_path) {
 Without this invocation, REPL users observed `base64-encode` returning
 all zeros, JSON parsing returning empty objects, and similar
 silent-zero failures: the stdlib functions resolved correctly, but
-their module-local data globals were still zero-initialized.
+their module-local data globals were still zero-initialised.
 
 The same lambda also explicitly invokes
 `__eshkol_init_parallel_workers` (§1837–1843), which the AOT path runs
@@ -776,13 +771,7 @@ variadic entries from stdlib.bc`.
 
 ### 14.5 Module-Level Tagged-Value Globals
 
-The same `registerStdlibSymbols` loop (`repl_jit.cpp` §1756–1786) also
-registers stdlib's top-level data globals — `define`s whose right-hand
-side is a value (not a lambda) and which lower to a `GlobalVariable` of
-type `%eshkol_tagged_value`. Without this registration, references to
-such names from inside a `delay`-generated lambda or any
-free-var-captured closure body fall through to the "Undefined variable"
-path. The check is:
+The same `registerStdlibSymbols` loop (`repl_jit.cpp` §1756–1786) also registers stdlib's top-level data globals. These are `define`s whose right-hand side is a value rather than a lambda. They lower to a `GlobalVariable` of type `%eshkol_tagged_value`. Without this registration, references to such names from inside a `delay`-generated lambda or any free-var-captured closure body fall through to the "Undefined variable" path. The check is:
 
 ```cpp
 llvm::Type* gt = G.getValueType();
@@ -804,17 +793,13 @@ from a downstream user lambda needs to be in the REPL's symbol address
 table so that `lib/backend/llvm_codegen.cpp` §7480 emits an external
 `GlobalVariable` load, not a free-variable capture.
 
-The capture rules in REPL mode therefore are: data globals from stdlib
-are *not* captured as free variables in a user lambda; they are loaded
-directly via an external `GlobalVariable` declaration emitted at codegen
-time, with the address resolved by the JIT's `DynamicLibrarySearchGenerator`
-or by the entry registered via `g_repl_symbol_addresses`.
+The capture rules in REPL mode therefore are that data globals from stdlib are *not* captured as free variables in a user lambda. They are loaded directly via an external `GlobalVariable` declaration emitted at codegen time. The address is resolved by the JIT's `DynamicLibrarySearchGenerator` or by the entry registered via `g_repl_symbol_addresses`.
 
 ### 14.6 ORC Compile-Thread Sizing
 
 `lib/repl/repl_jit.cpp` §492–499 sets the LLJIT's compile thread count.
-v1.1 hardcoded `setNumCompileThreads(1)`, which serialized every IR
-materialization. Profiling on a 24-core M2 Max showed 100% of worker
+v1.1 hardcoded `setNumCompileThreads(1)`, which serialised every IR
+materialisation. Profiling on a 24-core M2 Max showed 100% of worker
 time inside `MaterializationTask::run → CloneFunctionInto`, with eight
 parallel tasks delivering only 1.02× speedup. v1.2 makes the count
 dynamic:
@@ -837,7 +822,7 @@ M2 Max the working set is already several hundred megabytes.
 `ESHKOL_JIT_COMPILE_THREADS` overrides at runtime.
 
 This change reduces ORC compile-thread contention proportionally but
-does not eliminate the per-symbol materialization-lock contention. The
+does not eliminate the per-symbol materialisation-lock contention. The
 real fix for that lives in `parallel_codegen.cpp` §`eshkol_parallel_map`,
 which runs `item[0]` synchronously before submitting the rest of the
 list (the JIT warmup phase documented in PARALLEL_COMPUTING.md

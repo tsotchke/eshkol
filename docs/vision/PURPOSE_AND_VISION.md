@@ -17,13 +17,13 @@
 
 ## Mission Statement
 
-Eshkol delivers a **production-ready programming language** for gradient-based optimisation, neural-network development, and scientific computing. Built on an LLVM-21 compiler with a Scheme front end, Eshkol combines homoiconic syntax with compiler-integrated automatic differentiation, deterministic arena memory, an exact numeric tower (bignum / rational / complex), GPU acceleration (Metal + CUDA + XLA), parallel work-stealing primitives, and a neuro-symbolic stack delivered as compiler builtins. The current release line is **v1.4.0-connection** (2026-12-04); this page's architectural baseline is **v1.2.1-scale**.
+Eshkol delivers a **production-ready programming language** for gradient-based optimisation, neural-network development, and scientific computing. Built on an LLVM-21 compiler with a Scheme front end, Eshkol combines homoiconic syntax with compiler-integrated automatic differentiation, deterministic arena memory, an exact numeric tower (bignum / rational / complex), GPU acceleration (Metal + CUDA + XLA), parallel work-stealing primitives, and a neuro-symbolic stack delivered as compiler builtins. The current release line is **v1.4.0-connection** (2026-12-04). This page's architectural baseline is **v1.2.1-scale**.
 
 ## What Eshkol Actually Is (v1.0 baseline, extended through v1.2.1)
 
 Eshkol is a **compiled Scheme dialect** that excels at:
 
-1. **Gradient-Based Optimization**
+1. **Gradient-Based Optimisation**
    - Forward-mode automatic differentiation (dual numbers)
    - Reverse-mode automatic differentiation (computational graphs)
    - Nested gradients up to 32 levels deep
@@ -57,7 +57,7 @@ Eshkol is a **compiled Scheme dialect** that excels at:
 
 ### 1. Homoiconicity with LLVM Performance
 
-Eshkol preserves the homoiconicity of Scheme's code-as-data property while compiling to native code via LLVM. Every lambda stores its source S-expression in a 40-byte closure structure, enabling runtime introspection without sacrificing execution speed.
+Eshkol preserves the homoiconicity of Scheme's code-as-data property while compiling to native code via LLVM. Every lambda stores its source S-expression in a 40-byte closure structure, which supports runtime introspection without sacrificing execution speed.
 
 **Implementation:**
 ```c
@@ -80,7 +80,7 @@ struct eshkol_closure {
 
 HoTT-inspired bidirectional type checker with optional annotations:
 - **Dynamic typing** for prototyping and exploration
-- **Static annotations** for production code and optimization
+- **Static annotations** for production code and optimisation
 - **Type inference** reduces annotation burden
 - **Warnings, not errors** - gradual refinement path
 
@@ -136,7 +136,7 @@ Escape Analysis Result:
 ### 5. Production Compiler Infrastructure
 
 **LLVM Backend Architecture:**
-- Modular design with 21 specialized codegen modules
+- Modular design with 21 specialised codegen modules
 - TypedValue carries LLVM value + runtime type + HoTT type
 - Global arena shared across all functions
 - REPL mode vs standalone executable modes
@@ -182,7 +182,7 @@ Escape Analysis Result:
 (define x (solve M b 3))
 ```
 
-**3. Gradient-Based Optimization**
+**3. Gradient-Based Optimisation**
 ```scheme
 ; Rosenbrock function minimization
 (define (rosenbrock v)
@@ -221,9 +221,9 @@ See [FUTURE_ROADMAP.md](FUTURE_ROADMAP.md) for:
 
 **LLVM-Native Compilation:**
 - Direct LLVM IR generation (not C transpilation)
-- LLVM optimization passes applied
+- LLVM optimisation passes applied
 - Native code generation for target architecture
-- Comparable performance to hand-optimized C++
+- Comparable performance to hand-optimised C++
 
 **Memory Efficiency:**
 - Arena allocation eliminates GC overhead
@@ -235,7 +235,7 @@ See [FUTURE_ROADMAP.md](FUTURE_ROADMAP.md) for:
 
 **Compile-Time Checks:**
 - Ownership analysis prevents use-after-move
-- Escape analysis optimizes allocation strategy
+- Escape analysis optimises allocation strategy
 - Type checking with inference reduces annotations
 - Module dependency cycle detection
 
@@ -273,7 +273,7 @@ The name "Eshkol" (אֶשְׁכּוֹל) means "cluster" in Hebrew, reflecting t
 
 ### 1. Modular Backend Architecture
 
-21 specialized codegen modules instead of monolithic compiler:
+21 specialised codegen modules instead of monolithic compiler:
 - `TaggedValueCodegen` - Pack/unpack 16-byte values
 - `AutodiffCodegen` - Dual numbers and AD graphs
 - `FunctionCodegen` - Closures with environment
@@ -302,7 +302,7 @@ struct eshkol_tagged_value {
 }
 ```
 
-**Arithmetic dispatch** checks type at runtime, invokes specialized operations:
+**Arithmetic dispatch** checks type at runtime, invokes specialised operations:
 - `int64 + int64` → native add
 - `double + double` → native fadd
 - `dual + dual` → dual arithmetic
@@ -334,8 +334,8 @@ struct eshkol_closure_env {
 Eshkol's v1.0-foundation established the architectural baseline that v1.1-accelerate and v1.2-scale built on; this page was last revised against **v1.2.1-scale**, and the current release is **v1.4.0-connection** (2026-12-04):
 
 **Current State (v1.0-foundation baseline):**
-- Production compiler with comprehensive test suite
-- Automatic differentiation for gradient-based optimization
+- Production compiler with an extensive test suite
+- Automatic differentiation for gradient-based optimisation
 - Neural network training capability
 - Linear algebra and numerical algorithms
 - Interactive REPL with JIT compilation
@@ -355,15 +355,15 @@ Eshkol's v1.0-foundation established the architectural baseline that v1.1-accele
   accelerator device runtime is v1.4.5-accelerate, native-mesh gates through
   v2.0-starlight
 - Performance profiling tools — Planned (AD-aware debugger/profiler, v1.9.1)
-- Expanded standard library — SHIPPED and continuing (1,144 builtins on a
-  1,702-construct canonical surface)
+- Expanded standard library — SHIPPED and continuing (1,144 builtins on an
+  1,840-construct canonical surface)
 
 **Medium-Term Vision (v1.5+):**
 - Advanced type system features (dependent types, linear types) — linear
   `Qubit` shipped in v1.3.4, linear resource handles shipped in
   v1.4.0-connection (`--strict-resources`, ADR-0056), dependent
   types are v1.9.0-types
-- Hardware-specific optimizations — the v1.4.5-accelerate device runtime
+- Hardware-specific optimisations — the v1.4.5-accelerate device runtime
 - Domain-specific embedded languages
 
 See [FUTURE_ROADMAP.md](FUTURE_ROADMAP.md) for detailed development plans.

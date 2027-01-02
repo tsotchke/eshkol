@@ -18,11 +18,11 @@ analytically constructed parameters implement a bounded, arena-backed stack
 machine with an in-state reverse-mode AD tape. This is verified by running
 programs three ways and comparing results:
 
-1. **Reference VM** — C `switch(opcode)` interpreter
-2. **Simulated transformer** — C functions mirroring the weight matrices
-3. **Matrix forward pass** — actual `W @ state + b` matmul
+1. **Reference VM**: C `switch(opcode)` interpreter
+2. **Simulated transformer**: C functions mirroring the weight matrices
+3. **Matrix forward pass**: actual `W @ state + b` matmul
 
-All three produce identical results. The current repository artifact verifies
+All three produce identical results. The current repository artefact verifies
 126/126 inline programs and 123/123 traced programs.
 
 ---
@@ -43,7 +43,7 @@ The VM's bounded runtime state fits in 256 floats:
 | 208-255 | Arena operation transients for cons/list/vector/string/closure/continuation slices |
 
 The arena bank is the important memory model point: stack values hold small
-cell indices, not host pointers. There is no GC heap in the weight artifact.
+cell indices, not host pointers. There is no GC heap in the weight artefact.
 
 ---
 
@@ -60,24 +60,18 @@ cell indices, not host pointers. There is no GC heap in the weight artifact.
 
 ### How OP_ADD Works in Weights
 
-The gate neuron fires when `opcode == 7`. The value neurons compute
-`TOS + SOS` and write the result back. This is pure `W @ state + b` —
-no C code, no branching, just linear algebra.
+The gate neuron fires when `opcode == 7`. The value neurons compute `TOS + SOS` and write the result back. This is pure `W @ state + b` (no C code, no branching, just linear algebra).
 
-82 of 83 canonical opcodes are weight-encoded in the current bounded artifact.
+82 of 83 canonical opcodes are weight-encoded in the current bounded artefact.
 The only external boundary is `OP_NATIVE_CALL`.
 
 ---
 
 ## Two Tiers of Execution
 
-**Tier 1: Weight-encoded opcodes** — arithmetic, comparisons, jumps, stack
-manipulation, bounded arena memory, closures, continuations, type predicates,
-and the verifier-covered reverse-mode AD tape. Computed entirely through matrix
-multiplication.
+**Tier 1: Weight-encoded opcodes** covers arithmetic, comparisons, jumps, stack manipulation, bounded arena memory, closures, continuations, type predicates, and the verifier-covered reverse-mode AD tape. Everything in this tier is computed entirely through matrix multiplication.
 
-**Tier 2: Native dispatch boundary (IDs 300+)** — `OP_NATIVE_CALL` carries a native
-function ID. The transformer detects it and delegates to C:
+**Tier 2: Native dispatch boundary (IDs 300+)** routes through `OP_NATIVE_CALL`, which carries a native function ID. The transformer detects it and delegates to C:
 
 | ID Range | Subsystem |
 |---|---|
@@ -118,19 +112,19 @@ execution of Eshkol programs as neural network inference.
 
 ## Why This Matters
 
-1. **Programs are differentiable** — execution is matrix multiplication, so
-   you can compute gradients of program behavior with respect to the
+1. **Programs are differentiable**: execution is matrix multiplication, so
+   you can compute gradients of program behaviour with respect to the
    weights. This enables learning to improve the interpreter itself.
 
-2. **The interpreter is a neural network** — weight changes create a
+2. **The interpreter is a neural network**: weight changes create a
    different interpreter. One that might execute programs faster or with
-   learned optimizations.
+   learned optimisations.
 
-3. **Bridging discrete and continuous** — bytecode is discrete (integer
+3. **Bridging discrete and continuous**: bytecode is discrete (integer
    opcodes), execution is continuous (float matmul). This is the foundation
    for differentiable programming at the instruction level.
 
-4. **Constructive Turing-completeness proof** — the weight matrices
+4. **Constructive Turing-completeness proof**: the weight matrices
    implement a universal stack machine, proving transformer architectures
    are Turing-complete in a verifiable, constructive way.
 

@@ -1,8 +1,6 @@
 # Tutorial 10: Macros and Metaprogramming
 
-Eshkol supports R7RS hygienic macros via `syntax-rules`. Macros transform
-code at compile time — they let you extend the language's syntax without
-runtime cost.
+Eshkol supports R7RS hygienic macros via `syntax-rules`. Macros transform code at compile time. They let you extend the language's syntax without runtime cost.
 
 ---
 
@@ -110,9 +108,7 @@ other hand, is the caller's code and sees the caller's bindings:
 (display (let ((car cdr)) (twice (length (car '(5 6 7))))))  ;; => 4
 ```
 
-In the second use the caller's `car` is `cdr`, so the operand is
-`(length '(6 7))`, which is `2`; the template's `double` is still the
-top-level procedure.
+In the second use the caller's `car` is `cdr`, so the operand is `(length '(6 7))`, which is `2`. The template's `double` is still the top-level procedure.
 
 Both directions hold for every binding form a template can contain and on
 every engine (JIT, AOT, bytecode VM). See the
@@ -133,9 +129,7 @@ compiler preserves s-expression metadata:
 ;; => (lambda (x) (* x x))
 ```
 
-This is possible because Eshkol stores the s-expression representation
-alongside the compiled code. Functions are data, data is code — the
-Lisp way.
+This is possible because Eshkol stores the s-expression representation alongside the compiled code. Functions are data, data is code: the Lisp way.
 
 ---
 

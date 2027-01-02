@@ -12,7 +12,7 @@ Eshkol provides a structured concurrency model built on a work-stealing thread p
 
 The scheduler uses a Chase-Lev work-stealing deque as described in "Dynamic Circular Work-Stealing Deque" (Chase and Lev, 2005). Each worker thread owns a local deque with LIFO semantics for push and pop operations performed by the owner, and FIFO steal semantics for thief threads. The implementation resides in `inc/eshkol/backend/work_stealing_deque.h`.
 
-The `WorkStealingDeque` class (line 199) maintains three cache-line-aligned atomic fields: `top_`, `bottom_`, and `array_`. The owner pushes items to the bottom and pops from the bottom (LIFO), preserving temporal locality. Thief threads steal from the top (FIFO), consuming the oldest tasks first. When the owner and a thief contend over the last item, the conflict is resolved via a compare-and-swap on `top_` (line 260). This yields O(1) amortized cost per push, pop, and steal.
+The `WorkStealingDeque` class (line 199) maintains three cache-line-aligned atomic fields: `top_`, `bottom_`, and `array_`. The owner pushes items to the bottom and pops from the bottom (LIFO), preserving temporal locality. Thief threads steal from the top (FIFO), consuming the oldest tasks first. When the owner and a thief contend over the last item, the conflict is resolved via a compare-and-swap on `top_` (line 260). This yields O(1) amortised cost per push, pop, and steal.
 
 The underlying `CircularArray` (line 149) uses power-of-two sizing with a bitmask for modular indexing. When the deque is full, the owner grows the array by doubling its capacity (line 180) and retiring the old array for epoch-based reclamation. Initial capacity is 4096 entries (log_initial_size = 12, per line 202).
 
@@ -22,7 +22,7 @@ Safe deque array reclamation uses an epoch manager (`EpochManager`, line 43). Ea
 
 ### 1.3 Thread Pool Sizing
 
-The global thread pool is lazily initialized as a singleton (`thread_pool_global`, line 530 in `thread_pool.cpp`). Thread count defaults to `std::thread::hardware_concurrency()`, with a fallback of 4 if the runtime cannot determine the value. The environment variable `ESHKOL_NUM_THREADS` may override this at pool creation time. Each thread receives a 1 MB local arena by default (`thread_arena_size`, line 49 in `thread_pool.h`).
+The global thread pool is lazily initialised as a singleton (`thread_pool_global`, line 530 in `thread_pool.cpp`). Thread count defaults to `std::thread::hardware_concurrency()`, with a fallback of 4 if the runtime cannot determine the value. The environment variable `ESHKOL_NUM_THREADS` may override this at pool creation time. Each thread receives a 1 MB local arena by default (`thread_arena_size`, line 49 in `thread_pool.h`).
 
 Work-stealing mode is enabled by default. Setting the environment variable `ESHKOL_DISABLE_WORK_STEALING=1` falls back to a legacy shared-queue mode with mutex protection (line 422 in `thread_pool.cpp`).
 
@@ -46,7 +46,7 @@ The global arena is used only for building the final result list after all paral
 
 ### 2.2 Void-Pointer ABI Boundary
 
-A critical design constraint is that tagged values (`{i8, i8, i16, i32, i64}`) must never be passed by value across the C/LLVM boundary. Struct-by-value ABI divergences between optimization levels (documented in MEMORY.md under the REPL 3+ arg stdlib entry) cause silent data corruption on ARM64.
+A critical design constraint is that tagged values (`{i8, i8, i16, i32, i64}`) must never be passed by value across the C/LLVM boundary. Struct-by-value ABI divergences between optimisation levels (documented in MEMORY.md under the REPL 3+ arg stdlib entry) cause silent data corruption on ARM64.
 
 The solution is to decompose task data into `i64` fields in C-side structs (line 121 in `parallel_codegen.cpp`). The LLVM-generated worker functions receive a `void*` to this flat struct, reconstruct tagged values in pure LLVM IR, and call the closure dispatcher entirely within the LLVM domain. The call chain is:
 
@@ -86,7 +86,7 @@ The LLVM codegen path (`parallelMap`, line 1391 in `parallel_llvm_codegen.cpp`) 
 
 Applies a binary function `f` as a left fold: `f(f(f(init, e1), e2), e3)`.
 
-**Implementation.** The C runtime entry point is `eshkol_parallel_fold` (line 367 in `parallel_codegen.cpp`). The fold is sequential -- it walks the list from head to tail, calling `g_call_binary_closure(acc, item, fn)` at each step. The naming "parallel-fold" reflects its membership in the parallel primitives module rather than its execution model. Fold is inherently sequential for non-associative operations.
+**Implementation.** The C runtime entry point is `eshkol_parallel_fold` (line 367 in `parallel_codegen.cpp`). The fold is sequential. It walks the list from head to tail, calling `g_call_binary_closure(acc, item, fn)` at each step. The naming "parallel-fold" reflects its membership in the parallel primitives module rather than its execution model. Fold is inherently sequential for non-associative operations.
 
 The LLVM codegen path (`parallelFold`, line 1550) generates an inline loop with PHI nodes for the current list element and accumulator, calling `__eshkol_call_binary_closure` at each iteration.
 
@@ -166,7 +166,7 @@ Worker threads catch both `std::exception` and unknown exceptions (line 214 in `
 
 ### 6.1 Chunk Sizing
 
-The C runtime submits one task per list element. For large lists, this creates fine-grained tasks that are individually cheap relative to thread pool overhead. The work-stealing deque amortizes this cost: the submitting thread pushes all tasks to its local deque in O(n) total, and idle workers steal in batches. Batch submission via `thread_pool_submit_batch` (line 613 in `thread_pool.cpp`) distributes tasks round-robin across deques for better initial load balance.
+The C runtime submits one task per list element. For large lists, this creates fine-grained tasks that are individually cheap relative to thread pool overhead. The work-stealing deque amortises this cost: the submitting thread pushes all tasks to its local deque in O(n) total, and idle workers steal in batches. Batch submission via `thread_pool_submit_batch` (line 613 in `thread_pool.cpp`) distributes tasks round-robin across deques for better initial load balance.
 
 For small lists (fewer than 4 elements), the sequential path avoids thread pool submission entirely (line 292 in `parallel_codegen.cpp`), calling the LLVM worker function directly.
 
@@ -183,7 +183,7 @@ The thread pool tracks performance counters atomically (line 81 in `thread_pool.
 - `tasks_stolen`: Tasks executed by a different thread via stealing.
 - `steal_attempts`: Total steal operations attempted.
 
-The steal ratio (`tasks_stolen / (local_executions + tasks_stolen)`) indicates load balance quality. A ratio near zero suggests well-distributed work; a high ratio suggests one thread is producing most of the work. Metrics are printed at pool shutdown or on demand via `(thread-pool-stats)`.
+The steal ratio (`tasks_stolen / (local_executions + tasks_stolen)`) indicates load balance quality. A ratio near zero suggests well-distributed work. A high ratio suggests one thread is producing most of the work. Metrics are printed at pool shutdown or on demand via `(thread-pool-stats)`.
 
 ---
 
@@ -212,7 +212,7 @@ Four LLVM worker functions are generated with `LinkOnceODRLinkage`:
 
 ### 7.3 Worker Registration
 
-Workers are registered with the C runtime at module load time via `llvm.global_ctors` (line 1997 in `parallel_llvm_codegen.cpp`). The generated initializer `__eshkol_init_parallel_workers` calls `__eshkol_register_parallel_workers` (line 88 in `parallel_codegen.cpp`) with pointers to all generated functions. This breaks the circular dependency between the C runtime (which needs to call workers) and the LLVM module (which needs to call C runtime functions).
+Workers are registered with the C runtime at module load time via `llvm.global_ctors` (line 1997 in `parallel_llvm_codegen.cpp`). The generated initialiser `__eshkol_init_parallel_workers` calls `__eshkol_register_parallel_workers` (line 88 in `parallel_codegen.cpp`) with pointers to all generated functions. This breaks the circular dependency between the C runtime (which needs to call workers) and the LLVM module (which needs to call C runtime functions).
 
 The registration function stores worker pointers in static globals (`g_parallel_map_worker`, etc., line 60 in `parallel_codegen.cpp`). The C runtime checks `eshkol_parallel_workers_registered()` (line 110) before dispatching, returning an error if workers have not been registered (typically indicating that stdlib was not loaded).
 
@@ -305,7 +305,7 @@ thread_local size_t tls_worker_id = SIZE_MAX;
 thread_local size_t tls_epoch_slot = SIZE_MAX;
 ```
 
-When a worker thread starts in `work_stealing_worker_func` (line 140), it initializes `tls_is_worker_thread = true`, `tls_arena_size = pool->thread_arena_size`, and `tls_worker_id = worker_id`. The arena itself (`tls_arena`) is **not** created at this point -- it is lazily allocated on first use.
+When a worker thread starts in `work_stealing_worker_func` (line 140), it initialises `tls_is_worker_thread = true`, `tls_arena_size = pool->thread_arena_size`, and `tls_worker_id = worker_id`. The arena itself (`tls_arena`) is **not** created at this point. It is lazily allocated on first use.
 
 ### 9.2 Lazy Arena Creation
 
@@ -321,7 +321,7 @@ arena_t* get_thread_local_arena(void) {
 }
 ```
 
-The arena is created via `arena_create()`, **not** `arena_create_threadsafe()`. This is intentional: each thread-local arena is accessed exclusively by its owning thread, so the mutex overhead of `arena_create_threadsafe()` (which wraps `arena_create` and adds a pthread mutex, per line 181 in `arena_memory.cpp`) is unnecessary. Only arenas shared between threads -- such as the global arena `__global_arena`, which is created via `arena_create_threadsafe()` (line 1526 in `arena_memory.cpp`) -- require the thread-safe variant.
+The arena is created via `arena_create()`, **not** `arena_create_threadsafe()`. This is intentional. Each thread-local arena is accessed exclusively by its owning thread, so the mutex overhead of `arena_create_threadsafe()` (which wraps `arena_create` and adds a pthread mutex, per line 181 in `arena_memory.cpp`) is unnecessary. Only arenas shared between threads require the thread-safe variant. These include the global arena `__global_arena`, which is created via `arena_create_threadsafe()` (line 1526 in `arena_memory.cpp`).
 
 A second accessor, `thread_pool_get_thread_arena()` (line 123), guards against non-worker callers by checking `tls_is_worker_thread` and returning `nullptr` if the caller is not a pool worker.
 
@@ -351,7 +351,7 @@ An important distinction: the current parallel primitives (`eshkol_parallel_map`
 
 Workers write their per-element results into a pre-allocated `std::vector<eshkol_tagged_value_t>` (line 275 in `parallel_codegen.cpp`), which is stack-allocated in the calling thread. The result vector slots are filled by workers via pointer (each task's `result_ptr` field), avoiding any arena allocation during the parallel phase. Arena allocation occurs only during the sequential result-assembly phase after all futures have completed.
 
-This means that thread-local arenas are currently available for use by closure bodies executing within workers (if those closures allocate via `get_thread_local_arena()`), but the parallel primitives' own marshaling infrastructure does not depend on them.
+This means that thread-local arenas are currently available for use by closure bodies executing within workers (if those closures allocate via `get_thread_local_arena()`), but the parallel primitives' own marshalling infrastructure does not depend on them.
 
 ---
 
@@ -365,11 +365,11 @@ Lists with fewer than 4 elements bypass the thread pool entirely. This threshold
 - `eshkol_parallel_filter` (line 495 in `parallel_codegen.cpp`): `if (n < 4)`, calls `g_parallel_filter_worker` directly.
 - `eshkol_parallel_execute` (line 625 in `parallel_codegen.cpp`): `if (n == 1)`, calls `g_parallel_execute_worker` directly for single-thunk invocations.
 
-The threshold of 4 reflects the minimum list size at which thread pool submission overhead is amortized. Each task submission involves: allocating an `eshkol_task` and `eshkol_future` (two `new` calls), a deque push (atomic operations on `top_`/`bottom_`), a condition variable notify, and future completion synchronization. For closures that execute in microseconds (e.g., arithmetic), this overhead dominates unless there are enough tasks for work-stealing to amortize it.
+The threshold of 4 reflects the minimum list size at which thread pool submission overhead is amortised. Each task submission involves: allocating an `eshkol_task` and `eshkol_future` (two `new` calls), a deque push (atomic operations on `top_`/`bottom_`), a condition variable notify, and future completion synchronisation. For closures that execute in microseconds (e.g., arithmetic), this overhead dominates unless there are enough tasks for work-stealing to amortise it.
 
 ### 10.2 Task Granularity
 
-The C runtime submits **one task per list element** (line 332 in `parallel_codegen.cpp`). There is no chunk-size partitioning -- each element gets its own future. For large lists, this generates many fine-grained tasks, but the work-stealing deque handles this efficiently: the submitting thread pushes all tasks to a single deque in O(n), and idle workers steal in bulk. Batch submission via `thread_pool_submit_batch` (line 613 in `thread_pool.cpp`) distributes tasks round-robin across deques for better initial load balance.
+The C runtime submits **one task per list element** (line 332 in `parallel_codegen.cpp`). There is no chunk-size partitioning: each element receives its own future. For large lists, this produces many fine-grained tasks, yet the work-stealing deque handles this efficiently. The submitting thread pushes all tasks to a single deque in O(n), and idle workers steal in bulk. Batch submission via `thread_pool_submit_batch` (line 613 in `thread_pool.cpp`) distributes tasks round-robin across deques for better initial load balance.
 
 ### 10.3 Sequential Fallback for Fold
 
@@ -377,7 +377,7 @@ The C runtime submits **one task per list element** (line 332 in `parallel_codeg
 
 ### 10.4 Thread Count Tuning
 
-The environment variable `ESHKOL_NUM_THREADS` overrides the thread count at pool creation time. The pool's default thread count is `std::thread::hardware_concurrency()` (line 406 in `thread_pool.cpp`), with a fallback of 4 if the runtime cannot detect CPU count (line 408). The environment variable is checked indirectly -- the default config sets `num_threads = 0`, which triggers auto-detection. Users can also disable work-stealing entirely via `ESHKOL_DISABLE_WORK_STEALING=1` (line 422), which falls back to the legacy shared-queue mode with mutex protection.
+The environment variable `ESHKOL_NUM_THREADS` overrides the thread count at pool creation time. The pool's default thread count is `std::thread::hardware_concurrency()` (line 406 in `thread_pool.cpp`), with a fallback of 4 if the runtime cannot detect CPU count (line 408). The environment variable is checked indirectly (the default config sets `num_threads = 0`, which triggers auto-detection). Users can also disable work-stealing entirely via `ESHKOL_DISABLE_WORK_STEALING=1` (line 422), which falls back to the legacy shared-queue mode with mutex protection.
 
 ---
 
@@ -415,13 +415,13 @@ if (task->future) {
 }
 ```
 
-When a task throws, `result` is `nullptr`, so `future->result` is set to `nullptr`. The calling thread's `future_get()` (line 752) unblocks and returns `nullptr`. For `eshkol_parallel_map`, this manifests as a `ESHKOL_VALUE_NULL` element in the result list (since the result slot was pre-initialized to null at line 277 in `parallel_codegen.cpp`).
+When a task throws, `result` is `nullptr`, so `future->result` is set to `nullptr`. The calling thread's `future_get()` (line 752) unblocks and returns `nullptr`. For `eshkol_parallel_map`, this manifests as a `ESHKOL_VALUE_NULL` element in the result list (since the result slot was pre-initialised to null at line 277 in `parallel_codegen.cpp`).
 
 There is no mechanism to propagate the original exception object to the caller. The exception is consumed within the worker thread. The caller sees a null result but no exception type or message.
 
 ### 11.3 Pending Task Behavior
 
-A task failure does not cancel or abort other pending tasks. The thread pool continues executing remaining tasks in its deques. Each task is independent -- there is no task graph or dependency tracking. In `eshkol_parallel_map`, all futures are waited on sequentially regardless of individual failures (lines 340--345 in `parallel_codegen.cpp`).
+A task failure does not cancel or abort other pending tasks. The thread pool continues executing remaining tasks in its deques. Each task is independent. There is no task graph or dependency tracking. In `eshkol_parallel_map`, all futures are waited on sequentially regardless of individual failures (lines 340--345 in `parallel_codegen.cpp`).
 
 ### 11.4 Future Synchronization
 
@@ -502,7 +502,7 @@ When a closure passed to `parallel-map` contains a `gradient` call, each worker 
 
 ### 12.3 The `__ad_mode_active` Global Flag Issue
 
-The tape stack is thread-local, but two critical AD state variables are **not** thread-local -- they are plain global variables in `lib/core/runtime_autodiff.cpp` (lines 26, 30):
+The tape stack is thread-local, but two critical AD state variables are **not** thread-local. They are plain global variables in `lib/core/runtime_autodiff.cpp` (lines 26, 30):
 
 ```c
 ad_tape_t* __current_ad_tape = nullptr;   // line 37
@@ -519,7 +519,7 @@ In the LLVM codegen layer, `__ad_mode_active` is accessed as a global variable v
 
 1. **Spurious tape recording**: A worker not in AD mode may see `__ad_mode_active == true` from another worker's gradient context, causing it to record operations to a potentially null or stale `__current_ad_tape`.
 2. **Missed tape recording**: A worker in AD mode may see `__ad_mode_active == false` from another worker's exit, causing it to skip recording operations.
-3. **Practical mitigation**: The tape stack (`__ad_tape_stack`, `__ad_tape_depth`) is thread-local and correctly isolates tape data. The flag issue primarily affects whether arithmetic operations attempt to create AD nodes. For correct parallel autodiff, each worker should be independently in AD mode with its own tape -- which the tape stack supports, but the global flag does not.
+3. **Practical mitigation**: The tape stack (`__ad_tape_stack`, `__ad_tape_depth`) is thread-local and correctly isolates tape data. The flag issue primarily affects whether arithmetic operations attempt to create AD nodes. For correct parallel autodiff, each worker should be independently in AD mode with its own tape. The tape stack supports this, but the global flag does not.
 
 For production use, parallel autodiff is safe when gradient computations are confined to closures that manage their own tape push/pop lifecycle (which the `gradient` operator does), and where the `__ad_mode_active` flag race does not cause null pointer dereferences (the codegen checks `__current_ad_tape` before recording). The comment at line 36 in `arena_memory.cpp` acknowledges this: "For parallel-map with AD, the codegen should use per-task tape allocation."
 
@@ -557,25 +557,9 @@ project memory and confirmed against current source, was:
    environment flag. The fallback was a sequential inlined loop
    (`parallelMapSequentialInline`, line 1527), so `parallel-map` was
    functionally indistinguishable from `map`.
-2. When `ESHKOL_PARALLEL_ENABLE=1` was set, AOT workers crashed with `+:
-   operand is not a number, vector, or tensor`. Profiler traces on a 24-core
-   M2 Max showed 100% of worker time inside
-   `llvm::orc::MaterializationTask::run` — superficially indicating ORC
-   compile contention, but actually a symptom of the next layer.
+2. When `ESHKOL_PARALLEL_ENABLE=1` was set, AOT workers crashed with `+: operand is not a number, vector, or tensor`. Profiler traces on a 24-core M2 Max showed 100% of worker time inside `llvm::orc::MaterializationTask::run`, superficially indicating ORC compile contention, but actually a symptom of the next layer.
 
-The root cause was at the C/LLVM task-boundary in `parallel_codegen.cpp`
-§`eshkol_parallel_map_task` and the matching reconstruction in
-`parallel_llvm_codegen.cpp` §`generateMapWorker`. The C-side struct decomposes
-each tagged value into i64 fields, so no aggregate crosses the C/LLVM
-boundary. The old code packed only the `type` byte (low 8 bits of `item_type
-i64`) and the worker reconstructed the tagged value with `flags = 0`
-hardcoded. For an integer item like `'(1 2 3 4 5)`, that produced
-`{type=INT64, flags=0}` at the worker — losing `ESHKOL_VALUE_EXACT_FLAG =
-0x10` which the arithmetic-dispatch path checks to decide INT64-fast versus
-bignum-or-double-fallback. With `flags=0`, arithmetic on the worker mis-dispatched
-into the bignum path, which then triggered ORC materialization of bignum
-runtime helpers and aborted when the supposed bignum pointer was actually a
-small immediate integer.
+The root cause sat at the C/LLVM task-boundary in `parallel_codegen.cpp` §`eshkol_parallel_map_task` and the matching reconstruction in `parallel_llvm_codegen.cpp` §`generateMapWorker`. The C-side struct decomposes each tagged value into i64 fields, so no aggregate crosses the C/LLVM boundary. The old code packed only the `type` byte (low 8 bits of `item_type i64`) and the worker reconstructed the tagged value with `flags = 0` hardcoded. For an integer item like `'(1 2 3 4 5)`, that produced `{type=INT64, flags=0}` at the worker, losing `ESHKOL_VALUE_EXACT_FLAG = 0x10` which the arithmetic-dispatch path checks to decide INT64-fast versus bignum-or-double-fallback. With `flags=0`, arithmetic on the worker mis-dispatched into the bignum path, which then triggered ORC materialisation of bignum runtime helpers and aborted when the supposed bignum pointer was actually a small immediate integer.
 
 The correction repacks both bytes into `item_type i64`:
 
@@ -637,23 +621,21 @@ workload (busy-work loop, 5M iterations per element):
 | JIT (post-repack)     | (baseline)    | (baseline/4–9)  | 4–9×  |
 | OS-blocking sleep     | 2435 ms       | 306 ms      | 8.0×    |
 
-(Master commits: `ba9b568` is the flags-byte packing correction plus the default
-flip; `59ebbea` is the analysis update confirming JIT also delivers real
-parallelism.)
+(Master commits: `ba9b568` is the flags-byte packing correction plus the default flip, and `59ebbea` is the analysis update confirming JIT also delivers real parallelism.)
 
 ### 13.2 JIT Warmup Phase
 
-The JIT path remained sensitive to ORC's single-thread materialization lock
+The JIT path remained sensitive to ORC's single-thread materialisation lock
 even after the flags-byte repacking, because the first time a closure body or any
-transitively-referenced stdlib helper is invoked, ORC must materialize it
+transitively-referenced stdlib helper is invoked, ORC must materialise it
 under a lock. If N tasks are submitted simultaneously, all N race for that
 lock, dominating runtime.
 
 `eshkol_parallel_map` (`parallel_codegen.cpp` §521–527) therefore runs
 `item[0]` synchronously on the calling thread before submitting `item[1..n]`
-to the pool. This forces materialization of the closure body and its
+to the pool. This forces materialisation of the closure body and its
 transitive symbol set on a single thread, after which workers run
-pre-materialized native code with no JIT involvement:
+pre-materialised native code with no JIT involvement:
 
 ```cpp
 bool do_warmup = !getenv("ESHKOL_PARALLEL_NO_WARMUP");
@@ -677,7 +659,7 @@ its own `LLVMContext` plus a cloned module).
 ### 13.3 Per-Thread Arenas as the Default
 
 The `arena_create_thread_local` API documented in §9 is the v1.2 form. Worker
-threads now eagerly initialize all thread-local runtime state at startup,
+threads now eagerly initialise all thread-local runtime state at startup,
 not lazily on first use. `work_stealing_worker_func` in
 `thread_pool.cpp` §203–204 calls `eshkol_thread_init_worker(pool->thread_arena_size)`
 which touches every thread-local slot:
@@ -689,20 +671,14 @@ which touches every thread-local slot:
 - the double-backward AD storage slots.
 
 This eliminates a class of "silent zero" hazards where a JIT-emitted load of
-a TLS slot ran before the slot had been materialized by the OS thread-startup
+a TLS slot ran before the slot had been materialised by the OS thread-startup
 sequence (macOS Mach-O `__tlv_*` wrappers, POSIX lazy-init). For details on
 the arena lifecycle and the merge-on-join protocol, see
 MEMORY_MANAGEMENT.md §`Per-Thread Arena Lifecycle`.
 
 ### 13.4 v1.2.1: External-Task-Submission Safety
 
-The Chase-Lev deque is single-owner for `push` and `pop` operations — only
-the owning worker thread may modify its bottom-end. The original v1.2 thread
-pool submission code (`thread_pool.cpp` §`thread_pool_submit`, in its original form)
-allowed any thread that happened to have a worker `tls_worker_id` set to
-push directly into the corresponding worker's deque, even if that
-`tls_worker_id` belonged to a different pool, or if the current thread had
-since been reused by the OS for unrelated work.
+The Chase-Lev deque is single-owner for `push` and `pop` operations. Only the owning worker thread may modify its bottom-end. The original v1.2 thread pool submission code (`thread_pool.cpp` §`thread_pool_submit`, in its original form) allowed any thread that happened to have a worker `tls_worker_id` set to push directly into the corresponding worker's deque. This occurred even if that `tls_worker_id` belonged to a different pool, or if the current thread had since been reused by the OS for unrelated work.
 
 Two correctness gaps emerged:
 
@@ -754,7 +730,7 @@ if (!task) {
 }
 ```
 
-The shared queue's `max_queue_size` is now honored on the external path
+The shared queue's `max_queue_size` is now honoured on the external path
 (was previously a no-op when `use_work_stealing` was true). The legacy
 queue is also drained on pool shutdown regardless of the work-stealing
 mode (the destructor no longer wraps the drain in an `else` branch).
@@ -785,15 +761,11 @@ then dispatches to `eshkol_lazy_future_join_async` (§283–305) which
 the lazy_future's stored slot. Subsequent `force` calls return the cached
 result immediately.
 
-The async path can be disabled per-call if the user wants strict lazy
-semantics; the shadow struct layout in `parallel_codegen.cpp` lines 238–252
-mirrors `eshkol_lazy_future` in `thread_pool.cpp` and depends on field
-offsets staying in sync between the two files. A static_assert would be
-appropriate but is currently a comment-only contract.
+The async path can be disabled per-call if the user wants strict lazy semantics. The shadow struct layout in `parallel_codegen.cpp` lines 238 to 252 mirrors `eshkol_lazy_future` in `thread_pool.cpp` and depends on field offsets staying in sync between the two files. A static_assert would be appropriate but is currently a comment-only contract.
 
 ### 13.7 What Still Limits Parallel Speedup
 
-- **Result marshaling**: `vector_to_list` runs sequentially on the main
+- **Result marshalling**: `vector_to_list` runs sequentially on the main
   thread after all workers complete (`parallel_codegen.cpp` §347). For very
   large result lists this becomes Amdahl-bounded. A future change could move
   cons-cell allocation into workers (each writing into its own thread-local
@@ -812,11 +784,4 @@ appropriate but is currently a comment-only contract.
 
 ## 14. What Landed in v1.4.0-connection
 
-v1.4.0-connection extends the shared-memory model documented above with
-**collective parallel operations**: deterministic native socket collectives
-(`lib/core/collectives.c`) layered on the v1.4.0 linear networking stack, so
-cooperating Eshkol processes can exchange and reduce tensor data across
-process and host boundaries with the same determinism guarantees the
-work-stealing pool provides within one process. Accelerator-resident
-execution of these collectives is scheduled for v1.4.5-accelerate; see the
-repo-root [`ROADMAP.md`](../../ROADMAP.md).
+v1.4.0-connection extends the shared-memory model documented above with **collective parallel operations**: deterministic native socket collectives (`lib/core/collectives.c`) layered on the v1.4.0 linear networking stack. Cooperating Eshkol processes can then exchange and reduce tensor data across process and host boundaries with the same determinism guarantees the work-stealing pool provides within one process. Accelerator-resident execution of these collectives is scheduled for v1.4.5-accelerate. See the repo-root [`ROADMAP.md`](../../ROADMAP.md).

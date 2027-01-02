@@ -239,5 +239,5 @@ Actual performance depends on the specific chip, memory bandwidth, thermal state
 
 - [GPU Acceleration](GPU_ACCELERATION.md) -- Metal SF64, CUDA, dispatch cost model
 - [Machine Learning](MACHINE_LEARNING.md) -- Activation functions, convolution, training
-- [Runtime Configuration](RUNTIME_CONFIGURATION.md) -- GPU thresholds, optimization levels
+- [Runtime Configuration](RUNTIME_CONFIGURATION.md) -- GPU thresholds, optimisation levels
 - [XLA Backend](XLA_BACKEND.md) -- Tensor runtime operations

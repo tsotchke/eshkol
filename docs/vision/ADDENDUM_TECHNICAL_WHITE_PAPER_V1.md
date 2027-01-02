@@ -2,7 +2,7 @@
 
 **A Production Compiler with Integrated Automatic Differentiation**
 
-This document provides a detailed technical analysis of the Eshkol compiler as it stood in the v1.2.1-scale production release, building on the architectural baseline established in v1.0-foundation; the current release is v1.4.0-connection (2026-12-04, see the status note below). It describes the actual production compiler, not aspirational features. For the broader vision, see [TECHNICAL_WHITE_PAPER.md](TECHNICAL_WHITE_PAPER.md).
+This document gives a close technical look at the Eshkol compiler as it stood in the v1.2.1-scale production release, which builds on the architectural baseline set in v1.0-foundation. The current release is v1.4.0-connection (2026-12-04, see the status note below). It describes the actual production compiler, not features that are still planned. For the broader vision, see [TECHNICAL_WHITE_PAPER.md](TECHNICAL_WHITE_PAPER.md).
 
 > **Status at v1.4.0-connection (2026-12-04).** This deep dive was written against
 > v1.2.1-scale. Its structures were re-read against `inc/eshkol/eshkol.h`,
@@ -23,7 +23,7 @@ This document provides a detailed technical analysis of the Eshkol compiler as i
 
 ## Abstract
 
-Eshkol is a production-ready Scheme dialect compiler built on LLVM 21 infrastructure, featuring compiler-integrated automatic differentiation, deterministic arena memory management, and a HoTT-inspired gradual type system. The v1.0-foundation baseline established the modular LLVM backend, the tagged-value runtime, the AD implementation with nested-gradient support, and the ownership-aware lexical-region (OALR) memory model; v1.1-accelerate added GPU dispatch and work-stealing parallelism, and v1.2-scale (closed out as v1.2.1-scale) added the exact-numeric tower, the native agent FFI surface, and the v1.2.1 hardening pass. This paper examines that implementation architecture, focusing on how the compiler combines Scheme's homoiconicity with native-code performance while maintaining deterministic memory behaviour suitable for real-time applications.
+Eshkol is a production-ready Scheme dialect compiler built on LLVM 21 infrastructure, with compiler-integrated automatic differentiation, deterministic arena memory management, and a HoTT-inspired gradual type system. The v1.0-foundation baseline established the modular LLVM backend, the tagged-value runtime, the AD implementation with nested-gradient support, and the ownership-aware lexical-region (OALR) memory model. v1.1-accelerate added GPU dispatch and work-stealing parallelism, and v1.2-scale (closed out as v1.2.1-scale) added the exact-numeric tower, the native agent FFI surface, and the v1.2.1 hardening pass. This paper examines that architecture, focusing on how the compiler combines Scheme's homoiconicity with native-code performance while maintaining deterministic memory behaviour suitable for real-time applications.
 
 ## 1. Compiler Architecture
 
@@ -190,8 +190,8 @@ struct ModuleNode {
 ```
 
 **Cycle Detection:**
-- Depth-first search with coloring
-- VISITING color detects cycles
+- Depth-first search with colouring
+- VISITING colour detects cycles
 - Reports complete dependency chain on error
 
 **Symbol Visibility:**
@@ -211,7 +211,7 @@ struct ModuleNode {
 
 **File:** `lib/backend/llvm_codegen.cpp`
 
-The backend is organized into specialized modules rather than monolithic generation — 21 when this deep dive was written, 39 `*codegen*.cpp` modules at v1.3.6 (`find lib -iname '*codegen*.cpp'`). The principal ones:
+The backend is organised into specialised modules rather than monolithic generation, with 21 when this deep dive was written and 39 `*codegen*.cpp` modules at v1.3.6 (`find lib -iname '*codegen*.cpp'`). The principal ones:
 
 ```cpp
 class EshkolLLVMCodeGen {
@@ -242,7 +242,7 @@ class EshkolLLVMCodeGen {
 - Clear separation of concerns
 - Independent module development
 - Easier testing and debugging
-- Modular optimization passes
+- Modular optimisation passes
 
 ### 2.2 Tagged Value System
 
@@ -549,12 +549,7 @@ ad_tape_t* __ad_tape_stack[MAX_TAPE_DEPTH];
 uint64_t __ad_tape_depth = 0;
 ```
 
-In the current source the constant is `ESHKOL_ARENA_MAX_TAPE_DEPTH` (32) and
-both the stack and its depth are `thread_local`
-(`lib/core/arena_memory.h`, `lib/core/runtime_autodiff.cpp`), so parallel
-workers keep isolated tapes. Each tape now also records its dedicated arena
-(`owner_arena`, `parent_arena`) and whether a reverse pass is reading it
-(`backward_active`).
+The current source defines `ESHKOL_ARENA_MAX_TAPE_DEPTH` (32) and declares both the stack and its depth as `thread_local` (`lib/core/arena_memory.h`, `lib/core/runtime_autodiff.cpp`), which lets parallel workers keep isolated tapes. Each tape also records its dedicated arena (`owner_arena`, `parent_arena`) and whether a reverse pass is reading it (`backward_active`).
 
 **Push/Pop Operations:**
 ```cpp
@@ -1222,13 +1217,13 @@ arena_t* __repl_shared_arena;  // Shared across evaluations
 
 **Polymorphic Arithmetic:**
 - Runtime type check (1 compare)
-- Branch to specialized implementation
-- Each path fully optimized
+- Branch to specialised implementation
+- Each path fully optimised
 
 **Monomorphic Fast Paths:**
-- Compiler recognizes constant types
+- Compiler recognises constant types
 - Generates direct calls (no dispatch)
-- LLVM optimizes away branches
+- LLVM optimises away branches
 
 ## 11. Module Compilation Modes
 
@@ -1336,7 +1331,7 @@ quantum_noise(x)        // Quantum uncertainty simulation
 
 **Use Case:**
 - High-quality random numbers for Monte Carlo methods
-- Stochastic optimization
+- Stochastic optimisation
 - Random sampling in scientific computing
 - **Not for:** Quantum algorithms, qubits, quantum gates
 
@@ -1379,7 +1374,7 @@ quantum_noise(x)        // Quantum uncertainty simulation
 - List operations (60+ functions)
 - String utilities (30+ functions)
 - Functional programming (compose, curry, flip)
-- JSON parsing/serialization
+- JSON parsing/serialisation
 - CSV parsing/generation
 - Base64 encoding/decoding
 - Math library (linear algebra, integration, root finding, statistics)
@@ -1398,7 +1393,7 @@ quantum_noise(x)        // Quantum uncertainty simulation
 - Quantum computing
 - JIT in standalone mode
 - Symbolic mathematics beyond basic differentiation
-- Built-in visualization
+- Built-in visualisation
 - Profiling tools
 - Debugger integration
 
@@ -1406,10 +1401,10 @@ quantum_noise(x)        // Quantum uncertainty simulation
 
 Eshkol is a production compiler combining Scheme semantics, LLVM-21 native performance, compiler-integrated automatic differentiation, and deterministic arena memory management. The modular backend architecture, the AD system with nested-gradient support, and the OALR memory model — all baselined in v1.0-foundation and extended through v1.2.1-scale — provide a working foundation for scientific computing and machine-learning workloads.
 
-The architectural choices that drive Eshkol's properties — the integrated AD system operating at compiler, runtime, and IR levels simultaneously, and the ownership-aware lexical region memory model — address long-standing challenges in language implementation: differentiation as a first-class language feature rather than a framework boundary, and predictable memory release without a garbage-collection pause.
+The choices that shape Eshkol's properties, such as the integrated AD system operating at compiler, runtime, and IR levels at once and the ownership-aware lexical region memory model, address long-standing challenges in how a language is built. These include differentiation as a first-class language feature rather than a framework boundary, and predictable memory release without a garbage-collection pause.
 
-The v1.0-foundation baseline (gradient-based optimisation, neural-network fundamentals, numerical computing) established the architectural patterns. v1.1-accelerate added GPU dispatch (Metal + CUDA + XLA) and work-stealing parallelism. v1.2-scale added the exact-numeric tower (bignum + rational + complex), the native agent FFI surface (HTTP / SQLite / subprocess / fs-watch), and production-grade model serialisation; v1.2.1 closed out the release with stdlib `LinkOnceODR` linkage, parser line tracking, closure capture in `dynamic-wind` / `call-cc` / `guard`, TCO context preservation, and the agent-FFI link wiring.
+The v1.0-foundation baseline (gradient-based optimisation, neural-network fundamentals, numerical computing) established the architectural patterns. v1.1-accelerate added GPU dispatch (Metal + CUDA + XLA) and work-stealing parallelism. v1.2-scale added the exact-numeric tower (bignum + rational + complex), the native agent FFI surface (HTTP / SQLite / subprocess / fs-watch), and production-grade model serialisation. v1.2.1 closed out the release with stdlib `LinkOnceODR` linkage, parser line tracking, closure capture in `dynamic-wind` / `call-cc` / `guard`, TCO context preservation, and the agent-FFI link wiring.
 
 ---
 
-*This document describes the compiler implementation as it exists in the v1.2.1-scale production codebase, organised around the architectural baseline established in v1.0-foundation. For aspirational features and the long-term vision, see [TECHNICAL_WHITE_PAPER.md](TECHNICAL_WHITE_PAPER.md) and [FUTURE_ROADMAP.md](FUTURE_ROADMAP.md).*
+*This document describes how the compiler is built as it stands in the v1.2.1-scale production codebase, organised around the architectural baseline that was set in v1.0-foundation. For features that are planned ahead and the long-term vision, see [TECHNICAL_WHITE_PAPER.md](TECHNICAL_WHITE_PAPER.md) and [FUTURE_ROADMAP.md](FUTURE_ROADMAP.md).*

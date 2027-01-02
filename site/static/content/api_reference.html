@@ -67,7 +67,7 @@
 <p><strong>Type</strong>: Function expression<br />
 <strong>Returns</strong>: Closure (40-byte structure with captures and S-expression for homoiconicity)<br />
 <strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>codegenLambda()</code></a> <strong>Closure Structure</strong>: <code>{func_ptr(8), env(8), sexpr_ptr(8), return_type(1), arity(1), flags(1)}</code></p>
-<p><strong>Advanced Features</strong>: - <strong>Mutable Captures</strong>: Captured variables support <code>set!</code> with pointer-passing semantics - <strong>Nested Closures</strong>: Supports arbitrary-depth closure nesting with correct scoping - <strong>TCO Support</strong>: Tail-recursive lambdas optimize to loops (when used with <code>letrec</code>) - <strong>Homoiconic Display</strong>: Lambdas preserve source code structure for metaprogramming</p>
+<p><strong>Advanced Features</strong>: - <strong>Mutable Captures</strong>: Captured variables support <code>set!</code> with pointer-passing semantics - <strong>Nested Closures</strong>: Supports arbitrary-depth closure nesting with correct scoping - <strong>TCO Support</strong>: Tail-recursive lambdas optimise to loops (when used with <code>letrec</code>) - <strong>Homoiconic Display</strong>: Lambdas preserve source code structure for metaprogramming</p>
 <hr />
 <h4 id="let-let-letrec"><code>let</code>, <code>let*</code>, <code>letrec</code></h4>
 <p><strong>Syntax</strong>: - <code>(let ((var val)...) body)</code> - <code>(let* ((var val)...) body)</code> - Sequential bindings - <code>(letrec ((var val)...) body)</code> - Recursive bindings - <code>(let name ((var val)...) body)</code> - Named let (iteration)</p>
@@ -262,7 +262,7 @@
 <h3 id="memory-management-oalr">Memory Management (OALR)</h3>
 <h4 id="with-region"><code>with-region</code></h4>
 <p><strong>Syntax</strong>: <code>(with-region [name size-hint] body...)</code></p>
-<p>Creates a lexical memory region. The region’s arena is automatically freed after body execution and the body result survives — on the native engine by being deep-copied out into the parent arena, on the bytecode VM by being found reachable and promoted out of the swept set. Both engines reclaim; the VM’s Stage-1 evacuator sweeps at arena-block granularity, so an escaping value with an out-of-line payload retains a little more there. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/runtime/memory-model.md#which-engine-reclaims" target="_blank" rel="noopener noreferrer">memory model: which engine reclaims</a>.</p>
+<p>Creates a lexical memory region. The region’s arena is automatically freed after body execution and the body result survives. On the native engine this happens by being deep-copied out into the parent arena, and on the bytecode VM by being found reachable and promoted out of the swept set. Both engines reclaim memory. The VM’s Stage-1 evacuator sweeps at arena-block granularity, so an escaping value with an out-of-line payload retains a little more there. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/runtime/memory-model.md#which-engine-reclaims" target="_blank" rel="noopener noreferrer">memory model: which engine reclaims</a>.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(with-region
   (let ((big-data (make-vector 1000000 0)))
@@ -303,7 +303,7 @@
 <h4 id="diff"><code>diff</code></h4>
 <p><strong>Syntax</strong>: <code>(diff expr var)</code></p>
 <p>Symbolic differentiation at compile time. Returns S-expression of derivative formula.</p>
-<p><code>diff</code> takes its expression and variable <strong>unquoted</strong> — it is a special form the parser recognises, not a procedure applied to data. A quoted argument raises a diagnostic naming the correct spelling rather than answering.</p>
+<p><code>diff</code> takes its expression and variable <strong>unquoted</strong>, since it is a special form the parser recognises, not a procedure applied to data. A quoted argument raises a diagnostic naming the correct spelling rather than answering.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(diff (* x x) x)                ; =&gt; (* 2 x)
 (diff (sin (* 2 x)) x)          ; =&gt; (* (cos (* 2 x)) 2)
@@ -360,7 +360,7 @@
 <h4 id="native-squared-geodesic-distance-bridge">Native squared geodesic-distance bridge</h4>
 <p>The native bridge provides <code>ad_squared_distance</code> and <code>ad_product_squared_distance</code> for callers that already own native AD point tensors. They record <code>AD_NODE_SQUARED_DISTANCE</code>, a scalar-valued tensor-payload node, and the reverse sweep evaluates the log-map form directly:</p>
 <pre><code>grad_x d²(x,y) = -2 log_x(y)</code></pre>
-<p>The primitive covers Euclidean, Poincare-ball hyperbolic, spherical, and factorwise product manifolds. At <code>x == y</code>, its value and gradients are exactly zero; it does not inherit ordinary geodesic distance’s cone-point refusal. The curvature argument is signed sectional curvature (<code>K &lt; 0</code> hyperbolic, <code>K = 0</code> Euclidean, <code>K &gt; 0</code> spherical), and its sign must agree with <code>form</code>. Spherical inputs must already lie on the required sphere; the bridge refuses off-manifold points rather than projecting them. Valid near-boundary Poincare pairs use the shared stable core rather than an intermediate <code>t == 1</code> test. The spherical antipode is still rejected because it is the genuine cut locus. This is a native-only C bridge, not a Scheme builtin or VM opcode. Its backward is registered in <code>inc/eshkol/ad_node_registry.def</code> and covered by the 48-check <code>squared_distance_gradcheck</code> gate.</p>
+<p>The primitive covers Euclidean, Poincare-ball hyperbolic, spherical, and factorwise product manifolds. At <code>x == y</code>, its value and gradients are exactly zero and it does not inherit ordinary geodesic distance’s cone-point refusal. The curvature argument is signed sectional curvature (<code>K &lt; 0</code> hyperbolic, <code>K = 0</code> Euclidean, <code>K &gt; 0</code> spherical), and its sign must agree with <code>form</code>. Spherical inputs must already lie on the required sphere. The bridge refuses off-manifold points rather than projecting them. Valid near-boundary Poincare pairs use the shared stable core rather than an intermediate <code>t == 1</code> test. The spherical antipode is still rejected because it is the genuine cut locus. This is a native-only C bridge, not a Scheme builtin or VM opcode. Its backward is registered in <code>inc/eshkol/ad_node_registry.def</code> and covered by the 48-check <code>squared_distance_gradcheck</code> gate.</p>
 <hr />
 <h4 id="jacobian"><code>jacobian</code></h4>
 <p><strong>Syntax</strong>: <code>(jacobian f point)</code></p>
@@ -393,7 +393,7 @@
 <hr />
 <h4 id="stop-gradient"><code>stop-gradient</code></h4>
 <p><strong>Syntax:</strong> <code>(stop-gradient x)</code> → the value of <code>x</code></p>
-<p>Returns <code>x</code> with every derivative carrier removed, so every enclosing <code>derivative</code>, <code>derivative-n</code>, <code>taylor</code>, <code>gradient</code> or <code>jacobian</code> pass treats the result as a constant. A non-carrier is returned unchanged; an exact primal stays exact. The straight-through identity <code>(+ s (stop-gradient (- h s)))</code> has the value <code>h</code> and the derivative of <code>s</code>.</p>
+<p>Returns <code>x</code> with every derivative carrier removed, so every enclosing <code>derivative</code>, <code>derivative-n</code>, <code>taylor</code>, <code>gradient</code> or <code>jacobian</code> pass treats the result as a constant. A non-carrier is returned unchanged, and an exact primal stays exact. The straight-through identity <code>(+ s (stop-gradient (- h s)))</code> has the value <code>h</code> and the derivative of <code>s</code>.</p>
 <pre class="scheme"><code>(derivative (lambda (x) (* x (stop-gradient x))) 3.0)   ; =&gt; 3.0
 (derivative (lambda (x) (* x (stop-gradient x))) 1/3)   ; =&gt; 1/3</code></pre>
 <p><strong>Implementation:</strong> <code>eshkol_stop_gradient_tagged</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/runtime_taylor.c" target="_blank" rel="noopener noreferrer">lib/core/runtime_taylor.c</a>; VM native id 2252. Design: <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0049-neuro-symbolic-bridge.md" target="_blank" rel="noopener noreferrer">ADR-0049</a>.</p>
@@ -420,7 +420,7 @@
 <strong>Input</strong>: Vector field <code>F: ℝ³ → ℝ³</code>, point <code>x: ℝ³</code><br />
 <strong>Output</strong>: Vector <code>(∂F₃/∂y - ∂F₂/∂z, ∂F₁/∂z - ∂F₃/∂x, ∂F₂/∂x - ∂F₁/∂y)</code><br />
 <strong>Physics</strong>: Measures “rotation” of field<br />
-<strong>Generalization</strong>: Works for n≥2 (differential 2-forms)<br />
+<strong>Generalisation</strong>: Works for n≥2 (differential 2-forms)<br />
 <strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>codegenCurl()</code></a></p>
 <hr />
 <h4 id="laplacian"><code>laplacian</code></h4>
@@ -561,7 +561,7 @@
 <p>Writes a tensor checkpoint to disk.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(tensor-save &quot;/tmp/tensor.em&quot; #(1 2 3))  ; =&gt; #t</code></pre>
-<p><strong>Type</strong>: Serialization<br />
+<p><strong>Type</strong>: Serialisation<br />
 <strong>Returns</strong>: <code>#t</code> on success, <code>#f</code> on failure</p>
 <hr />
 <h4 id="tensor-load"><code>tensor-load</code></h4>
@@ -569,15 +569,15 @@
 <p>Loads a tensor checkpoint from disk.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(tensor-load &quot;/tmp/tensor.em&quot;)  ; =&gt; #(1.0 2.0 3.0)</code></pre>
-<p><strong>Type</strong>: Serialization<br />
-<strong>Returns</strong>: Tensor on success, <code>()</code>/null-equivalent on failure. The ESKM magic, version, shape, payload size, complete record boundary, and CRC-32 are validated before the tensor is materialized; invalid or missing files emit an <code>ERROR</code> diagnostic.</p>
+<p><strong>Type</strong>: Serialisation<br />
+<strong>Returns</strong>: Tensor on success, <code>()</code>/null-equivalent on failure. The ESKM magic, version, shape, payload size, complete record boundary, and CRC-32 are validated before the tensor is materialised. Invalid or missing files emit an <code>ERROR</code> diagnostic.</p>
 <hr />
 <h4 id="model-save"><code>model-save</code></h4>
 <p><strong>Syntax</strong>: <code>(model-save path entries)</code></p>
 <p>Writes a multi-tensor checkpoint to disk. <code>entries</code> is a list of <code>(name . tensor)</code> pairs.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(model-save &quot;/tmp/model.em&quot; (list (cons &quot;w&quot; #(1 2)) (cons &quot;b&quot; #(3))))  ; =&gt; #t</code></pre>
-<p><strong>Type</strong>: Serialization<br />
+<p><strong>Type</strong>: Serialisation<br />
 <strong>Returns</strong>: <code>#t</code> on success, <code>#f</code> on failure</p>
 <hr />
 <h4 id="model-load"><code>model-load</code></h4>
@@ -585,8 +585,8 @@
 <p>Loads a multi-tensor checkpoint from disk.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(model-load &quot;/tmp/model.em&quot;)  ; =&gt; ((&quot;w&quot; . #(1 2)) (&quot;b&quot; . #(3)))</code></pre>
-<p><strong>Type</strong>: Serialization<br />
-<strong>Returns</strong>: List of <code>(name . tensor)</code> pairs on success, <code>()</code>/null-equivalent on failure. The ESKM magic, version, shape, payload size, complete record boundary, and CRC-32 are validated before tensors are materialized; invalid or missing files emit an <code>ERROR</code> diagnostic.</p>
+<p><strong>Type</strong>: Serialisation<br />
+<strong>Returns</strong>: List of <code>(name . tensor)</code> pairs on success, <code>()</code>/null-equivalent on failure. The ESKM magic, version, shape, payload size, complete record boundary, and CRC-32 are validated before tensors are materialised. Invalid or missing files emit an <code>ERROR</code> diagnostic.</p>
 <hr />
 <h3 id="tensor-arithmetic">Tensor Arithmetic</h3>
 <h4 id="tensor-add-tensor-sub-tensor-mul-tensor-div"><code>tensor-add</code>, <code>tensor-sub</code>, <code>tensor-mul</code>, <code>tensor-div</code></h4>
@@ -652,7 +652,7 @@
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(tensor-reduce #(1 2 3 4) + 0)   ; =&gt; 10
 (tensor-reduce matrix max -inf 0) ; Row-wise maximum</code></pre>
-<p><strong>Type</strong>: Generalized reduction<br />
+<p><strong>Type</strong>: Generalised reduction<br />
 <strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>tensorReduceAll()</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>tensorReduceWithDim()</code></a></p>
 <hr />
 <h4 id="tensor-apply"><code>tensor-apply</code></h4>
@@ -671,7 +671,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <p>Broadcasting applies to: <code>tensor-add</code>, <code>tensor-sub</code>, <code>tensor-mul</code>, <code>tensor-div</code>, and all element-wise operations. Internally implemented via <code>eshkol_broadcast_elementwise_f64()</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_codegen.cpp</a>.</p>
 <hr />
 <h3 id="tensor-random-number-generation">Tensor Random Number Generation</h3>
-<p>Compiler-level builtins for generating random tensors. These are distinct from the stdlib <code>random-tensor</code> / <code>random-normal-tensor</code> functions — the builtins accept variadic dimension arguments directly rather than a list.</p>
+<p>Compiler-level builtins for generating random tensors. These are distinct from the stdlib <code>random-tensor</code> / <code>random-normal-tensor</code> functions. The builtins accept variadic dimension arguments directly rather than a list.</p>
 <h4 id="rand"><code>rand</code></h4>
 <p><strong>Syntax:</strong> <code>(rand d₁ d₂ ...)</code> → Tensor</p>
 <p>Uniform random tensor with values in [0, 1). Uses <code>drand48()</code> internally.</p>
@@ -692,7 +692,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 (randint 1 7 2 3)    ; =&gt; 2×3 tensor, dice rolls</code></pre>
 <hr />
 <h3 id="tensor-linear-algebra">Tensor Linear Algebra</h3>
-<p>Matrix decompositions factor matrices into structured products, enabling efficient solution of linear systems, eigenvalue problems, least-squares optimization, and dimensionality reduction. All decompositions operate on 2D tensors (matrices).</p>
+<p>Matrix decompositions factor matrices into structured products for efficient solution of linear systems, eigenvalue problems, least-squares optimisation, and dimensionality reduction. All decompositions operate on 2D tensors (matrices).</p>
 <h4 id="tensor-lu"><code>tensor-lu</code></h4>
 <p><strong>Syntax:</strong> <code>(tensor-lu A)</code> → List: (L U P)</p>
 <p>LU decomposition with partial pivoting: PA = LU, where L is lower-triangular with unit diagonal, U is upper-triangular, and P is a permutation matrix.</p>
@@ -707,7 +707,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <h4 id="tensor-det"><code>tensor-det</code></h4>
 <p><strong>Syntax:</strong> <code>(tensor-det A)</code> → Number</p>
 <p>Matrix determinant computed via LU decomposition: det(A) = ∏ diag(U) · sign(P).</p>
-<p><strong>Complexity:</strong> O(n³/3) — dominated by the LU factorization.</p>
+<p><strong>Complexity:</strong> O(n³/3) — dominated by the LU factorisation.</p>
 <p><strong>Implementation:</strong> <code>tensorDet</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_linalg_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_linalg_codegen.cpp</a>.</p>
 <pre class="scheme"><code>(tensor-det #(#(2.0 1.0) #(1.0 3.0)))   ; =&gt; 5.0
 (tensor-det #(#(1.0 0.0) #(0.0 1.0)))   ; =&gt; 1.0 (identity)</code></pre>
@@ -742,7 +742,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <p>QR decomposition: A = QR where Q is orthogonal (Q^T Q = I) and R is upper-triangular.</p>
 <p><strong>Algorithm:</strong> Householder reflections — numerically stable and efficient.</p>
 <p><strong>Complexity:</strong> O(2n²m - 2n³/3) for an m×n matrix with m ≥ n.</p>
-<p><strong>Use case:</strong> Least-squares problems (∥Ax - b∥² minimization), eigenvalue algorithms (QR iteration).</p>
+<p><strong>Use case:</strong> Least-squares problems (∥Ax - b∥² minimisation), eigenvalue algorithms (QR iteration).</p>
 <p><strong>Implementation:</strong> <code>tensorQR</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_linalg_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_linalg_codegen.cpp</a>.</p>
 <pre class="scheme"><code>(define A #(#(1.0 1.0) #(0.0 1.0) #(1.0 0.0)))   ; 3×2
 (let ((result (tensor-qr A)))
@@ -765,7 +765,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
     ))</code></pre>
 <h4 id="einsum"><code>einsum</code></h4>
 <p><strong>Syntax:</strong> <code>(einsum spec t ...)</code> → Tensor</p>
-<p>Einstein summation notation — a compact specification language for tensor contractions, traces, transposes, and outer products. The <code>spec</code> string follows NumPy’s einsum convention.</p>
+<p>Einstein summation notation is a compact specification language for tensor contractions, traces, transposes, and outer products. The <code>spec</code> string follows NumPy’s einsum convention.</p>
 <p><strong>Supported patterns:</strong> | Spec | Operation | Example | |——|———–|———| | <code>"ij,jk-&gt;ik"</code> | Matrix multiplication | <code>(einsum "ij,jk-&gt;ik" A B)</code> | | <code>"ij-&gt;ji"</code> | Transpose | <code>(einsum "ij-&gt;ji" A)</code> | | <code>"ii-&gt;"</code> | Trace | <code>(einsum "ii-&gt;" A)</code> → scalar | | <code>"ij,ij-&gt;"</code> | Frobenius inner product | <code>(einsum "ij,ij-&gt;" A B)</code> → scalar | | <code>"i,i-&gt;"</code> | Dot product | <code>(einsum "i,i-&gt;" u v)</code> → scalar |</p>
 <p><strong>Implementation:</strong> <code>tensorEinsum</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_linalg_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_linalg_codegen.cpp</a>.</p>
 <pre class="scheme"><code>(define A #(#(1.0 2.0) #(3.0 4.0)))
@@ -834,7 +834,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 (caddr &#39;(1 2 3))   ; =&gt; 3 (car of cdr of cdr)
 (cddr &#39;(1 2 3 4))  ; =&gt; (3 4)</code></pre>
 <p><strong>Supported</strong>: cadr, caddr, cadddr, caar, cdar, cddr, caaar, caadr, cadar, cdaar, cdadr, cddar, cdddr<br />
-<strong>Optimization</strong>: For vectors/tensors, uses direct indexing instead of traversal<br />
+<strong>Optimisation</strong>: For vectors/tensors, uses direct indexing instead of traversal<br />
 <strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>codegenCompoundCarCdr()</code></a></p>
 <hr />
 <h3 id="predicates">Predicates</h3>
@@ -877,7 +877,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <pre class="scheme"><code>(import core.list.higher_order)
 (import core.functional)</code></pre>
 <h3 id="module-organization">Module Organization</h3>
-<p><strong>Representative Core Modules</strong> (see <code>docs/reference/stdlib/INDEX.md</code> for the full 340-module tree): - <code>core.io</code> - File I/O, ports, display - <code>core.strings</code> - String manipulation - <code>core.json</code> - JSON parsing/generation: <code>json-parse</code>, <code>json-try-parse</code>, <code>json-stringify</code>, <code>json-get</code>, and nested path access with <code>(json-get-in obj keys)</code> (returns <code>#f</code> when a step is missing) or <code>(json-get-in obj keys default)</code> (returns <code>default</code> instead); see <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/stdlib/json.md" target="_blank" rel="noopener noreferrer">stdlib/json.md</a> - <code>core.data.base64</code> - Base64 encoding - <code>core.data.csv</code> - CSV processing - <code>core.operators.arithmetic</code> - +, -, *, /, mod, quotient, gcd, lcm - <code>core.operators.compare</code> - &lt;, &gt;, =, &lt;=, &gt;= - <code>core.logic.boolean</code> - Boolean operations - <code>core.logic.predicates</code> - Type predicates - <code>core.logic.types</code> - Type conversions - <code>core.functional.compose</code> - Function composition - <code>core.functional.curry</code> - Currying - <code>core.functional.flip</code> - Argument flipping - <code>core.list.compound</code> - cadr, caddr, etc. - <code>core.list.convert</code> - Type conversions - <code>core.list.generate</code> - range, iota, make-list - <code>core.list.higher_order</code> - fold, filter, any, every - <code>core.list.query</code> - length, find, take, drop - <code>core.list.search</code> - member, assoc, binary-search - <code>core.list.sort</code> - Merge sort, quick sort - <code>core.list.transform</code> - append, reverse, map - <code>core.control.trampoline</code> - Tail call optimization</p>
+<p><strong>Representative Core Modules</strong> (see <code>docs/reference/stdlib/INDEX.md</code> for the full 340-module tree): - <code>core.io</code> - File I/O, ports, display - <code>core.strings</code> - String manipulation - <code>core.json</code> - JSON parsing/generation: <code>json-parse</code>, <code>json-try-parse</code>, <code>json-stringify</code>, <code>json-get</code>, and nested path access with <code>(json-get-in obj keys)</code> (returns <code>#f</code> when a step is missing) or <code>(json-get-in obj keys default)</code> (returns <code>default</code> instead); see <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/stdlib/json.md" target="_blank" rel="noopener noreferrer">stdlib/json.md</a> - <code>core.data.base64</code> - Base64 encoding - <code>core.data.csv</code> - CSV processing - <code>core.operators.arithmetic</code> - +, -, *, /, mod, quotient, gcd, lcm - <code>core.operators.compare</code> - &lt;, &gt;, =, &lt;=, &gt;= - <code>core.logic.boolean</code> - Boolean operations - <code>core.logic.predicates</code> - Type predicates - <code>core.logic.types</code> - Type conversions - <code>core.functional.compose</code> - Function composition - <code>core.functional.curry</code> - Currying - <code>core.functional.flip</code> - Argument flipping - <code>core.list.compound</code> - cadr, caddr, etc. - <code>core.list.convert</code> - Type conversions - <code>core.list.generate</code> - range, iota, make-list - <code>core.list.higher_order</code> - fold, filter, any, every - <code>core.list.query</code> - length, find, take, drop - <code>core.list.search</code> - member, assoc, binary-search - <code>core.list.sort</code> - Merge sort, quick sort - <code>core.list.transform</code> - append, reverse, map - <code>core.control.trampoline</code> - Tail call optimisation</p>
 <h3 id="key-standard-library-functions">Key Standard Library Functions</h3>
 <p><em>Note: Complete list available in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/stdlib.esk" target="_blank" rel="noopener noreferrer"><code>lib/stdlib.esk</code></a></em></p>
 <p><strong>List Processing</strong> (from <code>core.list.*</code>): - <code>length</code>, <code>append</code>, <code>reverse</code> - Basic utilities - <code>filter</code>, <code>fold</code>, <code>fold-right</code> - Higher-order - <code>member</code>, <code>assoc</code> - Search operations - <code>sort</code>, <code>merge</code> - Sorting algorithms - <code>partition</code>, <code>zip</code>, <code>unzip</code> - List transformations</p>
@@ -928,7 +928,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 (&gt;= 5.0 5)   ; =&gt; #t (mixed int/double)
 (= 3 3)      ; =&gt; #t</code></pre>
 <p><strong>Type</strong>: Boolean predicates<br />
-<strong>Optimization</strong>: HoTT type system enables compile-time resolution when types are known<br />
+<strong>Optimisation</strong>: HoTT type system enables compile-time resolution when types are known<br />
 <strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/arithmetic_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>polymorphicCompare()</code></a></p>
 <hr />
 <h4 id="eq-eqv-equal"><code>eq?</code>, <code>eqv?</code>, <code>equal?</code></h4>
@@ -982,12 +982,12 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <hr />
 <h3 id="directed-rounding">Directed Rounding</h3>
 <p><strong>Functions</strong>: <code>fl-next-up</code>, <code>fl-next-down</code></p>
-<p>Unary <code>double -&gt; double</code> builtins wrapping C99 <code>nextafter</code>: the next representable double strictly above / below the argument. Available on both engines with no <code>(require …)</code>. They take part in <strong>no</strong> automatic differentiation — directed rounding has no sound derivative — so they bypass the generic math dispatcher and reject complex, dual, AD-node and tensor operands with a typed error instead of misreading the payload as a double; they are not vector-mapped either.</p>
+<p>Unary <code>double -&gt; double</code> builtins wrapping C99 <code>nextafter</code> return the next representable double strictly above or below the argument. These are available on both engines with no <code>(require …)</code>. They take part in <strong>no</strong> automatic differentiation because directed rounding has no sound derivative, so they bypass the generic math dispatcher and reject complex, dual, AD-node and tensor operands with a typed error instead of misreading the payload as a double. They are not vector-mapped either.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(fl-next-up 1.0)                          ; =&gt; 1.0000000000000002
 (fl-next-down 1.0)                        ; =&gt; 0.9999999999999999
 (= (fl-next-down (fl-next-up 0.1)) 0.1)   ; =&gt; #t</code></pre>
-<p>These are the primitive beneath <strong>certified enclosures</strong> — outward-rounded interval arithmetic (<code>ia+</code>, <code>ia*</code>, <code>ia-sqrt</code>, <code>ia-exp</code>, …) and rigorous Taylor models (<code>tm-var</code>, <code>tm+</code>, <code>tm*</code>, <code>tm-bound</code>, <code>tm-prove-bound</code>, <code>tm-prove-nonzero</code>), reached through <code>(require core.ad.taylor_models)</code>. Every result endpoint there is built from exactly one such nudge, which is what keeps the soundness argument valid across a whole computation. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/stdlib/certified-enclosures.md" target="_blank" rel="noopener noreferrer">reference/stdlib/certified-enclosures.md</a>.</p>
+<p>These are the primitives beneath <strong>certified enclosures</strong>, which are outward-rounded interval arithmetic (<code>ia+</code>, <code>ia*</code>, <code>ia-sqrt</code>, <code>ia-exp</code>, …) and rigorous Taylor models (<code>tm-var</code>, <code>tm+</code>, <code>tm*</code>, <code>tm-bound</code>, <code>tm-prove-bound</code>, <code>tm-prove-nonzero</code>), reached through <code>(require core.ad.taylor_models)</code>. Every result endpoint there is built from exactly one such nudge, which is what keeps the soundness argument valid across a whole computation. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/stdlib/certified-enclosures.md" target="_blank" rel="noopener noreferrer">reference/stdlib/certified-enclosures.md</a>.</p>
 <p><strong>Implementation</strong>: <code>codegenNextafter()</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/llvm_codegen.cpp</code></a>; native ids 2228/2229 in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/vm_native.c" target="_blank" rel="noopener noreferrer"><code>lib/backend/vm_native.c</code></a>.</p>
 <hr />
 <h3 id="numeric-predicates">Numeric Predicates</h3>
@@ -1011,7 +1011,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <hr />
 <h4 id="string-byte-length"><code>string-byte-length</code></h4>
 <p><strong>Syntax</strong>: <code>(string-byte-length str)</code></p>
-<p>Returns the string’s <strong>byte</strong> length (the heap object header’s <code>size</code> field, minus the trailing NUL) — distinct from <code>string-length</code>, which counts <strong>codepoints</strong>. For ASCII-only strings the two agree; for strings containing multibyte UTF-8 they diverge. This matters at the FFI boundary: C functions like <code>fwrite</code> take a byte count, so <code>(fwrite s 1 (string-length s) f)</code> silently truncates a string containing e.g. an em-dash (<code>—</code>, 3 bytes / 1 char). Use <code>string-byte-length</code> there instead:</p>
+<p>Returns the string’s <strong>byte</strong> length (the heap object header’s <code>size</code> field, minus the trailing NUL), which is distinct from <code>string-length</code>, a measure that counts <strong>codepoints</strong>. For ASCII-only strings the two agree, but for strings containing multibyte UTF-8 they diverge. This distinction matters at the FFI boundary, where C functions like <code>fwrite</code> take a byte count, so <code>(fwrite s 1 (string-length s) f)</code> silently truncates a string containing e.g. an em-dash (<code>—</code>, 3 bytes / 1 char). Use <code>string-byte-length</code> there instead:</p>
 <pre class="scheme"><code>(string-length &quot;café&quot;)       ; =&gt; 4  (4 codepoints)
 (string-byte-length &quot;café&quot;)  ; =&gt; 5  (the é is 2 bytes in UTF-8)
 
@@ -1055,7 +1055,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <hr />
 <h4 id="read-line-write-line"><code>read-line</code>, <code>write-line</code></h4>
 <p><strong>Syntax</strong>: <code>(read-line port)</code>, <code>(write-line str [port])</code></p>
-<p><code>write-line</code> takes the string first and the port second; the port is optional and defaults to standard output.</p>
+<p><code>write-line</code> takes the string first and the port second, and the port is optional and defaults to standard output.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(define in (open-input-file &quot;file.txt&quot;))
 (define line (read-line in))  ; Returns string or EOF
@@ -1161,10 +1161,10 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <li><strong>Parse</strong> → AST (S-expressions)</li>
 <li><strong>Macro Expansion</strong> → Expanded AST</li>
 <li><strong>HoTT Type Checking</strong> → Annotated AST (gradual)</li>
-<li><strong>LLVM IR Generation</strong> → Optimized IR</li>
+<li><strong>LLVM IR Generation</strong> → Optimised IR</li>
 <li><strong>Native Code</strong> → Platform-specific machine code</li>
 </ol>
-<p><strong>Optimization Levels</strong>: - Type-directed optimizations (when HoTT types known) - Tail call optimization (self-recursive functions) - Arena-based memory pooling (no GC pauses)</p>
+<p><strong>Optimisation Levels</strong>: - Type-directed optimisations (when HoTT types known) - Tail call optimisation (self-recursive functions) - Arena-based memory pooling (no GC pauses)</p>
 <hr />
 <h3 id="memory-architecture">Memory Architecture</h3>
 <p><strong>OALR</strong> (Ownership-Aware Lexical Regions): - Arena allocation (bump pointer, O(1) allocation) - Lexical region lifetimes (deterministic deallocation on both engines; the bytecode VM’s <code>region-open</code>/<code>region-close</code> handles are the Stage-2 exception) - Zero-copy tensor views (reshape/slice without allocation)</p>
@@ -1245,33 +1245,33 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <p>All standard arithmetic operators (<code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>quotient</code>, <code>remainder</code>, <code>modulo</code>, <code>gcd</code>, <code>lcm</code>, <code>expt</code>, <code>abs</code>, <code>min</code>, <code>max</code>) work transparently with bignums. R7RS rule: exact + inexact → inexact.</p>
 <h4 id="predicates-1">Predicates</h4>
 <ul>
-<li><code>(exact? n)</code> — Returns <code>#t</code> if n is exact (int64, bignum, or rational)</li>
-<li><code>(inexact? n)</code> — Returns <code>#t</code> if n is inexact (double)</li>
-<li><code>(integer? n)</code> — Returns <code>#t</code> for int64 and bignum values</li>
+<li><code>(exact? n)</code>: Returns <code>#t</code> if n is exact (int64, bignum, or rational)</li>
+<li><code>(inexact? n)</code>: Returns <code>#t</code> if n is inexact (double)</li>
+<li><code>(integer? n)</code>: Returns <code>#t</code> for int64 and bignum values</li>
 </ul>
 <h4 id="conversion">Conversion</h4>
 <ul>
-<li><code>(exact-&gt;inexact n)</code> — Converts to double (may lose precision for large bignums)</li>
-<li><code>(inexact-&gt;exact n)</code> — Returns the operand’s exact value: an exact integer for a whole double (a bignum when it exceeds int64), a rational otherwise. <code>(inexact-&gt;exact 0.1)</code> is <code>3602879701896397/36028797018963968</code>, the exact value of that double, so <code>(exact-&gt;inexact (inexact-&gt;exact x))</code> reproduces <code>x</code> bit-for-bit</li>
-<li><code>(number-&gt;string n)</code> — Works correctly with bignums (not pointer bits)</li>
-<li><code>(string-&gt;number s)</code> — Parses large integers as bignums when they exceed int64 range</li>
+<li><code>(exact-&gt;inexact n)</code>: Converts to double (may lose precision for large bignums)</li>
+<li><code>(inexact-&gt;exact n)</code>: Returns the operand’s exact value: an exact integer for a whole double (a bignum when it exceeds int64), a rational otherwise. <code>(inexact-&gt;exact 0.1)</code> is <code>3602879701896397/36028797018963968</code>, the exact value of that double, so <code>(exact-&gt;inexact (inexact-&gt;exact x))</code> reproduces <code>x</code> bit-for-bit</li>
+<li><code>(number-&gt;string n)</code>: Works correctly with bignums (not pointer bits)</li>
+<li><code>(string-&gt;number s)</code>: Parses large integers as bignums when they exceed int64 range</li>
 </ul>
 <h4 id="bitwise-operations">Bitwise Operations</h4>
 <ul>
-<li><code>(bitwise-and a b)</code>, <code>(bitwise-or a b)</code>, <code>(bitwise-xor a b)</code> — Bitwise ops (two’s complement for bignums)</li>
-<li><code>(bitwise-not a)</code> — Bitwise complement</li>
-<li><code>(arithmetic-shift a n)</code> — Shift left (positive n) or right (negative n). A left shift that overflows int64 promotes to an exact bignum, so <code>(arithmetic-shift 1 64)</code> is <code>18446744073709551616</code></li>
-<li><code>(bit-shift-left a n)</code> — Left shift; identical to <code>(arithmetic-shift a n)</code></li>
-<li><code>(bit-shift-right a n)</code> — Arithmetic (sign-propagating) right shift; identical to <code>(arithmetic-shift a (- n))</code></li>
-<li><code>(bit-count n)</code>, <code>(popcount n)</code> — Population count (synonyms). For <code>n &gt;= 0</code> this is the number of 1 bits. Because a negative integer’s two’s-complement bit string is infinite, negative <code>n</code> follows the width-independent R6RS <code>bitwise-bit-count</code> convention <code>-1 - (bit-count (bitwise-not n))</code>, so <code>(popcount -1)</code> is <code>-1</code>. The rule never mentions a word width, so int64 and bignum operands agree</li>
+<li><code>(bitwise-and a b)</code>, <code>(bitwise-or a b)</code>, <code>(bitwise-xor a b)</code>: Bitwise ops (two’s complement for bignums)</li>
+<li><code>(bitwise-not a)</code>: Bitwise complement</li>
+<li><code>(arithmetic-shift a n)</code>: Shift left (positive n) or right (negative n). A left shift that overflows int64 promotes to an exact bignum, so <code>(arithmetic-shift 1 64)</code> is <code>18446744073709551616</code></li>
+<li><code>(bit-shift-left a n)</code>: Left shift; identical to <code>(arithmetic-shift a n)</code></li>
+<li><code>(bit-shift-right a n)</code>: Arithmetic (sign-propagating) right shift; identical to <code>(arithmetic-shift a (- n))</code></li>
+<li><code>(bit-count n)</code>, <code>(popcount n)</code>: Population count (synonyms). For <code>n &gt;= 0</code> this is the number of 1 bits. Because a negative integer’s two’s-complement bit string is infinite, negative <code>n</code> follows the width-independent R6RS <code>bitwise-bit-count</code> convention <code>-1 - (bit-count (bitwise-not n))</code>, so <code>(popcount -1)</code> is <code>-1</code>. The rule never mentions a word width, so int64 and bignum operands agree</li>
 </ul>
 <h3 id="rational-numbers">Rational Numbers</h3>
 <p>Exact fractions with automatic simplification.</p>
 <ul>
-<li><code>(make-rational num den)</code> — Creates rational number, auto-simplifies</li>
-<li><code>(numerator r)</code> — Returns numerator</li>
-<li><code>(denominator r)</code> — Returns denominator</li>
-<li><code>(rational? x)</code> — Returns <code>#t</code> for rational values</li>
+<li><code>(make-rational num den)</code>: Creates rational number, auto-simplifies</li>
+<li><code>(numerator r)</code>: Returns numerator</li>
+<li><code>(denominator r)</code>: Returns denominator</li>
+<li><code>(rational? x)</code>: Returns <code>#t</code> for rational values</li>
 </ul>
 <p>All arithmetic and comparison operators work with rationals.</p>
 <hr />
@@ -1279,19 +1279,19 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <p>First-class complex number type with full AD support.</p>
 <h3 id="construction">Construction</h3>
 <ul>
-<li><code>(make-rectangular real imag)</code> — Creates complex from real and imaginary parts</li>
-<li><code>(make-polar magnitude angle)</code> — Creates complex from polar coordinates</li>
+<li><code>(make-rectangular real imag)</code>: Creates complex from real and imaginary parts</li>
+<li><code>(make-polar magnitude angle)</code>: Creates complex from polar coordinates</li>
 </ul>
 <h3 id="accessors">Accessors</h3>
 <ul>
-<li><code>(real-part z)</code> — Returns real component</li>
-<li><code>(imag-part z)</code> — Returns imaginary component</li>
-<li><code>(magnitude z)</code> — Returns |z| = sqrt(real² + imag²)</li>
-<li><code>(angle z)</code> — Returns argument (phase angle)</li>
+<li><code>(real-part z)</code>: Returns real component</li>
+<li><code>(imag-part z)</code>: Returns imaginary component</li>
+<li><code>(magnitude z)</code>: Returns |z| = sqrt(real² + imag²)</li>
+<li><code>(angle z)</code>: Returns argument (phase angle)</li>
 </ul>
 <h3 id="predicates-2">Predicates</h3>
 <ul>
-<li><code>(complex? z)</code> — Returns <code>#t</code> for complex values</li>
+<li><code>(complex? z)</code>: Returns <code>#t</code> for complex values</li>
 </ul>
 <h3 id="arithmetic-1">Arithmetic</h3>
 <p>All standard operators (<code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>) work with complex numbers. Division uses Smith’s formula for numerical stability with large magnitudes.</p>
@@ -1308,8 +1308,8 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 (* z1 (make-rectangular 0.0 1.0))  ; =&gt; -4.0+3.0i</code></pre>
 <hr />
 <h2 id="continuations--control-flow">Continuations &amp; Control Flow</h2>
-<p>Eshkol implements full R7RS continuations with <code>call/cc</code>, <code>dynamic-wind</code>, and structured exception handling via <code>guard</code>/<code>raise</code>. Continuations are first-class values that capture the “rest of the computation” — invoking a continuation abandons the current computation and resumes from the captured point.</p>
-<p><strong>Performance note:</strong> An escape-only capture — one whose <code>proc</code> is a literal one-parameter lambda whose parameter is only ever the operator of a direct call — is recognised at compile time and costs exactly the <code>setjmp</code>/<code>longjmp</code> it always did. Any other capture takes a durable image of the live stack and is O(stack-depth); avoid those in hot inner loops.</p>
+<p>Eshkol implements full R7RS continuations with <code>call/cc</code>, <code>dynamic-wind</code>, and structured exception handling via <code>guard</code>/<code>raise</code>. Continuations are first-class values that capture the “rest of the computation”, and invoking a continuation abandons the current computation and resumes from the captured point.</p>
+<p><strong>Performance note:</strong> An escape-only capture, one whose <code>proc</code> is a literal one-parameter lambda whose parameter is only ever the operator of a direct call, is recognised at compile time and costs exactly the <code>setjmp</code>/<code>longjmp</code> it always did. Any other capture takes a durable image of the live stack and is O(stack-depth). Avoid those in hot inner loops.</p>
 <h3 id="callcc-call-with-current-continuation"><code>call/cc</code> (call-with-current-continuation)</h3>
 <p><strong>Syntax:</strong> <code>(call/cc proc)</code> or <code>(call-with-current-continuation proc)</code></p>
 <p>Captures the current continuation as a first-class procedure and passes it to <code>proc</code>. Invoking it with a value resumes execution at the point where <code>call/cc</code> was called, returning that value. The continuation is multi-shot and re-entrant: it may be invoked any number of times, from any dynamic extent, including after the procedure that captured it has already returned. This holds identically on the native <code>-r</code> JIT, the native AOT compiler, and the bytecode VM. A continuation captured inside <code>with-region</code> pins that region, so resuming after the region exits is safe. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/continuations.md" target="_blank" rel="noopener noreferrer">docs/reference/language/continuations.md</a> for the per-engine account and the remaining bounded limits.</p>
@@ -1347,7 +1347,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 ;; Returns: 3</code></pre>
 <h3 id="guard-1"><code>guard</code></h3>
 <p><strong>Syntax:</strong> <code>(guard (var clause ...) body ...)</code></p>
-<p>R7RS structured exception handler. Evaluates <code>body</code>; if an exception is raised (via <code>raise</code>), binds the exception object to <code>var</code> and evaluates the <code>clause</code>s like <code>cond</code>.</p>
+<p>R7RS structured exception handler. Evaluates <code>body</code>, and if an exception is raised (via <code>raise</code>), binds the exception object to <code>var</code> and evaluates the <code>clause</code>s like <code>cond</code>.</p>
 <p>Each clause has the form <code>(test expr ...)</code>. If <code>test</code> evaluates to true, the corresponding <code>expr</code> is evaluated and its value returned. An <code>else</code> clause serves as the default handler.</p>
 <pre class="scheme"><code>(guard (exn
   ((string? exn) (string-append &quot;Error: &quot; exn))
@@ -1370,7 +1370,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <h3 id="with-exception-handler"><code>with-exception-handler</code></h3>
 <p><strong>Syntax:</strong> <code>(with-exception-handler handler thunk)</code></p>
 <p>Installs <code>handler</code> (a one-argument procedure) as the current exception handler for the dynamic extent of <code>thunk</code>. If an exception is raised during <code>thunk</code>, <code>handler</code> is called with the exception object.</p>
-<p>Unlike <code>guard</code>, the handler does not automatically unwind the stack — it runs in the dynamic context of the <code>raise</code> call. If the handler returns normally, the exception is re-raised to the next handler.</p>
+<p>Unlike <code>guard</code>, the handler does not automatically unwind the stack. It runs in the dynamic context of the <code>raise</code> call. If the handler returns normally, the exception is re-raised to the next handler.</p>
 <pre class="scheme"><code>(with-exception-handler
   (lambda (exn) (display exn) (newline))
   (lambda () (raise &quot;test&quot;)))</code></pre>
@@ -1385,19 +1385,19 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <hr />
 <h2 id="parallel-primitives">Parallel Primitives</h2>
 <p>Eshkol provides compiler-level parallel primitives backed by a <strong>work-stealing thread pool</strong> with hardware-aware sizing. The thread pool defaults to the number of hardware cores and uses Chase-Lev work-stealing deques for load balancing.</p>
-<p><strong>Work-stealing algorithm:</strong> Each thread maintains a local double-ended queue (deque) of tasks. When a thread exhausts its local work, it steals from a random other thread’s deque tail. This provides O(1) amortized per-task overhead with automatic load balancing across heterogeneous workloads.</p>
+<p><strong>Work-stealing algorithm:</strong> Each thread maintains a local double-ended queue (deque) of tasks. When a thread exhausts its local work, it steals from a random other thread’s deque tail. This provides O(1) amortised per-task overhead with automatic load balancing across heterogeneous workloads.</p>
 <p><strong>Thread pool sizing:</strong> Defaults to <code>std::thread::hardware_concurrency()</code> (number of logical cores). Can be tuned via environment variable <code>ESHKOL_NUM_THREADS</code>.</p>
 <p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/system_codegen.cpp" target="_blank" rel="noopener noreferrer">system_codegen.cpp</a>.</p>
 <h3 id="parallel-map"><code>parallel-map</code></h3>
 <p><strong>Syntax:</strong> <code>(parallel-map proc list)</code> → List</p>
-<p>Like <code>map</code>, but distributes work items across the thread pool. Each element is processed independently — <code>proc</code> must be thread-safe (no shared mutable state without synchronization).</p>
+<p>Like <code>map</code>, but distributes work items across the thread pool. Each element is processed independently, so <code>proc</code> must be thread-safe (no shared mutable state without synchronisation).</p>
 <p>Order is preserved: the output list has the same element ordering as the input.</p>
 <p><code>parallel-map</code> is safe for closures that <strong>allocate and return collections</strong> (including closures whose bodies use an internal named-let loop or a builtin such as <code>memv</code>): scope reclamation degrades to commit-only on pool workers sharing the thread-safe arena, so results are <strong>identical to serial <code>map</code></strong>. See <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/runtime/parallelism.md#scope-reclamation-on-workers-is-commit-only-v134" target="_blank" rel="noopener noreferrer">parallelism</a>.</p>
 <pre class="scheme"><code>(parallel-map (lambda (x) (* x x)) &#39;(1 2 3 4 5))  ; =&gt; (1 4 9 16 25)</code></pre>
 <h3 id="parallel-fold"><code>parallel-fold</code></h3>
 <p><strong>Syntax:</strong> <code>(parallel-fold proc init list)</code> → Value</p>
-<p>Parallel reduction. The list is partitioned across threads; each thread reduces its partition, then partial results are combined.</p>
-<p><strong>Correctness requirement:</strong> <code>proc</code> must be <strong>associative</strong> — i.e., <code>(proc (proc a b) c)</code> = <code>(proc a (proc b c))</code>. Commutativity is not required; the fold tree structure is deterministic for a given thread count. Non-associative operations produce undefined results.</p>
+<p>Parallel reduction. The list is partitioned across threads, and each thread reduces its partition before partial results are combined.</p>
+<p><strong>Correctness requirement:</strong> <code>proc</code> must be <strong>associative</strong>, that is, <code>(proc (proc a b) c)</code> = <code>(proc a (proc b c))</code>. Commutativity is not required, and the fold tree structure is deterministic for a given thread count. Non-associative operations produce undefined results.</p>
 <pre class="scheme"><code>(parallel-fold + 0 &#39;(1 2 3 4 5))  ; =&gt; 15
 (parallel-fold * 1 &#39;(1 2 3 4 5))  ; =&gt; 120</code></pre>
 <h3 id="parallel-filter"><code>parallel-filter</code></h3>
@@ -1406,10 +1406,10 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <pre class="scheme"><code>(parallel-filter even? &#39;(1 2 3 4 5 6))  ; =&gt; (2 4 6)</code></pre>
 <h3 id="parallel-for-each"><code>parallel-for-each</code></h3>
 <p><strong>Syntax:</strong> <code>(parallel-for-each proc list)</code> → void</p>
-<p>Applies <code>proc</code> to each element in parallel for side effects. <strong>No ordering guarantee</strong> on when side effects occur — if <code>proc</code> writes to shared state, external synchronization is required.</p>
+<p>Applies <code>proc</code> to each element in parallel for side effects. <strong>No ordering guarantee</strong> on when side effects occur. If <code>proc</code> writes to shared state, external synchronisation is required.</p>
 <h3 id="parallel-execute"><code>parallel-execute</code></h3>
 <p><strong>Syntax:</strong> <code>(parallel-execute thunk1 thunk2 ...)</code> → void</p>
-<p>Executes multiple zero-argument thunks concurrently. Returns when all thunks have completed. Useful for independent I/O operations or initialization tasks.</p>
+<p>Executes multiple zero-argument thunks concurrently. Returns when all thunks have completed. Useful for independent I/O operations or initialisation tasks.</p>
 <pre class="scheme"><code>(parallel-execute
   (lambda () (display &quot;task A\n&quot;))
   (lambda () (display &quot;task B\n&quot;))
@@ -1423,13 +1423,13 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 ;; ... other work continues ...
 (define result (force f))   ; blocks until ready, returns result</code></pre>
 <h3 id="nested-parallelism">Nested Parallelism</h3>
-<p>Nested <code>parallel-map</code> / <code>parallel-fold</code> calls are supported but may serialize if the thread pool is saturated. The work-stealing scheduler handles this gracefully — inner parallel calls enqueue tasks that existing threads can steal, but no additional threads are created beyond the pool size.</p>
+<p>Nested <code>parallel-map</code> / <code>parallel-fold</code> calls are supported but may serialise if the thread pool is saturated. The work-stealing scheduler handles this gracefully. Inner parallel calls enqueue tasks that existing threads can steal, but no additional threads are created beyond the pool size.</p>
 <pre class="scheme"><code>(define f (future (expensive-computation)))
 ;; ... do other work ...
 (force f)  ; =&gt; result of expensive-computation</code></pre>
 <hr />
 <h2 id="consciousness-engine">Consciousness Engine</h2>
-<p>The Consciousness Engine provides 22 compiler-level builtins implementing three foundational pillars of computational intelligence: <strong>Logic Programming</strong> (Robinson, 1965), <strong>Active Inference</strong> (Friston, 2010), and <strong>Global Workspace Theory</strong> (Baars, 1988). These are not library functions — they are first-class compiled primitives with dedicated type tags, heap subtypes, and LLVM IR codegen paths, enabling deep integration with Eshkol’s automatic differentiation, tensor operations, and closure systems.</p>
+<p>The Consciousness Engine provides 22 compiler-level builtins that implement three foundational pillars of computational intelligence: <strong>Logic Programming</strong> (Robinson, 1965), <strong>Active Inference</strong> (Friston, 2010), and <strong>Global Workspace Theory</strong> (Baars, 1988). These are not library functions but first-class compiled primitives with dedicated type tags, heap subtypes, and LLVM IR codegen paths, which allow deep integration with Eshkol’s automatic differentiation, tensor operations, and closure systems.</p>
 <p>The engine spans six distinct type representations:</p>
 <table>
 <colgroup>
@@ -1477,26 +1477,26 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 </tr>
 </tbody>
 </table>
-<p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a> holds the codegen methods (<code>codegenMakeFactorGraph</code>, <code>codegenFGAddFactor</code>, <code>codegenFGInfer</code>, <code>codegenFreeEnergy</code>, <code>codegenEFE</code>, <code>codegenFGUpdateCPT</code>, <code>codegenFGObserve</code>, <code>codegenMakeWorkspace</code>, <code>codegenWSRegister</code>, <code>codegenWSStep</code>, plus the logic-engine entry points); the dispatch table lives in <code>LLVMCodeGenerator::codegenSpecialOperation</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/llvm_codegen.cpp</a>. Runtime: <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/core/logic.h" target="_blank" rel="noopener noreferrer">logic.h</a> / <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/logic.cpp" target="_blank" rel="noopener noreferrer">logic.cpp</a>, <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/core/inference.h" target="_blank" rel="noopener noreferrer">inference.h</a> / <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/inference.cpp" target="_blank" rel="noopener noreferrer">inference.cpp</a>, <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/core/workspace.h" target="_blank" rel="noopener noreferrer">workspace.h</a> / <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/workspace.cpp" target="_blank" rel="noopener noreferrer">workspace.cpp</a>.</p>
+<p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a> holds the codegen methods (<code>codegenMakeFactorGraph</code>, <code>codegenFGAddFactor</code>, <code>codegenFGInfer</code>, <code>codegenFreeEnergy</code>, <code>codegenEFE</code>, <code>codegenFGUpdateCPT</code>, <code>codegenFGObserve</code>, <code>codegenMakeWorkspace</code>, <code>codegenWSRegister</code>, <code>codegenWSStep</code>, plus the logic-engine entry points), and the dispatch table lives in <code>LLVMCodeGenerator::codegenSpecialOperation</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/llvm_codegen.cpp</a>. The runtime files are <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/core/logic.h" target="_blank" rel="noopener noreferrer">logic.h</a> / <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/logic.cpp" target="_blank" rel="noopener noreferrer">logic.cpp</a>, <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/core/inference.h" target="_blank" rel="noopener noreferrer">inference.h</a> / <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/inference.cpp" target="_blank" rel="noopener noreferrer">inference.cpp</a>, <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/core/workspace.h" target="_blank" rel="noopener noreferrer">workspace.h</a> / <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/workspace.cpp" target="_blank" rel="noopener noreferrer">workspace.cpp</a>.</p>
 <h3 id="logic-programming">Logic Programming</h3>
 <p>Logic programming in Eshkol is grounded in first-order unification theory. The central operation is finding a substitution σ such that σ(t₁) = σ(t₂) for arbitrary terms t₁ and t₂. This enables pattern matching, constraint solving, and symbolic reasoning as primitive operations within a compiled, statically-typed language.</p>
 <h4 id="logic-variables">Logic Variables</h4>
 <p><strong>Syntax:</strong> <code>?name</code></p>
 <p>Logic variables are denoted by the <code>?</code> prefix, which is a valid R7RS identifier start character. They are first-class values with type tag 10 (<code>ESHKOL_VALUE_LOGIC_VAR</code>), meaning they can be stored in data structures, passed to functions, and returned from functions like any other value.</p>
-<p>Each logic variable has a unique identity — two occurrences of <code>?x</code> in the same lexical scope refer to the same variable, enabling relational constraints.</p>
+<p>Each logic variable has a unique identity, and two occurrences of <code>?x</code> in the same lexical scope refer to the same variable, which supports relational constraints.</p>
 <pre class="scheme"><code>?x            ; a logic variable
 ?position     ; another logic variable
 (logic-var? ?x)     ; =&gt; #t
 (logic-var? 42)     ; =&gt; #f</code></pre>
 <h4 id="make-substitution"><code>make-substitution</code></h4>
 <p><strong>Syntax:</strong> <code>(make-substitution)</code> → Substitution</p>
-<p>Creates an empty substitution σ = ∅. A substitution is a finite map from logic variables to terms, represented as a triangular substitution (Baader &amp; Snyder, 2001) — a list of bindings where each variable maps to a term that may reference other variables, but never itself (guaranteed by the occurs check).</p>
+<p>Creates an empty substitution σ = ∅. A substitution is a finite map from logic variables to terms, represented as a triangular substitution (Baader &amp; Snyder, 2001), which is a list of bindings where each variable maps to a term that may reference other variables, but never itself (guaranteed by the occurs check).</p>
 <p><strong>Returns:</strong> An empty <code>Substitution</code> (heap subtype 12).</p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenMakeSubst</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_make_substitution_tagged</code>.</p>
 <h4 id="unify"><code>unify</code></h4>
 <p><strong>Syntax:</strong> <code>(unify t₁ t₂ σ)</code> → Substitution | #f</p>
-<p>Attempts to extend substitution σ to make terms t₁ and t₂ identical. Returns the extended substitution on success, or <code>#f</code> if unification fails — so <code>(if (unify a b σ) ...)</code> branches on the result directly.</p>
-<p>A term is a logic variable when it is a <code>?</code>-prefixed token, written bare (<code>?x</code>) or inside quoted data (<code>'?x</code>, <code>'(parent alice ?x)</code>); both spellings denote the same variable. A <code>?</code>-prefixed <em>string</em> is a string, not a variable.</p>
+<p>Attempts to extend substitution σ to make terms t₁ and t₂ identical. Returns the extended substitution on success, or <code>#f</code> if unification fails, so <code>(if (unify a b σ) ...)</code> branches on the result directly.</p>
+<p>A term is a logic variable when it is a <code>?</code>-prefixed token, written bare (<code>?x</code>) or inside quoted data (<code>'?x</code>, <code>'(parent alice ?x)</code>). Both spellings denote the same variable. A <code>?</code>-prefixed <em>string</em> is a string, not a variable.</p>
 <p><strong>Algorithm</strong> (Martelli-Montanari with occurs check):</p>
 <ol type="1">
 <li><strong>Walk</strong> both t₁ and t₂ through σ (resolve existing bindings).</li>
@@ -1506,8 +1506,8 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <li>If both resolve to pairs (cons cells), recursively unify the <code>car</code> parts, then unify the <code>cdr</code> parts with the intermediate substitution.</li>
 <li>Otherwise, unification fails — return <code>#f</code>.</li>
 </ol>
-<p><strong>Occurs check:</strong> Prevents circular substitutions. <code>(unify ?x (list ?x) σ)</code> fails because binding ?x → (list ?x) would create an infinite term. This is essential for soundness.</p>
-<p><strong>Complexity:</strong> O(n · α(n)) amortized with path compression, where n is the number of variables in the terms and α is the inverse Ackermann function. In practice, near-linear.</p>
+<p><strong>Occurs check:</strong> Prevents circular substitutions. <code>(unify ?x (list ?x) σ)</code> fails because binding ?x → (list ?x) would create an infinite term. This is required for soundness.</p>
+<p><strong>Complexity:</strong> O(n · α(n)) amortised with path compression, where n is the number of variables in the terms and α is the inverse Ackermann function. In practice, near-linear.</p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenUnify</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_unify_tagged</code>.</p>
 <pre class="scheme"><code>(define s (make-substitution))
 (define s1 (unify ?x 42 s))           ; bind ?x → 42
@@ -1543,15 +1543,15 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenMakeKB</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_make_kb_tagged</code>.</p>
 <h4 id="kb-assert"><code>kb-assert!</code></h4>
 <p><strong>Syntax:</strong> <code>(kb-assert! kb fact)</code> → void</p>
-<p>Adds a fact to the knowledge base. This is a mutating operation — the KB is modified in-place. Facts are stored in insertion order and all are considered during queries.</p>
+<p>Adds a fact to the knowledge base. This is a mutating operation, so the KB is modified in-place. Facts are stored in insertion order and all are considered during queries.</p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenKBAssert</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_kb_assert_tagged</code>.</p>
 <h4 id="kb-query"><code>kb-query</code></h4>
 <p><strong>Syntax:</strong> <code>(kb-query kb pattern)</code> → List of Substitutions</p>
-<p>Queries the knowledge base by attempting to unify <code>pattern</code> against every fact in the KB. Returns a list of substitutions — one for each fact that successfully unifies with the pattern, in KB <strong>insertion order</strong>. An empty list indicates no matches.</p>
+<p>Queries the knowledge base by attempting to unify <code>pattern</code> against every fact in the KB. Returns a list of substitutions, one for each fact that successfully unifies with the pattern, in KB <strong>insertion order</strong>. An empty list indicates no matches.</p>
 <p><code>pattern</code> may be written either way, and the two mean the same thing:</p>
 <pre class="scheme"><code>(kb-query kb (make-fact &#39;parent &#39;alice ?child))   ; fact pattern
 (kb-query kb &#39;(parent alice ?child))              ; quoted datum-list pattern</code></pre>
-<p>A <code>?</code>-prefixed token is a logic variable in <strong>both</strong> — bare, and inside quoted data. Ground elements must unify; a sub-list unifies structurally, so <code>'(edge (node a) ?to)</code> matches <code>(edge (node a) (node b))</code> and binds <code>?to</code> to <code>(node b)</code>.</p>
+<p>A <code>?</code>-prefixed token is a logic variable in <strong>both</strong>, whether bare or inside quoted data. Ground elements must unify. A sub-list unifies structurally, so <code>'(edge (node a) ?to)</code> matches <code>(edge (node a) (node b))</code> and binds <code>?to</code> to <code>(node b)</code>.</p>
 <p><strong>Algorithm:</strong> For each fact f in kb, attempt <code>(unify pattern f (make-substitution))</code>. Collect all successful substitutions into a list.</p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenKBQuery</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_kb_query_tagged</code>.</p>
 <pre class="scheme"><code>;; Build a family knowledge base
@@ -1605,14 +1605,14 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 </table>
 <p>All return <code>#t</code> or <code>#f</code>. Implementation lives in the predicate helpers <code>LLVMCodeGenerator::codegenLogicVarPred</code>, <code>codegenSubstPred</code>, <code>codegenKBPred</code>, <code>codegenFactPred</code>, <code>codegenFactorGraphPred</code>, and <code>codegenWorkspacePred</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/llvm_codegen.cpp</a>.</p>
 <h3 id="active-inference">Active Inference</h3>
-<p>Active inference (Friston, 2010) models perception and action as variational inference on a generative model. Eshkol implements this via <strong>factor graphs</strong> — bipartite probabilistic graphical models where variable nodes represent random variables with discrete state spaces and factor nodes encode conditional probability tables (CPTs) as log-probability tensors.</p>
+<p>Active inference (Friston, 2010) models perception and action as variational inference on a generative model. Eshkol implements this via <strong>factor graphs</strong>, which are bipartite probabilistic graphical models where variable nodes represent random variables with discrete state spaces and factor nodes encode conditional probability tables (CPTs) as log-probability tensors.</p>
 <p>The framework provides belief propagation for inference, free energy computation for model evaluation, and expected free energy for action selection.</p>
 <h4 id="factor-graph-structure">Factor Graph Structure</h4>
 <p>A factor graph is a bipartite graph G = (V, F, E) where:</p>
 <ul>
 <li><strong>V</strong> = {v₁, …, v_n} is the set of <strong>variable nodes</strong>. Each v_i has a discrete state space with |S_i| possible values.</li>
 <li><strong>F</strong> = {f₁, …, f_m} is the set of <strong>factor nodes</strong>. Each factor f_j encodes a local function over its neighboring variables — specifically, a conditional probability table stored as a flat tensor of log-probabilities.</li>
-<li><strong>E</strong> connects each factor to the variables in its scope (neighborhood).</li>
+<li><strong>E</strong> connects each factor to the variables in its scope (neighbourhood).</li>
 </ul>
 <h4 id="make-factor-graph"><code>make-factor-graph</code></h4>
 <p><strong>Syntax:</strong> <code>(make-factor-graph n-vars dims-tensor)</code> → FactorGraph</p>
@@ -1652,7 +1652,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <pre><code>ν_{v→f}(x_v) = ∏_{f&#39;∈ne(v)\f} μ_{f&#39;→v}(x_v)</code></pre>
 <p><strong>Beliefs (marginals):</strong></p>
 <pre><code>b(x_v) = (1/Z) · ∏_{f∈ne(v)} μ_{f→v}(x_v)</code></pre>
-<p>where Z is the normalization constant ensuring Σ_x b(x) = 1.</p>
+<p>where Z is the normalisation constant ensuring Σ_x b(x) = 1.</p>
 <p><strong>Convergence:</strong> The algorithm terminates when either (a) message deltas fall below an internal threshold ε, or (b) <code>max-iterations</code> is reached. For tree-structured factor graphs, convergence is guaranteed in one pass. For loopy graphs, convergence is empirical but generally reliable for well-conditioned problems.</p>
 <p><strong>Returns:</strong> A flat tensor of beliefs concatenated across variables: beliefs for variable 0 (|S_0| entries), then variable 1 (|S_1| entries), etc.</p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenFGInfer</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_fg_infer_tagged</code>.</p>
@@ -1674,8 +1674,8 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <pre><code>F = E_q[log q(s)] - E_q[log p(o, s)]
   = -Σ_i Σ_s q(s_i) · log p(o | s_i) + Σ_i Σ_s q(s_i) · log q(s_i)</code></pre>
 <p>where q(s_i) = b(x_i) are the current beliefs (from the most recent <code>fg-infer!</code> call), and p(o, s) is the joint probability of observations and states under the generative model.</p>
-<p><strong>Observations format:</strong> A tensor of <code>#(var_index observed_state)</code> pairs — NOT full state vectors. Each pair specifies one observed variable and its observed state.</p>
-<p><strong>Interpretation:</strong> Lower free energy indicates better model fit. Minimizing F with respect to model parameters (CPTs) is equivalent to maximizing the evidence lower bound (ELBO).</p>
+<p><strong>Observations format:</strong> A tensor of <code>#(var_index observed_state)</code> pairs, not full state vectors. Each pair specifies one observed variable and its observed state.</p>
+<p><strong>Interpretation:</strong> Lower free energy indicates better model fit. Minimising F with respect to model parameters (CPTs) is equivalent to maximising the evidence lower bound (ELBO).</p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenFreeEnergy</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_free_energy_tagged</code>.</p>
 <pre class="scheme"><code>;; Observe: variable 1 (umbrella) is in state 0 (yes)
 (define F (free-energy fg #(1.0 0.0)))
@@ -1689,8 +1689,8 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <p>Computes the <strong>expected free energy</strong> (EFE) G for a prospective action, which quantifies the anticipated information gain and pragmatic value of taking that action:</p>
 <pre><code>G = E_q[log q(s&#39;) - log p(o&#39;, s&#39;)]</code></pre>
 <p>This decomposes into two components: - <strong>Epistemic value</strong> (information gain): actions that reduce uncertainty about hidden states - <strong>Pragmatic value</strong> (goal satisfaction): actions that bring observations closer to preferences</p>
-<p>The policy minimizing G is preferred — this is the core decision-making principle in active inference. The agent selects actions that simultaneously maximize information gain and goal achievement.</p>
-<p><strong>Parameters:</strong> - <code>fg</code> — the factor graph (with current beliefs from <code>fg-infer!</code>) - <code>action-var</code> — the variable index representing the action - <code>action-state</code> — the specific action state to evaluate</p>
+<p>The policy minimising G is preferred, which is the core decision-making principle in active inference. The agent selects actions that simultaneously maximise information gain and goal achievement.</p>
+<p><strong>Parameters:</strong> - <code>fg</code>: the factor graph (with current beliefs from <code>fg-infer!</code>) - <code>action-var</code>: the variable index representing the action - <code>action-state</code>: the specific action state to evaluate</p>
 <p><strong>Returns:</strong> Scalar expected free energy for the given action.</p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenEFE</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_efe_tagged</code>.</p>
 <pre class="scheme"><code>;; Evaluate expected free energy for each possible action
@@ -1735,8 +1735,8 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 (fg-update-cpt! fg 0 #(-1.6094 -0.2231))   ; P(sunny) = 0.2 now
 (define new-beliefs (fg-infer! fg 20))       ; reconverge</code></pre>
 <h3 id="global-workspace">Global Workspace</h3>
-<p>The Global Workspace subsystem implements a computational model of Baars’ Global Workspace Theory (GWT, 1988). In GWT, consciousness is modeled as a “spotlight” mechanism where specialized processing modules (perception, memory, planning, etc.) compete for access to a shared broadcast medium. The winning module’s content becomes globally available to all other modules, enabling integrated information processing.</p>
-<p>This architecture is particularly relevant for multi-modal AI systems where heterogeneous processing streams must be integrated into coherent behavior.</p>
+<p>The Global Workspace subsystem implements a computational model of Baars’ Global Workspace Theory (GWT, 1988). In GWT, consciousness is modelled as a “spotlight” mechanism where specialised processing modules (perception, memory, planning, etc.) compete for access to a shared broadcast medium. The winning module’s content becomes globally available to all other modules, which supports integrated information processing.</p>
+<p>This architecture is particularly relevant for multi-modal AI systems where heterogeneous processing streams must be integrated into coherent behaviour.</p>
 <h4 id="competition-mechanism">Competition Mechanism</h4>
 <p>Each workspace step executes a competition cycle:</p>
 <ol type="1">
@@ -1749,8 +1749,8 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <h4 id="make-workspace"><code>make-workspace</code></h4>
 <p><strong>Syntax:</strong> <code>(make-workspace dim max-modules)</code> → Workspace</p>
 <p>Creates a global workspace with content tensors of dimensionality <code>dim</code> and capacity for up to <code>max-modules</code> registered modules.</p>
-<p><strong>Parameters:</strong> - <code>dim</code> — dimensionality of the content tensor (integer) - <code>max-modules</code> — maximum number of module slots (integer)</p>
-<p><strong>Returns:</strong> A <code>Workspace</code> (heap subtype 17) initialized with a zero content tensor.</p>
+<p><strong>Parameters:</strong> - <code>dim</code>: dimensionality of the content tensor (integer) - <code>max-modules</code>: maximum number of module slots (integer)</p>
+<p><strong>Returns:</strong> A <code>Workspace</code> (heap subtype 17) initialised with a zero content tensor.</p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenMakeWorkspace</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_make_workspace_tagged</code>.</p>
 <pre class="scheme"><code>(define ws (make-workspace 4 3))   ; 4-dimensional content, 3 module slots</code></pre>
 <h4 id="ws-register"><code>ws-register!</code></h4>
@@ -1760,7 +1760,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <li><code>salience</code> is a scalar number representing the module’s activation strength</li>
 <li><code>proposal-tensor</code> is the content the module proposes to broadcast</li>
 </ul>
-<p><strong>Parameters:</strong> - <code>ws</code> — the workspace - <code>name</code> — a string identifier for the module (for debugging/inspection) - <code>process-fn</code> — a closure with signature <code>(tensor → (cons number tensor))</code></p>
+<p><strong>Parameters:</strong> - <code>ws</code>: the workspace - <code>name</code>: a string identifier for the module (for debugging/inspection) - <code>process-fn</code>: a closure with signature <code>(tensor → (cons number tensor))</code></p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenWSRegister</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>, runtime <code>eshkol_ws_register_tagged</code>.</p>
 <pre class="scheme"><code>(ws-register! ws &quot;perception&quot;
   (lambda (content)
@@ -1779,12 +1779,12 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <ol type="1">
 <li>Calls each registered module’s closure with the current content tensor.</li>
 <li>Extracts activation strengths from each module’s returned pair.</li>
-<li>Applies softmax normalization: σ(z_i) = exp(z_i) / Σ_j exp(z_j).</li>
+<li>Applies softmax normalisation: σ(z_i) = exp(z_i) / Σ_j exp(z_j).</li>
 <li>Selects the module with the highest softmax probability as the winner.</li>
 <li>Broadcasts the winner’s proposal tensor as the new workspace content.</li>
 <li>Returns the mutated workspace.</li>
 </ol>
-<p><strong>Note:</strong> This function takes exactly <strong>one argument</strong> (the workspace). There is no separate input parameter — modules receive the current broadcast content, which serves as the input.</p>
+<p><strong>Note:</strong> This function takes exactly <strong>one argument</strong> (the workspace). There is no separate input parameter, so modules receive the current broadcast content, which serves as the input.</p>
 <p><strong>Implementation:</strong> <code>LogicWorkspaceCodegen::codegenWSStep</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/logic_workspace_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/logic_workspace_codegen.cpp</a>. The codegen generates a loop calling <code>codegenClosureCall</code> for each registered module. C runtime helpers <code>eshkol_ws_make_content_tensor</code> and <code>eshkol_ws_step_finalize</code> handle tensor wrapping and softmax broadcast respectively.</p>
 <pre class="scheme"><code>(ws-step! ws)
 ;; softmax([0.9, 0.3, 0.6]) → [0.422, 0.232, 0.313]
@@ -1874,10 +1874,10 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 </table>
 <hr />
 <h2 id="machine-learning--neural-networks">Machine Learning &amp; Neural Networks</h2>
-<p>Eshkol provides a comprehensive suite of compiler-level machine learning primitives spanning activation functions, loss functions, optimizers, weight initializers, learning rate schedulers, convolutional operations, and transformer architectures. All operations are first-class builtins dispatched through the LLVM codegen pipeline — not library wrappers — enabling SIMD acceleration for large tensors, automatic GPU dispatch above cost model thresholds, and seamless integration with Eshkol’s automatic differentiation system via <code>gradient</code>.</p>
+<p>Eshkol provides a suite of compiler-level machine learning primitives that span activation functions, loss functions, optimizers, weight initializers, learning rate schedulers, convolutional operations, and transformer architectures. All of these operations are first-class builtins which are dispatched through the LLVM codegen pipeline rather than library wrappers, which gives SIMD acceleration for large tensors, automatic GPU dispatch above cost model thresholds, and integration with Eshkol’s automatic differentiation system via <code>gradient</code>.</p>
 <p><strong>Architecture:</strong> Operations are dispatched in <code>LLVMCodeGenerator::codegenCall</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/llvm_codegen.cpp</a> and implemented in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer">tensor_codegen.cpp</a>. Backward passes are available for AD integration (e.g., <code>tensorReluBackward</code>, <code>tensorSigmoidBackward</code>).</p>
 <h3 id="activation-functions">Activation Functions</h3>
-<p>Activation functions introduce non-linearity into neural networks. Without them, any composition of linear layers collapses to a single affine transformation y = Wx + b, regardless of depth. Each activation function has distinct gradient properties that affect training dynamics — in particular, susceptibility to vanishing or exploding gradients, and the presence or absence of “dead” regions where gradients are zero.</p>
+<p>Activation functions introduce non-linearity into neural networks. Without them, any composition of linear layers collapses to a single affine transformation y = Wx + b, regardless of depth. Each activation function has distinct gradient properties that affect training dynamics, in particular susceptibility to vanishing or exploding gradients, and the presence or absence of “dead” regions where gradients are zero.</p>
 <p>All activation functions operate element-wise on tensors and return a new tensor of the same shape.</p>
 <blockquote>
 <p><strong>A number or a tensor.</strong> Every activation below takes either, and returns the same kind: <code>(softplus 0.0)</code> is <code>0.6931…</code> and <code>(softplus #(0.0))</code> is <code>#(0.6931…)</code>. One dispatch point lowers both — a tensor (or a reverse-mode node carrying one) through the tensor kernel, a number or a scalar differentiation carrier through the same formula over scalar primitives — so the two agree elementwise and both differentiate. A value that is neither raises a catchable type error. The optional second argument applies to both forms.</p>
@@ -1885,38 +1885,38 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <h4 id="relu"><code>relu</code></h4>
 <p><strong>Syntax:</strong> <code>(relu x)</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Rectified Linear Unit: f(x) = max(0, x).</p>
-<p><strong>Gradient:</strong> f’(x) = 1 if x &gt; 0, 0 otherwise. Sparse gradients promote efficient computation but risk “dead neurons” — units that output zero for all inputs and receive zero gradient, permanently ceasing to learn.</p>
+<p><strong>Gradient:</strong> f’(x) = 1 if x &gt; 0, 0 otherwise. Sparse gradients promote efficient computation but risk “dead neurons”, which are units that output zero for all inputs and receive zero gradient, permanently ceasing to learn.</p>
 <p><strong>Use case:</strong> Default activation for hidden layers in most architectures.</p>
 <p><strong>Implementation:</strong> <code>tensorRelu</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>. Backward: <code>tensorReluBackward</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>.</p>
 <h4 id="sigmoid"><code>sigmoid</code></h4>
 <p><strong>Syntax:</strong> <code>(sigmoid x)</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Logistic sigmoid: σ(x) = 1 / (1 + e^(-x)).</p>
-<p><strong>Gradient:</strong> σ’(x) = σ(x)(1 - σ(x)). Output range (0, 1). Saturates at extremes (x ≪ 0 or x ≫ 0), causing vanishing gradients in deep networks. Outputs are not zero-centered.</p>
+<p><strong>Gradient:</strong> σ’(x) = σ(x)(1 - σ(x)). Output range (0, 1). Saturates at extremes (x ≪ 0 or x ≫ 0), causing vanishing gradients in deep networks. Outputs are not zero-centred.</p>
 <p><strong>Use case:</strong> Binary classification output layers, gating mechanisms (LSTM, GRU).</p>
 <p><strong>Implementation:</strong> <code>tensorSigmoid</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>. Backward: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_codegen.cpp</a>.</p>
 <h4 id="softmax"><code>softmax</code></h4>
 <p><strong>Syntax:</strong> <code>(softmax t)</code> → Tensor</p>
-<p>Normalized exponential: softmax(x)_i = exp(x_i) / Σ_j exp(x_j).</p>
-<p><strong>Gradient:</strong> The Jacobian is J_ij = p_i(δ_ij - p_j) where p = softmax(x). Unlike element-wise activations, softmax couples all elements — each output depends on all inputs.</p>
-<p>Numerically stabilized: internally computes exp(x_i - max(x)) to prevent overflow.</p>
-<p><strong>Use case:</strong> Multi-class classification output (produces a probability distribution that sums to 1), attention weight normalization in transformers.</p>
+<p>Normalised exponential: softmax(x)_i = exp(x_i) / Σ_j exp(x_j).</p>
+<p><strong>Gradient:</strong> The Jacobian is J_ij = p_i(δ_ij - p_j) where p = softmax(x). Unlike element-wise activations, softmax couples all elements, so each output depends on all inputs.</p>
+<p>Numerically stabilised: internally computes exp(x_i - max(x)) to prevent overflow.</p>
+<p><strong>Use case:</strong> Multi-class classification output (produces a probability distribution that sums to 1), attention weight normalisation in transformers.</p>
 <p><strong>Implementation:</strong> <code>tensorSoftmax</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>. Backward: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_codegen.cpp</a>.</p>
 <h4 id="gelu"><code>gelu</code></h4>
 <p><strong>Syntax:</strong> <code>(gelu x)</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Gaussian Error Linear Unit: GELU(x) = x · Φ(x) ≈ x · σ(1.702x), where Φ is the standard Gaussian CDF.</p>
-<p><strong>Gradient:</strong> Smooth and non-monotonic. Unlike ReLU, provides non-zero gradients for negative inputs, enabling information flow through negative activations.</p>
-<p><strong>Use case:</strong> Transformer architectures (BERT, GPT, ViT). Outperforms ReLU in language modeling tasks due to smoother optimization landscape.</p>
+<p><strong>Gradient:</strong> Smooth and non-monotonic. Unlike ReLU, it provides non-zero gradients for negative inputs, which lets information flow through negative activations.</p>
+<p><strong>Use case:</strong> Transformer architectures (BERT, GPT, ViT). It outperforms ReLU in language modelling tasks because its optimisation landscape is smoother.</p>
 <p><strong>Implementation:</strong> <code>tensorGelu</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>. Backward: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_codegen.cpp</a>.</p>
 <h4 id="leaky-relu"><code>leaky-relu</code></h4>
 <p><strong>Syntax:</strong> <code>(leaky-relu x [α])</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Leaky ReLU: f(x) = x if x &gt; 0, αx otherwise. Default α = 0.01.</p>
-<p><strong>Gradient:</strong> f’(x) = 1 if x &gt; 0, α otherwise. The small positive slope for negative inputs eliminates dead neurons — every unit always receives non-zero gradient.</p>
+<p><strong>Gradient:</strong> f’(x) = 1 if x &gt; 0, α otherwise. The small positive slope for negative inputs eliminates dead neurons, and every unit always receives non-zero gradient.</p>
 <p><strong>Use case:</strong> Drop-in replacement for ReLU when dead neurons are observed during training.</p>
 <p><strong>Implementation:</strong> <code>tensorLeakyRelu</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>. Backward: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_codegen.cpp</a>.</p>
 <h4 id="silu"><code>silu</code></h4>
 <p><strong>Syntax:</strong> <code>(silu x)</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Sigmoid Linear Unit (Swish): SiLU(x) = x · σ(x).</p>
-<p><strong>Gradient:</strong> Self-gated — the sigmoid acts as a learnable gate on the linear signal. Smooth, non-monotonic, and bounded below. Gradients flow more uniformly than ReLU.</p>
+<p><strong>Gradient:</strong> The sigmoid acts as a learnable gate on the linear signal. It is smooth, non-monotonic, and bounded below. Gradients flow more uniformly than ReLU.</p>
 <p><strong>Use case:</strong> EfficientNet, modern ConvNets. Often outperforms both ReLU and GELU.</p>
 <p><strong>Implementation:</strong> <code>tensorSilu</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>. Backward: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_codegen.cpp</a>.</p>
 <h4 id="swish"><code>swish</code></h4>
@@ -1924,7 +1924,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <p>Swish: f(x) = x · σ(βx). With the default β = 1 this is <a href="/docs#page=api_reference&amp;silu" data-url="/content/api_reference.html"><code>silu</code></a>.</p>
 <p><strong>Gradient:</strong> f’(x) = σ(βx) + βx · σ(βx)(1 - σ(βx)).</p>
 <p><strong>Use case:</strong> The self-gated activation of EfficientNet and friends, with β left free.</p>
-<p><strong>Implementation:</strong> the activation family dispatch in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/llvm_codegen.cpp</a>; the tensor path reaches <code>tensorSilu</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>.</p>
+<p><strong>Implementation:</strong> The activation family dispatch in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/llvm_codegen.cpp</a>, and the tensor path reaches <code>tensorSilu</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>.</p>
 <h4 id="elu"><code>elu</code></h4>
 <p><strong>Syntax:</strong> <code>(elu x [α])</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Exponential Linear Unit: f(x) = x if x &gt; 0, α(e^x - 1) otherwise. Default α = 1.0.</p>
@@ -1934,9 +1934,9 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <h4 id="selu"><code>selu</code></h4>
 <p><strong>Syntax:</strong> <code>(selu x)</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Scaled Exponential Linear Unit: SELU(x) = λ · ELU(x, α) where λ ≈ 1.0507 and α ≈ 1.6733.</p>
-<p>These specific constants were derived analytically (Klambauer et al., 2017) to ensure the <strong>self-normalizing property</strong>: if inputs have zero mean and unit variance, outputs maintain zero mean and unit variance. This holds across arbitrarily deep networks, eliminating the need for batch normalization.</p>
-<p><strong>Prerequisite:</strong> Works best with LeCun normal initialization (<code>lecun-normal!</code>).</p>
-<p><strong>Use case:</strong> Deep fully-connected networks without batch normalization.</p>
+<p>These specific constants were derived analytically (Klambauer et al., 2017) to ensure the <strong>self-normalizing property</strong>: if inputs have zero mean and unit variance, outputs maintain zero mean and unit variance. This holds across arbitrarily deep networks, eliminating the need for batch normalisation.</p>
+<p><strong>Prerequisite:</strong> Works best with LeCun normal initialisation (<code>lecun-normal!</code>).</p>
+<p><strong>Use case:</strong> Deep fully-connected networks without batch normalisation.</p>
 <p><strong>Implementation:</strong> <code>tensorSelu</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>.</p>
 <h4 id="mish"><code>mish</code></h4>
 <p><strong>Syntax:</strong> <code>(mish x)</code> → Number or Tensor (whichever <code>x</code> is)</p>
@@ -1948,7 +1948,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <p><strong>Syntax:</strong> <code>(hard-swish x)</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Piecewise linear approximation of Swish: f(x) = x · min(max(x + 3, 0), 6) / 6.</p>
 <p><strong>Gradient:</strong> Piecewise linear, computationally cheaper than SiLU/Swish. Negligible accuracy difference in practice.</p>
-<p><strong>Use case:</strong> Mobile and edge deployment (MobileNetV3). Optimized for inference speed on resource-constrained devices.</p>
+<p><strong>Use case:</strong> Mobile and edge deployment (MobileNetV3). Optimised for inference speed on resource-constrained devices.</p>
 <p><strong>Implementation:</strong> <code>tensorHardSwish</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>.</p>
 <h4 id="hard-sigmoid"><code>hard-sigmoid</code></h4>
 <p><strong>Syntax:</strong> <code>(hard-sigmoid x)</code> → Number or Tensor (whichever <code>x</code> is)</p>
@@ -1959,19 +1959,19 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <h4 id="softplus"><code>softplus</code></h4>
 <p><strong>Syntax:</strong> <code>(softplus x [β])</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Smooth approximation of ReLU: f(x) = ln(1 + e^x).</p>
-<p><strong>Gradient:</strong> f’(x) = σ(x) (the sigmoid function). Always positive, never zero. Numerically stabilized for large x: softplus(x) ≈ x when x ≫ 0.</p>
+<p><strong>Gradient:</strong> f’(x) = σ(x) (the sigmoid function). Always positive, never zero. Numerically stabilised for large x: softplus(x) ≈ x when x ≫ 0.</p>
 <p><strong>Use case:</strong> Parameterizing positive-only quantities (e.g., variance in variational inference, concentration parameters in Bayesian models).</p>
 <p><strong>Implementation:</strong> <code>tensorSoftplus</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>.</p>
 <h4 id="celu"><code>celu</code></h4>
 <p><strong>Syntax:</strong> <code>(celu x [α])</code> → Number or Tensor (whichever <code>x</code> is)</p>
 <p>Continuously Differentiable ELU: f(x) = max(0, x) + min(0, α(e^(x/α) - 1)). Default α = 1.0.</p>
-<p><strong>Gradient:</strong> Continuous and everywhere differentiable (unlike ELU which has a derivative discontinuity at x = 0). This smoothness property improves optimization convergence.</p>
+<p><strong>Gradient:</strong> Continuous and everywhere differentiable (unlike ELU which has a derivative discontinuity at x = 0). This smoothness property improves optimisation convergence.</p>
 <p><strong>Use case:</strong> Research architectures requiring smooth activation functions.</p>
 <p><strong>Implementation:</strong> <code>tensorCelu</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>.</p>
 <h4 id="dropout"><code>dropout</code></h4>
 <p><strong>Syntax:</strong> <code>(dropout t rate training)</code> → Tensor</p>
-<p>Regularization technique: during training, randomly zeros elements with probability <code>rate</code> and scales surviving elements by 1/(1 - rate) to maintain expected value. During inference (training = <code>#f</code>), returns the input unchanged.</p>
-<p><strong>Parameters:</strong> - <code>t</code> — input tensor - <code>rate</code> — dropout probability ∈ [0, 1) - <code>training</code> — boolean: <code>#t</code> for training mode, <code>#f</code> for inference</p>
+<p>Regularisation technique: during training, randomly zeros elements with probability <code>rate</code> and scales surviving elements by 1/(1 - rate) to maintain expected value. During inference (training = <code>#f</code>), returns the input unchanged.</p>
+<p><strong>Parameters:</strong> - <code>t</code>: input tensor - <code>rate</code>: dropout probability ∈ [0, 1) - <code>training</code>: boolean: <code>#t</code> for training mode, <code>#f</code> for inference</p>
 <p><strong>Theory:</strong> Dropout (Srivastava et al., 2014) can be interpreted as approximate Bayesian inference over an ensemble of 2^n sub-networks, where n is the number of units. It prevents co-adaptation of feature detectors.</p>
 <p><strong>Implementation:</strong> <code>tensorDropout</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_activation_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_activation_codegen.cpp</a>.</p>
 <h4 id="activation-function-examples">Activation Function Examples</h4>
@@ -1986,25 +1986,25 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 (mish x)               ; =&gt; #(-0.2525014826957091 -0.30340146137410895 0.0 0.8650983882673103 1.9439589595339946)
 (dropout x 0.5 #t)     ; =&gt; #(0.0 -2.0 0.0 2.0 0.0) (varies, scaled by 2)
 (dropout x 0.5 #f)     ; =&gt; #(-2.0 -1.0 0.0 1.0 2.0) (unchanged in inference)</code></pre>
-<p>(An integral double prints with its decimal point — see <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/numeric-tower.md#exactness" target="_blank" rel="noopener noreferrer">the numeric tower</a>. <code>#(0.0 0.0 0.0 1.0 2.0)</code> above is five inexact values.)</p>
+<p>(An integral double prints with its decimal point, see <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/language/numeric-tower.md#exactness" target="_blank" rel="noopener noreferrer">the numeric tower</a>. <code>#(0.0 0.0 0.0 1.0 2.0)</code> above is five inexact values.)</p>
 <blockquote>
 <p><strong>Known limitation — <code>leaky-relu</code>’s α argument is ignored (build item).</strong> <code>(leaky-relu x 0.1)</code> and <code>(leaky-relu x 0.5)</code> both answer <code>#(-0.02 -0.01 0 1 2)</code>: the documented α is accepted and then not applied, so the negative slope is always the default 0.01. The signature and semantics above are the contract; the codegen does not yet honour the second operand. Until it does, use <code>(leaky-relu x)</code> for the default slope, or scale explicitly.</p>
 </blockquote>
 <h3 id="loss-functions">Loss Functions</h3>
-<p>Loss functions quantify the discrepancy between model predictions and ground truth targets. They provide the scalar objective L(θ) that gradient descent minimizes. The choice of loss function encodes assumptions about the data distribution: MSE corresponds to Gaussian noise, cross-entropy to categorical distributions, and MAE to Laplacian noise.</p>
+<p>Loss functions quantify the discrepancy between model predictions and ground truth targets. They provide the scalar objective L(θ) that gradient descent minimises. The choice of loss function encodes assumptions about the data distribution: MSE corresponds to Gaussian noise, cross-entropy to categorical distributions, and MAE to Laplacian noise.</p>
 <p>All loss functions accept tensor inputs and return a scalar (0-dimensional) value.</p>
 <h4 id="mse-loss"><code>mse-loss</code></h4>
 <p><strong>Syntax:</strong> <code>(mse-loss pred target)</code> → Number</p>
 <p>Mean Squared Error: L = (1/n) Σ_i (ŷ_i - y_i)².</p>
 <p><strong>Gradient:</strong> ∂L/∂ŷ_i = (2/n)(ŷ_i - y_i). Linear gradient — penalizes large errors quadratically.</p>
-<p><strong>Probabilistic interpretation:</strong> Maximizing the log-likelihood under a Gaussian noise model N(y | ŷ, σ²) with constant σ.</p>
+<p><strong>Probabilistic interpretation:</strong> Maximising the log-likelihood under a Gaussian noise model N(y | ŷ, σ²) with constant σ.</p>
 <p><strong>Use case:</strong> Regression tasks with Gaussian-distributed residuals.</p>
 <p><strong>Implementation:</strong> <code>mseLoss</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_loss_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_loss_codegen.cpp</a>.</p>
 <h4 id="mae-loss"><code>mae-loss</code></h4>
 <p><strong>Syntax:</strong> <code>(mae-loss pred target)</code> → Number</p>
 <p>Mean Absolute Error: L = (1/n) Σ_i |ŷ_i - y_i|.</p>
 <p><strong>Gradient:</strong> ∂L/∂ŷ_i = (1/n) · sign(ŷ_i - y_i). Constant magnitude — robust to outliers compared to MSE, but non-differentiable at ŷ_i = y_i (subgradient used).</p>
-<p><strong>Probabilistic interpretation:</strong> Maximizing log-likelihood under Laplacian noise.</p>
+<p><strong>Probabilistic interpretation:</strong> Maximising log-likelihood under Laplacian noise.</p>
 <p><strong>Use case:</strong> Regression with outliers; median regression.</p>
 <p><strong>Implementation:</strong> <code>maeLoss</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_loss_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_loss_codegen.cpp</a>.</p>
 <h4 id="cross-entropy-loss"><code>cross-entropy-loss</code></h4>
@@ -2033,14 +2033,14 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <h4 id="huber-loss"><code>huber-loss</code></h4>
 <p><strong>Syntax:</strong> <code>(huber-loss pred target [δ])</code> → Number</p>
 <p>Huber loss: L = 0.5a² if |a| ≤ δ, δ(|a| - 0.5δ) otherwise, where a = ŷ - y. Default δ = 1.0.</p>
-<p><strong>Gradient:</strong> Behaves like MSE for small errors (|a| ≤ δ) and like MAE for large errors (|a| &gt; δ). This interpolation provides robustness to outliers while maintaining smooth gradients near the optimum.</p>
+<p><strong>Gradient:</strong> Behaves like MSE for small errors (|a| ≤ δ) and like MAE for large errors (|a| &gt; δ). This interpolation provides resilience to outliers while maintaining smooth gradients near the optimum.</p>
 <p><strong>Use case:</strong> Regression that needs robustness without the non-differentiability of MAE.</p>
 <p><strong>Implementation:</strong> <code>huberLoss</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_loss_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_loss_codegen.cpp</a>.</p>
 <h4 id="kl-div-loss"><code>kl-div-loss</code></h4>
 <p><strong>Syntax:</strong> <code>(kl-div-loss P Q)</code> → Number</p>
 <p>Kullback-Leibler Divergence: D_KL(P ‖ Q) = Σ_i P_i · log(P_i / Q_i).</p>
 <p><strong>Properties:</strong> Non-negative (D_KL ≥ 0), zero iff P = Q. <strong>Not symmetric:</strong> D_KL(P‖Q) ≠ D_KL(Q‖P).</p>
-<p><strong>Use case:</strong> Distribution matching in variational autoencoders (VAEs), knowledge distillation. In VAEs, minimizes D_KL(q(z|x) ‖ p(z)) where q is the encoder and p is the prior.</p>
+<p><strong>Use case:</strong> Distribution matching in variational autoencoders (VAEs), knowledge distillation. In VAEs, minimises D_KL(q(z|x) ‖ p(z)) where q is the encoder and p is the prior.</p>
 <p><strong>Implementation:</strong> <code>klDivLoss</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_loss_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_loss_codegen.cpp</a>.</p>
 <h4 id="hinge-loss"><code>hinge-loss</code></h4>
 <p><strong>Syntax:</strong> <code>(hinge-loss pred target)</code> → Number</p>
@@ -2050,7 +2050,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <p><strong>Implementation:</strong> <code>hingeLoss</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_loss_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_loss_codegen.cpp</a>.</p>
 <h4 id="smooth-l1-loss"><code>smooth-l1-loss</code></h4>
 <p><strong>Syntax:</strong> <code>(smooth-l1-loss pred target [β])</code> → Number</p>
-<p>Smooth L1 (Huber variant): parameterized by β (default 1.0). Equivalent to <code>huber-loss</code> with δ = β, but follows the convention used in object detection literature.</p>
+<p>Smooth L1 (Huber variant): parameterised by β (default 1.0). Equivalent to <code>huber-loss</code> with δ = β, but follows the convention used in object detection literature.</p>
 <p><strong>Use case:</strong> Object detection bounding box regression (Faster R-CNN, SSD).</p>
 <p><strong>Implementation:</strong> <code>smoothL1Loss</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_loss_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_loss_codegen.cpp</a>.</p>
 <h4 id="focal-loss"><code>focal-loss</code></h4>
@@ -2074,7 +2074,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <h4 id="label-smoothing-loss"><code>label-smoothing-loss</code></h4>
 <p><strong>Syntax:</strong> <code>(label-smoothing-loss logits targets n-classes [ε])</code> → Number</p>
 <p>Cross-entropy with smoothed targets: y’_i = (1 - ε) · y_i + ε / n-classes. Default ε = 0.1.</p>
-<p><strong>Theory:</strong> Prevents the model from becoming overconfident by spreading a small probability mass ε uniformly across all classes. Improves calibration and generalization (Szegedy et al., 2016).</p>
+<p><strong>Theory:</strong> Prevents the model from becoming overconfident by spreading a small probability mass ε uniformly across all classes. Improves calibration and generalisation (Szegedy et al., 2016).</p>
 <p><strong>Use case:</strong> Large classification tasks, knowledge distillation, model calibration.</p>
 <p><strong>Implementation:</strong> <code>labelSmoothingLoss</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_loss_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_loss_codegen.cpp</a>.</p>
 <h4 id="cosine-embedding-loss"><code>cosine-embedding-loss</code></h4>
@@ -2100,7 +2100,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 ;; = max(d(a,p) - d(a,n) + 1, 0) = max(0.1414 - 1.4142 + 1, 0) = 0 — an easy
 ;; triplet, already satisfying the margin, so no gradient signal.</code></pre>
 <h3 id="optimizers">Optimizers</h3>
-<p>Optimizers adjust model parameters θ to minimize a loss function L(θ) by following gradient information. The simplest approach is stochastic gradient descent (SGD): θ ← θ - η∇L, where η is the learning rate. Adaptive methods (Adam, RMSprop, AdaGrad) maintain per-parameter learning rates based on gradient history, enabling faster convergence on ill-conditioned loss landscapes.</p>
+<p>Optimizers adjust model parameters θ to minimise a loss function L(θ) by following gradient information. The simplest approach is stochastic gradient descent (SGD): θ ← θ - η∇L, where η is the learning rate. Adaptive methods (Adam, RMSprop, AdaGrad) maintain per-parameter learning rates based on gradient history, which can lead to faster convergence on ill-conditioned loss surfaces.</p>
 <p>All Eshkol optimizers modify parameter tensors <strong>in-place</strong> for memory efficiency.</p>
 <h4 id="sgd-step"><code>sgd-step</code></h4>
 <p><strong>Syntax:</strong> <code>(sgd-step params grads lr [momentum velocity])</code> → void</p>
@@ -2110,7 +2110,7 @@ Shape (3, 1)    + Shape (3,)       → Error: trailing dims (1 vs empty, not 1 v
 <pre><code>v_t = μ · v_{t-1} + g_t
 θ_t = θ_{t-1} - η · v_t</code></pre>
 <p>where μ is the momentum coefficient. The velocity tensor <code>velocity</code> is modified in-place to accumulate gradient history.</p>
-<p><strong>Parameters:</strong> - <code>params</code> — parameter tensor (modified in-place) - <code>grads</code> — gradient tensor (same shape as params) - <code>lr</code> — learning rate η (scalar) - <code>momentum</code> — momentum coefficient μ (scalar, optional) - <code>velocity</code> — velocity tensor (modified in-place, optional, same shape as params)</p>
+<p><strong>Parameters:</strong> - <code>params</code>: parameter tensor (modified in-place) - <code>grads</code>: gradient tensor (same shape as params) - <code>lr</code>: learning rate η (scalar) - <code>momentum</code>: momentum coefficient μ (scalar, optional) - <code>velocity</code>: velocity tensor (modified in-place, optional, same shape as params)</p>
 <p><strong>Implementation:</strong> <code>sgdStep</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_training_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_training_codegen.cpp</a>.</p>
 <h4 id="adam-step"><code>adam-step</code></h4>
 <p><strong>Syntax:</strong> <code>(adam-step params grads lr m v t [β₁ β₂ ε])</code> → void</p>
@@ -2121,13 +2121,13 @@ m̂_t = m_t / (1 - β₁^t)                         (bias correction)
 v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 θ_t = θ_{t-1} - η · m̂_t / (√v̂_t + ε)</code></pre>
 <p><strong>Defaults:</strong> β₁ = 0.9, β₂ = 0.999, ε = 1e-8.</p>
-<p><strong>Parameters:</strong> - <code>params</code> — parameter tensor (modified in-place) - <code>grads</code> — gradient tensor - <code>lr</code> — learning rate η - <code>m</code> — first moment tensor (modified in-place, initialized to zeros) - <code>v</code> — second moment tensor (modified in-place, initialized to zeros) - <code>t</code> — step count (integer, for bias correction; starts at 1)</p>
+<p><strong>Parameters:</strong> - <code>params</code>: parameter tensor (modified in-place) - <code>grads</code>: gradient tensor - <code>lr</code>: learning rate η - <code>m</code>: first moment tensor (modified in-place, initialised to zeros) - <code>v</code>: second moment tensor (modified in-place, initialised to zeros) - <code>t</code>: step count (integer, for bias correction; starts at 1)</p>
 <p><strong>Implementation:</strong> <code>adamStep</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_training_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_training_codegen.cpp</a>.</p>
 <h4 id="adamw-step"><code>adamw-step</code></h4>
 <p><strong>Syntax:</strong> <code>(adamw-step params grads lr m v t [β₁ β₂ ε wd])</code> → void</p>
 <p>AdamW (Loshchilov &amp; Hutter, 2019). Decouples weight decay from the adaptive learning rate:</p>
 <pre><code>θ_t = θ_{t-1} · (1 - η · λ) - η · m̂_t / (√v̂_t + ε)</code></pre>
-<p>The critical difference from L2 regularization in Adam: weight decay is applied directly to the parameters, not through the gradient. This decoupling prevents the adaptive learning rate from counteracting the regularization effect.</p>
+<p>The critical difference from L2 regularisation in Adam: weight decay is applied directly to the parameters, not through the gradient. This decoupling prevents the adaptive learning rate from counteracting the regularisation effect.</p>
 <p><strong>Defaults:</strong> β₁ = 0.9, β₂ = 0.999, ε = 1e-8, wd = 0.01.</p>
 <p><strong>Implementation:</strong> <code>adamwStep</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_training_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_training_codegen.cpp</a>.</p>
 <h4 id="rmsprop-step"><code>rmsprop-step</code></h4>
@@ -2153,11 +2153,11 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 <h4 id="clip-grad-norm"><code>clip-grad-norm!</code></h4>
 <p><strong>Syntax:</strong> <code>(clip-grad-norm! grads max-norm)</code> → Number</p>
 <p>If the L2 norm of the gradient tensor exceeds <code>max-norm</code>, scales the gradient by <code>max-norm / ‖g‖</code> to constrain it. Returns the original (pre-clip) norm.</p>
-<p><strong>Theory:</strong> Gradient clipping (Pascanu et al., 2013) is essential for training recurrent networks and transformers, where gradients can explode due to repeated matrix multiplication in the computational graph. The returned norm can be monitored for training health diagnostics.</p>
+<p><strong>Theory:</strong> Gradient clipping (Pascanu et al., 2013) is important for training recurrent networks and transformers, where gradients can explode due to repeated matrix multiplication in the computational graph. The returned norm can be monitored for training health diagnostics.</p>
 <p><strong>Implementation:</strong> <code>clipGradNorm</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_training_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_training_codegen.cpp</a>.</p>
 <h4 id="check-grad-health"><code>check-grad-health</code></h4>
 <p><strong>Syntax:</strong> <code>(check-grad-health tensor)</code> → Integer</p>
-<p>Counts the number of NaN and Inf values in the tensor. A return value of 0 indicates a healthy gradient tensor. Non-zero values indicate numerical instability — typically caused by learning rates that are too high, division by zero in the loss function, or overflow in deep computational graphs.</p>
+<p>Counts the number of NaN and Inf values in the tensor. A return value of 0 indicates a healthy gradient tensor. Non-zero values indicate numerical instability, typically caused by learning rates that are too high, division by zero in the loss function, or overflow in deep computational graphs.</p>
 <p><strong>Implementation:</strong> <code>checkGradHealth</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_training_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_training_codegen.cpp</a>.</p>
 <h4 id="optimizer-examples">Optimizer Examples</h4>
 <pre class="scheme"><code>;; Simple SGD training step
@@ -2178,7 +2178,7 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 (when (&gt; (check-grad-health grads) 0)
   (display &quot;Error: NaN/Inf in gradients\n&quot;))</code></pre>
 <h3 id="weight-initializers">Weight Initializers</h3>
-<p>Weight initialization sets the scale of parameters to preserve signal variance through forward and backward passes. Incorrect initialization causes vanishing gradients (outputs shrink layer by layer) or exploding gradients (outputs grow unbounded). The key insight is matching the initialization variance to the activation function’s properties.</p>
+<p>Weight initialisation sets the scale of parameters to preserve signal variance through forward and backward passes. Incorrect initialisation causes vanishing gradients (outputs shrink layer by layer) or exploding gradients (outputs grow unbounded). The key insight is matching the initialisation variance to the activation function’s properties.</p>
 <p>All initializers modify the tensor <strong>in-place</strong> by sampling from the specified distribution. Parameters <code>fi</code> (fan-in) and <code>fo</code> (fan-out) refer to the number of input and output units of the layer, respectively.</p>
 <h4 id="xavier-uniform"><code>xavier-uniform!</code></h4>
 <p><strong>Syntax:</strong> <code>(xavier-uniform! t fi fo)</code> → void</p>
@@ -2192,7 +2192,7 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 <h4 id="kaiming-uniform"><code>kaiming-uniform!</code></h4>
 <p><strong>Syntax:</strong> <code>(kaiming-uniform! t fi)</code> → void</p>
 <p>He et al. (2015): U[-√(6/fi), √(6/fi)].</p>
-<p><strong>Variance:</strong> 2/fi. Derived for ReLU activations, which zero out half the signal (effectively halving the variance). Compensates by doubling the initialization variance compared to Xavier.</p>
+<p><strong>Variance:</strong> 2/fi. Derived for ReLU activations, which zero out half the signal (effectively halving the variance). Compensates by doubling the initialisation variance compared to Xavier.</p>
 <p><strong>Implementation:</strong> <code>kaimingUniform</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_training_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_training_codegen.cpp</a>.</p>
 <h4 id="kaiming-normal"><code>kaiming-normal!</code></h4>
 <p><strong>Syntax:</strong> <code>(kaiming-normal! t fi)</code> → void</p>
@@ -2241,7 +2241,7 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 </tbody>
 </table>
 <h3 id="learning-rate-schedulers">Learning Rate Schedulers</h3>
-<p>Learning rate scheduling decays η over training, enabling large initial steps (fast convergence across the loss landscape) followed by small steps (fine-tuning near the optimum). All schedulers return the adjusted learning rate as a scalar — they do not modify any state.</p>
+<p>Learning rate scheduling decays η over training, which lets large initial steps drive fast convergence across the loss surface, followed by small steps that fine-tune near the optimum. All schedulers return the adjusted learning rate as a scalar, and they do not modify any state.</p>
 <h4 id="cosine-annealing-lr"><code>cosine-annealing-lr</code></h4>
 <p><strong>Syntax:</strong> <code>(cosine-annealing-lr base-lr min-lr step total)</code> → Number</p>
 <p>Cosine annealing: η_t = min-lr + 0.5 · (base-lr − min-lr) · (1 + cos(π · step / total)).</p>
@@ -2258,7 +2258,7 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 <p><strong>Syntax:</strong> <code>(linear-warmup-lr base-lr step warmup)</code> → Number</p>
 <p>Linear warmup: η_t = base-lr · min(step / warmup, 1).</p>
 <p>Ramps the learning rate linearly from 0 to <code>base-lr</code> over <code>warmup</code> steps. After warmup completes, returns <code>base-lr</code> unchanged.</p>
-<p><strong>Theory:</strong> Large learning rates early in training (before the running statistics in Adam/batch-norm stabilize) can cause divergence. Warmup allows the optimizer state to accumulate meaningful statistics before taking large steps.</p>
+<p><strong>Theory:</strong> Large learning rates early in training (before the running statistics in Adam/batch-norm stabilise) can cause divergence. Warmup allows the optimizer state to accumulate meaningful statistics before taking large steps.</p>
 <p><strong>Use case:</strong> Combined with cosine annealing for transformer training.</p>
 <p><strong>Implementation:</strong> <code>linearWarmupLR</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_training_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_training_codegen.cpp</a>.</p>
 <h4 id="exponential-decay-lr"><code>exponential-decay-lr</code></h4>
@@ -2284,7 +2284,7 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 <p><strong>Known limitation — a scheduler called through a user function’s parameter answers 0 (build item).</strong> The composition above is the intended shape, and the direct calls show the intended values. But <code>(define (w s) (linear-warmup-lr 0.001 s 1000))</code> makes <code>(w 500)</code> answer <code>0</code> where <code>(linear-warmup-lr 0.001 500 1000)</code> answers <code>5e-04</code>: the <code>step</code> operand arriving as a user function’s parameter is not read the way a literal is. <code>lr-schedule</code> above therefore prints <code>0</code> for both warmup queries on this build. Call the scheduler with the step expression written at the call site, or bind it to a top-level value, until the operand handling is extended.</p>
 </blockquote>
 <h3 id="convolutional-neural-networks">Convolutional Neural Networks</h3>
-<p>Convolution extracts local spatial features by sliding a learnable kernel over the input tensor. The convolution theorem shows that this operation in the spatial domain corresponds to pointwise multiplication in the frequency domain; however, for small kernels the direct spatial computation (or the im2col transformation + GEMM) is more efficient.</p>
+<p>Convolution extracts local spatial features by sliding a learnable kernel over the input tensor. The convolution theorem shows that this operation in the spatial domain corresponds to pointwise multiplication in the frequency domain, though for small kernels the direct spatial computation (or the im2col transformation + GEMM) is more efficient.</p>
 <h4 id="conv1d"><code>conv1d</code></h4>
 <p><strong>Syntax:</strong> <code>(conv1d input kernel stride padding)</code> → Tensor</p>
 <p>1D convolution for sequential data. Slides a kernel along the length dimension.</p>
@@ -2293,7 +2293,7 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 <p><strong>Implementation:</strong> <code>conv1d</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_conv_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_conv_codegen.cpp</a>.</p>
 <h4 id="conv2d"><code>conv2d</code></h4>
 <p><strong>Syntax:</strong> <code>(conv2d input kernel stride padding)</code> → Tensor</p>
-<p>2D convolution via im2col + GEMM. The im2col transformation rearranges input patches into columns of a matrix, converting the convolution to a single matrix multiplication — enabling use of highly optimized BLAS routines (cBLAS/Apple Accelerate).</p>
+<p>2D convolution via im2col + GEMM. The im2col transformation rearranges input patches into columns of a matrix, converting the convolution to a single matrix multiplication, which enables use of highly optimised BLAS routines (cBLAS/Apple Accelerate).</p>
 <p><strong>Shapes:</strong> - Input: (batch, H, W, in_channels) - Kernel: (out_channels, in_channels, kH, kW) - Output: (batch, out_H, out_W, out_channels) where out_H = ⌊(H + 2·padding - kH) / stride⌋ + 1 (analogous for W)</p>
 <p><strong>Implementation:</strong> <code>conv2d</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_conv_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_conv_codegen.cpp</a>.</p>
 <h4 id="conv3d"><code>conv3d</code></h4>
@@ -2308,18 +2308,18 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 <p><strong>Implementation:</strong> <code>maxPool2d</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_conv_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_conv_codegen.cpp</a>.</p>
 <h4 id="avg-pool2d"><code>avg-pool2d</code></h4>
 <p><strong>Syntax:</strong> <code>(avg-pool2d input kernel-size stride padding)</code> → Tensor</p>
-<p>2D average pooling: computes the mean value in each kernel-sized window. Smoother than max pooling — preserves more information about the spatial distribution of activations.</p>
+<p>2D average pooling computes the mean value in each kernel-sized window. It is smoother than max pooling and preserves more information about the spatial distribution of activations.</p>
 <p><strong>Implementation:</strong> <code>avgPool2d</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_conv_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_conv_codegen.cpp</a>.</p>
 <h4 id="batch-norm"><code>batch-norm</code></h4>
 <p><strong>Syntax:</strong> <code>(batch-norm input γ β ε)</code> → Tensor</p>
-<p>Batch Normalization (Ioffe &amp; Szegedy, 2015): normalizes each feature across the batch dimension:</p>
+<p>Batch Normalisation (Ioffe &amp; Szegedy, 2015): normalises each feature across the batch dimension:</p>
 <pre><code>ŷ = γ · (x - μ_batch) / √(σ²_batch + ε) + β</code></pre>
-<p>where μ_batch and σ²_batch are the mean and variance computed per feature over the batch. γ (scale) and β (shift) are learnable parameters that allow the network to restore representational power after normalization.</p>
-<p><strong>Properties:</strong> Reduces internal covariate shift, enables higher learning rates, acts as regularization. Batch-dependent — behavior changes between training and inference.</p>
+<p>where μ_batch and σ²_batch are the mean and variance computed per feature over the batch. γ (scale) and β (shift) are learnable parameters that allow the network to restore representational power after normalisation.</p>
+<p><strong>Properties:</strong> Reduces internal covariate shift, enables higher learning rates, acts as regularisation. Batch-dependent — behaviour changes between training and inference.</p>
 <p><strong>Implementation:</strong> <code>batchNorm</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_conv_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_conv_codegen.cpp</a>.</p>
 <h4 id="layer-norm"><code>layer-norm</code></h4>
 <p><strong>Syntax:</strong> <code>(layer-norm input γ β ε)</code> → Tensor</p>
-<p>Layer Normalization (Ba et al., 2016): normalizes across features within each sample:</p>
+<p>Layer Normalisation (Ba et al., 2016): normalises across features within each sample:</p>
 <pre><code>ŷ = γ · (x - μ_sample) / √(σ²_sample + ε) + β</code></pre>
 <p>Unlike batch norm, statistics are computed per-sample, making layer norm independent of batch size. This is critical for transformer architectures where batch sizes vary and sequence positions must be processed independently.</p>
 <p><strong>Implementation:</strong> <code>layerNorm</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_conv_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_conv_codegen.cpp</a>.</p>
@@ -2332,10 +2332,10 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
          (h4 (batch-norm h3 gamma beta 1e-5)))     ; normalize
     h4))</code></pre>
 <h3 id="transformer-operations">Transformer Operations</h3>
-<p>The transformer architecture (Vaswani et al., 2017) replaces sequential recurrence with self-attention, enabling parallel processing of entire sequences. The core mechanism is scaled dot-product attention:</p>
+<p>The transformer architecture (Vaswani et al., 2017) replaces sequential recurrence with self-attention, which allows parallel processing of entire sequences. The core mechanism is scaled dot-product attention:</p>
 <pre><code>Attention(Q, K, V) = softmax(QK^T / √d_k) · V</code></pre>
 <p>where Q (queries), K (keys), and V (values) are linear projections of the input, and d_k is the key dimensionality. The scaling factor √d_k prevents softmax saturation for large d_k.</p>
-<p>Multi-head attention projects Q, K, V into h parallel subspaces, computes attention independently in each, concatenates results, and applies an output projection — enabling the model to attend to information from different representation subspaces simultaneously.</p>
+<p>Multi-head attention projects Q, K, V into h parallel subspaces, computes attention independently in each, concatenates the results, and applies an output projection. This allows the model to attend to information from different representation subspaces simultaneously.</p>
 <h4 id="scaled-dot-attention"><code>scaled-dot-attention</code></h4>
 <p><strong>Syntax:</strong> <code>(scaled-dot-attention Q K V [mask])</code> → Tensor</p>
 <p>Core attention mechanism: softmax(QK^T / √d_k + mask) · V.</p>
@@ -2360,12 +2360,12 @@ v̂_t = v_t / (1 - β₂^t)                         (bias correction)
 <pre><code>PE(pos, 2i)   = sin(pos / 10000^(2i/d_model))
 PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 <p><strong>Output shape:</strong> (max-len, d-model). Added to token embeddings to inject position information.</p>
-<p>The sinusoidal design enables the model to generalize to sequence lengths not seen during training, and allows it to learn relative position attention via linear combinations.</p>
+<p>The sinusoidal design enables the model to generalise to sequence lengths not seen during training, and allows it to learn relative position attention via linear combinations.</p>
 <p><strong>Implementation:</strong> <code>positionalEncoding</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_transformer_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_transformer_codegen.cpp</a>.</p>
 <h4 id="rotary-embedding"><code>rotary-embedding</code></h4>
 <p><strong>Syntax:</strong> <code>(rotary-embedding x seq-positions dim)</code> → Tensor</p>
 <p>Rotary Position Embedding (RoPE) (Su et al., 2021): encodes relative positions via rotation of query/key vectors in pairs of dimensions.</p>
-<p><strong>Theory:</strong> Each pair of dimensions (2i, 2i+1) is rotated by θ_i · position, where θ_i = 1/10000^(2i/d). The dot product Q·K then depends only on the relative position m - n, not absolute positions — enabling length generalization.</p>
+<p><strong>Theory:</strong> Each pair of dimensions (2i, 2i+1) is rotated by θ_i · position, where θ_i = 1/10000^(2i/d). The dot product Q·K then depends only on the relative position m - n, not absolute positions, which enables length generalisation.</p>
 <p><strong>Advantages over sinusoidal PE:</strong> Encodes relative positions naturally, decays with distance, and is more efficient (no additive embedding table needed).</p>
 <p><strong>Implementation:</strong> <code>rotaryEmbedding</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_transformer_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_transformer_codegen.cpp</a>.</p>
 <h4 id="causal-mask"><code>causal-mask</code></h4>
@@ -2387,8 +2387,8 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 <p><strong>Syntax:</strong> <code>(embedding indices weights)</code> → Tensor</p>
 <p>Token embedding lookup. Maps integer token indices to dense vectors by indexing into the weight matrix.</p>
 <p><strong>Shapes:</strong> - indices: (batch, seq) — integer token IDs - weights: (vocab_size, d_model) — embedding matrix - Output: (batch, seq, d_model)</p>
-<p><strong>Operand forms.</strong> <code>indices</code> may be a tensor, a <code>#(...)</code> literal, a Scheme vector (however it was built — literal, <code>(vector …)</code>, <code>make-vector</code> + <code>vector-set!</code>, or received through a parameter), or a numeric list. All spellings produce identical results; the operand is classified by its runtime value, not by how it was written. The same holds for every other tensor operand in the transformer family (<code>scaled-dot-attention</code>, <code>multi-head-attention</code>, <code>rotary-embedding</code>, <code>padding-mask</code>, <code>feed-forward</code>, <code>softmax</code>).</p>
-<p><strong>Fails closed.</strong> <code>weights</code> must be rank 2, and every index must satisfy <code>0 &lt;= i &lt; vocab_size</code>. A wrong rank, an out-of-range or negative index, or a non-numeric operand raises a catchable Eshkol condition (observable to <code>guard</code> / <code>with-exception-handler</code>); none of them reads outside the weight buffer.</p>
+<p><strong>Operand forms.</strong> <code>indices</code> may be a tensor, a <code>#(...)</code> literal, a Scheme vector (however it was built: literal, <code>(vector …)</code>, <code>make-vector</code> + <code>vector-set!</code>, or received through a parameter), or a numeric list. All spellings produce identical results. The operand is classified by its runtime value, not by how it was written. The same holds for every other tensor operand in the transformer family (<code>scaled-dot-attention</code>, <code>multi-head-attention</code>, <code>rotary-embedding</code>, <code>padding-mask</code>, <code>feed-forward</code>, <code>softmax</code>).</p>
+<p><strong>Fails closed.</strong> <code>weights</code> must be rank 2, and every index must satisfy <code>0 &lt;= i &lt; vocab_size</code>. A wrong rank, an out-of-range or negative index, or a non-numeric operand raises a catchable Eshkol condition (observable to <code>guard</code> / <code>with-exception-handler</code>). None of them reads outside the weight buffer.</p>
 <p><strong>Implementation:</strong> <code>embedding</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_transformer_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_transformer_codegen.cpp</a>.</p>
 <h4 id="transformer-example">Transformer Example</h4>
 <pre class="scheme"><code>;; Transformer decoder block
@@ -2473,10 +2473,10 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 <li>Element-wise operations (add, sub, mul, div) on large tensors</li>
 <li>Matrix multiplication above cost model threshold</li>
 <li>Reduction operations (sum, max, min)</li>
-<li>Softmax normalization</li>
+<li>Softmax normalisation</li>
 <li>Matrix transpose</li>
 </ul>
-<p>No user code changes needed — the same tensor operations (<code>matmul</code>, <code>tensor-add</code>, etc.) automatically use GPU when available and the cost model predicts a speedup. The dispatch chain is: SIMD → cBLAS (Apple Accelerate / AMX) → GPU.</p>
+<p>No user code changes are needed. The same tensor operations (<code>matmul</code>, <code>tensor-add</code>, etc.) automatically use GPU when available and the cost model predicts a speedup. The dispatch chain is: SIMD → cBLAS (Apple Accelerate / AMX) → GPU.</p>
 <h3 id="cost-model">Cost Model</h3>
 <p>Dispatch decisions are based on measured peak performance:</p>
 <table>
@@ -2510,17 +2510,17 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 </tr>
 </tbody>
 </table>
-<p>GPU is selected only when: <code>data_size × compute_intensity &gt; transfer_latency_cost</code>, meaning the computation must be intensive enough to amortize the host ↔︎ device data transfer. For most operations below ~4096 elements, CPU (cBLAS) is faster.</p>
+<p>GPU is selected only when: <code>data_size × compute_intensity &gt; transfer_latency_cost</code>, meaning the computation must be intensive enough to amortise the host ↔︎ device data transfer. For most operations below ~4096 elements, CPU (cBLAS) is faster.</p>
 <h3 id="sf64--software-float64-on-metal">SF64 — Software Float64 on Metal</h3>
-<p>Apple’s Metal Shading Language lacks native float64 support. Eshkol implements <strong>SF64</strong> (Software Float64) — a double-precision emulation layer running on the GPU. SF64 represents each double as a pair of floats using Dekker’s algorithm for error-free arithmetic, achieving full 64-bit precision in software.</p>
-<p><strong>When to use SF64:</strong> For large matrices where the data transfer cost is amortized by the massively parallel GPU execution. For small to medium tensors, cBLAS on CPU is significantly faster due to zero transfer overhead and native double precision.</p>
+<p>Apple’s Metal Shading Language lacks native float64 support. Eshkol implements <strong>SF64</strong> (Software Float64), a double-precision emulation layer running on the GPU. SF64 represents each double as a pair of floats using Dekker’s algorithm for error-free arithmetic, achieving full 64-bit precision in software.</p>
+<p><strong>When to use SF64:</strong> For large matrices where the data transfer cost is amortised by the massively parallel GPU execution. For small to medium tensors, cBLAS on CPU is significantly faster due to zero transfer overhead and native double precision.</p>
 <p><strong>Enable:</strong> <code>ESHKOL_GPU_PRECISION=sf64</code></p>
 <h3 id="memory-management">Memory Management</h3>
 <p>GPU memory is managed through a pooled allocation strategy:</p>
 <ul>
 <li><strong>Automatic transfer:</strong> Host ↔︎ device copies happen transparently during dispatch</li>
 <li><strong>Pooled buffers:</strong> Frequently-used buffer sizes are recycled to avoid allocation overhead</li>
-<li><strong>Lazy synchronization:</strong> Results are only copied back to the host when accessed by CPU code</li>
+<li><strong>Lazy synchronisation:</strong> Results are only copied back to the host when accessed by CPU code</li>
 </ul>
 <h3 id="environment-variables">Environment Variables</h3>
 <table>
@@ -2571,8 +2571,8 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 </table>
 <hr />
 <h2 id="xla-backend">XLA Backend</h2>
-<p>XLA (Accelerated Linear Algebra) provides an alternative compilation path for tensor operations via MLIR and StableHLO. Instead of generating direct LLVM IR for each tensor operation, XLA captures sequences of operations and compiles them as fused kernels — eliminating intermediate tensor allocations and enabling whole-graph optimizations.</p>
-<p><strong>Architecture:</strong> Eshkol tensor IR → StableHLO dialect → MLIR optimization passes → target-specific code (CPU with SIMD / GPU via Metal or CUDA).</p>
+<p>XLA (Accelerated Linear Algebra) provides an alternative compilation path for tensor operations via MLIR and StableHLO. Instead of generating direct LLVM IR for each tensor operation, XLA captures sequences of operations and compiles them as fused kernels, which eliminates intermediate tensor allocations and enables whole-graph optimisations.</p>
+<p><strong>Architecture:</strong> Eshkol tensor IR → StableHLO dialect → MLIR optimisation passes → target-specific code (CPU with SIMD / GPU via Metal or CUDA).</p>
 <p><strong>Implementation:</strong> <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/xla/xla_runtime.cpp" target="_blank" rel="noopener noreferrer">xla_runtime.cpp</a>.</p>
 <h3 id="operation-fusion">Operation Fusion</h3>
 <p>XLA’s primary advantage is <strong>operation fusion</strong>: chains of element-wise operations and reductions are compiled into single kernels. For example:</p>
@@ -2581,11 +2581,11 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 
 ;; With XLA: fused into 1 kernel, 0 intermediates
 ;; Equivalent computation, but compiled as: result[i] = A[i]*B[i] + C[i]*D[i]</code></pre>
-<p>This is particularly impactful for training loops where the same operation graph is executed thousands of times — the compilation cost is amortized over many iterations.</p>
+<p>This is particularly impactful for training loops where the same operation graph is executed thousands of times, and the compilation cost is amortised over many iterations.</p>
 <h3 id="when-xla-outperforms-direct-codegen">When XLA Outperforms Direct Codegen</h3>
 <ul>
 <li><strong>Long operation chains:</strong> 3+ chained element-wise operations benefit from fusion</li>
-<li><strong>Repeated execution:</strong> The JIT compilation cost is amortized over multiple runs</li>
+<li><strong>Repeated execution:</strong> The JIT compilation cost is amortised over multiple runs</li>
 <li><strong>Large tensors:</strong> Memory bandwidth savings from fusion are proportional to tensor size</li>
 </ul>
 <h3 id="when-direct-codegen-is-preferred">When Direct Codegen is Preferred</h3>
@@ -2626,52 +2626,52 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 <h3 id="fft--ifft">FFT / IFFT</h3>
 <p>Built-in Cooley-Tukey radix-2 FFT:</p>
 <ul>
-<li><code>(fft tensor)</code> — Forward FFT, returns complex tensor</li>
-<li><code>(ifft tensor)</code> — Inverse FFT</li>
+<li><code>(fft tensor)</code>: Forward FFT, returns complex tensor</li>
+<li><code>(ifft tensor)</code>: Inverse FFT</li>
 </ul>
 <h3 id="signal-processing-library-signalfilters">Signal Processing Library (<code>signal.filters</code>)</h3>
 <pre class="scheme"><code>(require signal.filters)</code></pre>
 <h4 id="window-functions">Window Functions</h4>
 <ul>
-<li><code>(hamming-window n)</code> — Hamming window of length n</li>
-<li><code>(hann-window n)</code> — Hann window</li>
-<li><code>(blackman-window n)</code> — Blackman window</li>
-<li><code>(kaiser-window n beta)</code> — Kaiser window with parameter beta</li>
+<li><code>(hamming-window n)</code>: Hamming window of length n</li>
+<li><code>(hann-window n)</code>: Hann window</li>
+<li><code>(blackman-window n)</code>: Blackman window</li>
+<li><code>(kaiser-window n beta)</code>: Kaiser window with parameter beta</li>
 </ul>
 <h4 id="convolution">Convolution</h4>
 <ul>
-<li><code>(convolve signal kernel)</code> — Direct convolution O(N*M)</li>
-<li><code>(fast-convolve signal kernel)</code> — FFT-based convolution O(N log N)</li>
+<li><code>(convolve signal kernel)</code>: Direct convolution O(N*M)</li>
+<li><code>(fast-convolve signal kernel)</code>: FFT-based convolution O(N log N)</li>
 </ul>
 <h4 id="filters">Filters</h4>
 <ul>
-<li><code>(fir-filter coefficients signal)</code> — FIR filter application</li>
-<li><code>(iir-filter b-coeffs a-coeffs signal)</code> — IIR Direct Form I</li>
-<li><code>(butterworth-lowpass order cutoff sample-rate)</code> — Butterworth lowpass design</li>
-<li><code>(butterworth-highpass order cutoff sample-rate)</code> — Butterworth highpass</li>
-<li><code>(butterworth-bandpass order low high sample-rate)</code> — Butterworth bandpass</li>
+<li><code>(fir-filter coefficients signal)</code>: FIR filter application</li>
+<li><code>(iir-filter b-coeffs a-coeffs signal)</code>: IIR Direct Form I</li>
+<li><code>(butterworth-lowpass order cutoff sample-rate)</code>: Butterworth lowpass design</li>
+<li><code>(butterworth-highpass order cutoff sample-rate)</code>: Butterworth highpass</li>
+<li><code>(butterworth-bandpass order low high sample-rate)</code>: Butterworth bandpass</li>
 </ul>
 <h4 id="analysis">Analysis</h4>
 <ul>
-<li><code>(frequency-response b-coeffs a-coeffs n-points)</code> — Magnitude + phase response</li>
+<li><code>(frequency-response b-coeffs a-coeffs n-points)</code>: Magnitude + phase response</li>
 </ul>
 <hr />
 <h2 id="bytevectors">Bytevectors</h2>
 <p>R7RS bytevector operations for binary data.</p>
 <ul>
-<li><code>(make-bytevector k [fill])</code> — Create bytevector of length k</li>
-<li><code>(bytevector b1 b2 ...)</code> — Create from byte values</li>
-<li><code>(bytevector-length bv)</code> — Length</li>
-<li><code>(bytevector-u8-ref bv k)</code> — Read byte at index k</li>
-<li><code>(bytevector-u8-set! bv k byte)</code> — Write byte at index k</li>
-<li><code>(bytevector-copy bv [start [end]])</code> — Copy (sub)range</li>
-<li><code>(bytevector-copy! to at from [start [end]])</code> — Copy into existing</li>
-<li><code>(bytevector-append bv1 bv2 ...)</code> — Concatenate</li>
-<li><code>(bytevector? x)</code> — Type predicate</li>
+<li><code>(make-bytevector k [fill])</code>: Create bytevector of length k</li>
+<li><code>(bytevector b1 b2 ...)</code>: Create from byte values</li>
+<li><code>(bytevector-length bv)</code>: Length</li>
+<li><code>(bytevector-u8-ref bv k)</code>: Read byte at index k</li>
+<li><code>(bytevector-u8-set! bv k byte)</code>: Write byte at index k</li>
+<li><code>(bytevector-copy bv [start [end]])</code>: Copy (sub)range</li>
+<li><code>(bytevector-copy! to at from [start [end]])</code>: Copy into existing</li>
+<li><code>(bytevector-append bv1 bv2 ...)</code>: Concatenate</li>
+<li><code>(bytevector? x)</code>: Type predicate</li>
 </ul>
 <hr />
 <h2 id="environment-variables-1">Environment Variables</h2>
-<p>Eshkol behavior can be configured via environment variables. None are required — all have sensible defaults.</p>
+<p>Eshkol behaviour can be configured via environment variables. None are required, and all have sensible defaults.</p>
 <h3 id="core">Core</h3>
 <table>
 <colgroup>
@@ -2741,7 +2741,7 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 </table>
 <p>Malformed runtime-limit values are ignored and preserve the default limit. Size variables accept optional <code>K</code>, <code>M</code>, or <code>G</code> suffixes, with an optional trailing <code>B</code>.</p>
 <p>Each ceiling is opt-in: it binds a run only when that run sets the variable (or sets the matching <code>ESHKOL_LIMIT_ACTIVE_*</code> bit before <code>eshkol_set_limits()</code>). The defaults above are the values a limit takes when turned on, not ceilings applied to every program.</p>
-<p>Exceeding an active hard limit prints one <code>eshkol: fatal: …</code> line to stderr naming the limit, the ceiling and the variable that set it, and exits with a status specific to that limit — <code>120</code> heap, <code>121</code> stack, <code>122</code> tensor elements, <code>123</code> string length, <code>124</code> execution timeout (matching GNU coreutils <code>timeout(1)</code>), <code>125</code> VM instructions. See <code>ESHKOL_EXIT_LIMIT_*</code> in <code>inc/eshkol/core/resource_limits.h</code> and <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/runtime/environment-variables.md" target="_blank" rel="noopener noreferrer">runtime/environment-variables.md</a>.</p>
+<p>Exceeding an active hard limit prints one <code>eshkol: fatal: …</code> line to stderr naming the limit, the ceiling and the variable that set it, and exits with a status specific to that limit: <code>120</code> heap, <code>121</code> stack, <code>122</code> tensor elements, <code>123</code> string length, <code>124</code> execution timeout (matching GNU coreutils <code>timeout(1)</code>), <code>125</code> VM instructions. See <code>ESHKOL_EXIT_LIMIT_*</code> in <code>inc/eshkol/core/resource_limits.h</code> and <a href="https://github.com/tsotchke/eshkol/blob/master/docs/reference/runtime/environment-variables.md" target="_blank" rel="noopener noreferrer">runtime/environment-variables.md</a>.</p>
 <h3 id="logging--debug">Logging &amp; Debug</h3>
 <table>
 <thead>
@@ -2928,7 +2928,7 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 <p><strong>Syntax</strong>: <code>(variance data)</code></p>
 <p>Computes the population variance of a dataset, defined as:</p>
 <pre><code>Var(X) = (1/n) * Sum_i (x_i - mu)^2</code></pre>
-<p>where mu is the arithmetic mean and n is the number of observations. This is the biased estimator; for the unbiased sample variance, multiply by <code>n/(n-1)</code>.</p>
+<p>where mu is the arithmetic mean and n is the number of observations. This is the biased estimator. For the unbiased sample variance, multiply by <code>n/(n-1)</code>.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(variance #(2 4 4 4 5 5 7 9))  ; =&gt; 4.0
 (variance &#39;(1 2 3 4 5))        ; =&gt; 2.0</code></pre>
@@ -3060,7 +3060,7 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 <hr />
 <h4 id="broadcast-to"><code>broadcast-to</code></h4>
 <p><strong>Syntax</strong>: <code>(broadcast-to tensor target-shape)</code></p>
-<p>Broadcasts a tensor to a target shape. The tensor’s total element count must match the product of the target dimensions. Full NumPy-style broadcasting with dimension expansion is performed automatically during arithmetic operations; this function handles explicit reshape-based broadcasting.</p>
+<p>Broadcasts a tensor to a target shape. The tensor’s total element count must match the product of the target dimensions. Full NumPy-style broadcasting with dimension expansion is performed automatically during arithmetic operations, and this function handles explicit reshape-based broadcasting.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>(broadcast-to #(1 2 3 4 5 6) &#39;(2 3))  ; =&gt; #((1 2 3) (4 5 6))</code></pre>
 <p><strong>Returns</strong>: Tensor (reshaped to target dimensions)</p>
@@ -3621,7 +3621,7 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))</code></pre>
 <p><strong>Returns</strong>: Boolean</p>
 <hr />
 <h2 id="ode-solvers">ODE Solvers</h2>
-<p>Numerical methods for solving ordinary differential equations of the form dy/dt = f(t, y). All solvers support both scalar states (y is a number) and vector states (y is a Scheme vector). Constant-step methods return a trajectory as a list of <code>(t y)</code> pairs; adaptive methods adjust step size to meet a specified tolerance.</p>
+<p>Numerical methods for solving ordinary differential equations of the form dy/dt = f(t, y). All solvers support both scalar states (y is a number) and vector states (y is a Scheme vector). Constant-step methods return a trajectory as a list of <code>(t y)</code> pairs. Adaptive methods adjust step size to meet a specified tolerance.</p>
 <p><strong>Module</strong>: <code>lib/math/ode.esk</code> <strong>Import</strong>: <code>(require "math/ode")</code></p>
 <h3 id="euler-method--oh">Euler Method – O(h)</h3>
 <h4 id="euler"><code>euler</code></h4>
@@ -3710,7 +3710,7 @@ y_{n+1} = y_n + (h/6) * (k1 + 2*k2 + 2*k3 + k4)</code></pre>
 <h3 id="runge-kutta-fehlberg--adaptive-oh4oh5">Runge-Kutta-Fehlberg – Adaptive O(h<sup>4)/O(h</sup>5)</h3>
 <h4 id="rk45"><code>rk45</code></h4>
 <p><strong>Syntax</strong>: <code>(rk45 f t0 y0 tf h0 tol)</code></p>
-<p>Solves an ODE using the Runge-Kutta-Fehlberg method with adaptive step size control (Cash-Karp coefficients). Computes both a fourth-order and fifth-order solution at each step; the difference provides an error estimate. The step size is automatically adjusted to keep the local error below <code>tol</code>.</p>
+<p>Solves an ODE using the Runge-Kutta-Fehlberg method with adaptive step size control (Cash-Karp coefficients). It computes both a fourth-order and fifth-order solution at each step, and the difference provides an error estimate. The step size is automatically adjusted to keep the local error below <code>tol</code>.</p>
 <p><strong>Examples</strong>:</p>
 <pre class="scheme"><code>;; Adaptive solve with tolerance 1e-8
 (define trajectory (rk45 (lambda (t y) (- y)) 0.0 1.0 2.0 0.1 1e-8))</code></pre>
@@ -3745,13 +3745,13 @@ y_{n+1} = y_n + (h/6) * (k1 + 2*k2 + 2*k3 + k4)</code></pre>
 <h2 id="random-numbers">Random Numbers</h2>
 <p>Pseudorandom and hardware-entropy random number generation with support for common probability distributions.</p>
 <p><strong>Module</strong>: <code>lib/random/random.esk</code> <strong>Import</strong>: <code>(require "random")</code></p>
-<p>The seeded pseudorandom generator is a 48-bit drand48-compatible LCG owned by the Eshkol runtime. A given seed starts the same sequence on native JIT, native AOT, and the bytecode VM; backend choice does not change seeded results.</p>
+<p>The seeded pseudorandom generator is a 48-bit drand48-compatible LCG owned by the Eshkol runtime. A given seed starts the same sequence on native JIT, native AOT, and the bytecode VM, and backend choice does not change seeded results.</p>
 <pre class="scheme"><code>(require &quot;random&quot;)
 (set-random-seed! 42)
 (let* ((a (random-int 0 100)) (b (random-int 0 100)) (c (random-int 0 100)))
   (display (list a b c)) (newline))</code></pre>
 <pre><code>(75 34 11)</code></pre>
-<p>Byte-identical under <code>eshkol-run -r</code>, under an AOT-compiled binary, and under the bytecode VM. Bind the draws in sequence (<code>let*</code>) rather than relying on the argument-evaluation order of an enclosing call, which is unspecified and does differ between engines — the <em>stream</em> is the same either way, but which draw lands in which argument position is not.</p>
+<p>Byte-identical under <code>eshkol-run -r</code>, under an AOT-compiled binary, and under the bytecode VM. Bind the draws in sequence (<code>let*</code>) rather than relying on the argument-evaluation order of an enclosing call, which is unspecified and does differ between engines. The <em>stream</em> is the same either way, but which draw lands in which argument position is not.</p>
 <h3 id="basic-pseudorandom-functions">Basic Pseudorandom Functions</h3>
 <h4 id="random-float"><code>random-float</code></h4>
 <p><strong>Syntax</strong>: <code>(random-float)</code></p>
@@ -3786,7 +3786,7 @@ y_{n+1} = y_n + (h/6) * (k1 + 2*k2 + 2*k3 + k4)</code></pre>
 <p>Quantum random functions derive their entropy from hardware sources — specifically, the OS entropy pool (<code>/dev/urandom</code> on Unix, <code>CryptGenRandom</code> on Windows), which collects entropy from hardware noise sources including thermal noise, interrupt timing jitter, and (where available) dedicated hardware random number generators using quantum tunneling effects in semiconductor junctions.</p>
 <p><strong>Key distinction from pseudorandom:</strong> Unlike the <code>random-*</code> family (which uses <code>drand48</code>, a deterministic PRNG with a 48-bit linear congruential generator), the <code>qrandom</code> family provides <strong>true non-determinism</strong>. Each call is statistically independent of all previous and future calls, with no seed and no reproducibility.</p>
 <p><strong>When to use quantum random:</strong> - Cryptographic nonce generation and key material - Monte Carlo simulations requiring true statistical independence - Security-sensitive applications where PRNG state compromise is a concern - Randomized algorithms where seed-dependent bias could affect results</p>
-<p><strong>When to use pseudorandom (<code>random-*</code>):</strong> - Reproducible experiments (via <code>set-random-seed!</code>) - Performance-critical code (PRNG is ~10× faster than hardware entropy) - Debugging (deterministic behavior aids reproduction of issues)</p>
+<p><strong>When to use pseudorandom (<code>random-*</code>):</strong> - Reproducible experiments (via <code>set-random-seed!</code>) - Performance-critical code (PRNG is ~10× faster than hardware entropy) - Debugging (deterministic behaviour aids reproduction of issues)</p>
 <h4 id="qrandom"><code>qrandom</code></h4>
 <p><strong>Syntax:</strong> <code>(qrandom)</code> → Number</p>
 <p>Returns a hardware-entropy random float uniformly distributed in [0, 1). The raw entropy bytes are passed through a whitening function to ensure uniform distribution.</p>
@@ -3942,7 +3942,7 @@ y_{n+1} = y_n + (h/6) * (k1 + 2*k2 + 2*k3 + k4)</code></pre>
 <hr />
 <h4 id="randomize"><code>randomize!</code></h4>
 <p><strong>Syntax</strong>: <code>(randomize!)</code></p>
-<p>Initializes the PRNG with a time-based seed, ensuring different sequences on each run.</p>
+<p>Initialises the PRNG with a time-based seed, ensuring different sequences on each run.</p>
 <p><strong>Returns</strong>: Unspecified</p>
 <hr />
 <h2 id="web-platform-wasm">Web Platform (WASM)</h2>
@@ -4190,7 +4190,7 @@ y_{n+1} = y_n + (h/6) * (k1 + 2*k2 + 2*k3 + k4)</code></pre>
 <p>Releases a JavaScript object handle when it is no longer needed. Important for preventing memory leaks in long-running applications.</p>
 <hr />
 <h2 id="thread-pool--promise-builtins">Thread Pool &amp; Promise Builtins</h2>
-<p>Low-level primitives for inspecting the work-stealing thread pool and managing promises/futures. The thread pool is initialized automatically with hardware-aware sizing.</p>
+<p>Low-level primitives for inspecting the work-stealing thread pool and managing promises/futures. The thread pool is initialised automatically with hardware-aware sizing.</p>
 <h3 id="thread-pool-inspection">Thread Pool Inspection</h3>
 <h4 id="thread-pool-info"><code>thread-pool-info</code></h4>
 <p><strong>Syntax</strong>: <code>(thread-pool-info)</code></p>
@@ -4394,7 +4394,7 @@ eshkol_tagged_value_t (*f)(eshkol_tagged_value_t) = dlsym(h, &quot;my-function&q
 eshkol_tagged_value_t r = f(eshkol_make_int64(41, true));</code></pre>
 <h4 id="shared-library-export-abi">Shared-library export ABI</h4>
 <p>Every top-level <code>(define (f ...) ...)</code> in a linked shared library is exported under its source name with the <strong>platform C ABI</strong> for <code>eshkol_tagged_value_t</code>: declare it in C exactly as it reads in the header and call it directly. Both directions are covered – return values and tagged arguments passed by value.</p>
-<p>This is a boundary contract, not the internal one. Eshkol’s internal calling convention passes a tagged value as an LLVM first-class struct, which the backend flattens into one register per field; that is not how a C compiler passes the same 16-byte struct. The exported name is therefore a thunk that speaks the C ABI, and the unwrapped body remains available under <code>&lt;name&gt;__eshkol_internal_abi</code> for tooling and debuggers. Per platform:</p>
+<p>This is a boundary contract, not the internal one. Eshkol’s internal calling convention passes a tagged value as an LLVM first-class struct, which the backend flattens into one register per field. That is not how a C compiler passes the same 16-byte struct. The exported name is therefore a thunk that speaks the C ABI, and the unwrapped body remains available under <code>&lt;name&gt;__eshkol_internal_abi</code> for tooling and debuggers. Per platform:</p>
 <table>
 <colgroup>
 <col style="width: 33%" />
@@ -4642,11 +4642,11 @@ math-utils = &quot;1.0.0&quot;</code></pre>
 }</code></pre>
 <hr />
 <h2 id="data-loading">Data Loading</h2>
-<p>The dataloader abstracts batch iteration over tensor datasets, handling index management, batch slicing, and optional shuffling. This decouples data access logic from the training loop, enabling clean separation of concerns.</p>
+<p>The dataloader abstracts batch iteration over tensor datasets, handling index management, batch slicing, and optional shuffling. This decouples data access logic from the training loop, which allows clean separation of concerns.</p>
 <h3 id="make-dataloader"><code>make-dataloader</code></h3>
 <p><strong>Syntax:</strong> <code>(make-dataloader data batch-size [shuffle])</code> → Dataloader</p>
 <p>Creates a batch iterator over the tensor <code>data</code>. The dataloader maintains an internal position and returns consecutive slices of <code>batch-size</code> elements on each call to <code>dataloader-next</code>.</p>
-<p><strong>Parameters:</strong> - <code>data</code> — the dataset tensor - <code>batch-size</code> — number of samples per batch (integer) - <code>shuffle</code> — if <code>#t</code>, randomly permutes the data indices. Default: <code>#f</code></p>
+<p><strong>Parameters:</strong> - <code>data</code>: the dataset tensor - <code>batch-size</code>: number of samples per batch (integer) - <code>shuffle</code>: if <code>#t</code>, randomly permutes the data indices. Default: <code>#f</code></p>
 <p><strong>Implementation:</strong> <code>makeDataloader</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_dataloader_codegen.cpp" target="_blank" rel="noopener noreferrer">lib/backend/tensor_dataloader_codegen.cpp</a>.</p>
 <h3 id="dataloader-next"><code>dataloader-next</code></h3>
 <p><strong>Syntax:</strong> <code>(dataloader-next loader)</code> → Tensor | null</p>
@@ -4733,7 +4733,7 @@ math-utils = &quot;1.0.0&quot;</code></pre>
   (lambda (err) (display err)))     ; error path</code></pre>
 <hr />
 <h2 id="record-types-r7rs">Record Types (R7RS)</h2>
-<p>Eshkol implements R7RS <code>define-record-type</code> as a syntactic abstraction over vectors. Record types provide named constructors, field accessors, optional mutators, and type predicates — enabling structured data with a clear, type-safe interface.</p>
+<p>Eshkol implements R7RS <code>define-record-type</code> as a syntactic abstraction over vectors. Record types provide named constructors, field accessors, optional mutators, and type predicates, which enable structured data with a clear, type-safe interface.</p>
 <h3 id="syntax">Syntax</h3>
 <pre class="scheme"><code>(define-record-type &lt;name&gt;
   (&lt;constructor&gt; &lt;field-name&gt; ...)
@@ -4742,12 +4742,12 @@ math-utils = &quot;1.0.0&quot;</code></pre>
 <h3 id="semantics">Semantics</h3>
 <p>The <code>define-record-type</code> form defines:</p>
 <ol type="1">
-<li><strong>Constructor</strong> — a procedure that creates a new record instance from the specified fields.</li>
-<li><strong>Predicate</strong> — a procedure that tests whether a value is an instance of this record type.</li>
-<li><strong>Accessors</strong> — procedures that extract field values from a record instance.</li>
-<li><strong>Mutators</strong> (optional) — procedures that modify field values in-place.</li>
+<li><strong>Constructor</strong>: a procedure that creates a new record instance from the specified fields.</li>
+<li><strong>Predicate</strong>: a procedure that tests whether a value is an instance of this record type.</li>
+<li><strong>Accessors</strong>: procedures that extract field values from a record instance.</li>
+<li><strong>Mutators</strong> (optional): procedures that modify field values in-place.</li>
 </ol>
-<p><strong>Implementation:</strong> Parser transforms <code>define-record-type</code> into vector operations (<code>ESHKOL_DEFINE_RECORD_TYPE_OP</code> branch in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer">lib/frontend/parser.cpp</a>); the bytecode VM compiles the same definitions (<code>compile_form_define_record_type</code> in <code>lib/backend/vm_compiler.c</code>). The constructor creates a vector whose element 0 is the type name as a symbol, followed by the fields in constructor order. The predicate is true only for a non-empty vector tagged with that symbol, so it tells record types apart and rejects plain vectors. An accessor or mutator applied to anything that fails the predicate raises <code>"&lt;accessor&gt;: not a &lt;type&gt; record"</code>. A record is still a vector: <code>vector?</code> answers <code>#t</code> for it, and a vector built by hand with the same tag symbol in element 0 passes the predicate.</p>
+<p><strong>Implementation:</strong> Parser transforms <code>define-record-type</code> into vector operations (<code>ESHKOL_DEFINE_RECORD_TYPE_OP</code> branch in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer">lib/frontend/parser.cpp</a>), and the bytecode VM compiles the same definitions (<code>compile_form_define_record_type</code> in <code>lib/backend/vm_compiler.c</code>). The constructor creates a vector whose element 0 is the type name as a symbol, followed by the fields in constructor order. The predicate is true only for a non-empty vector tagged with that symbol, so it tells record types apart and rejects plain vectors. An accessor or mutator applied to anything that fails the predicate raises <code>"&lt;accessor&gt;: not a &lt;type&gt; record"</code>. A record is still a vector: <code>vector?</code> answers <code>#t</code> for it, and a vector built by hand with the same tag symbol in element 0 passes the predicate.</p>
 <h3 id="examples">Examples</h3>
 <pre class="scheme"><code>;; Define a 2D point record
 (define-record-type point
@@ -4782,24 +4782,24 @@ math-utils = &quot;1.0.0&quot;</code></pre>
 (distance (make-point 0 0) (make-point 3 4))   ; =&gt; 5</code></pre>
 <hr />
 <h2 id="ml-standard-library">ML Standard Library</h2>
-<p>The ML standard library provides high-level optimization algorithms and utility functions implemented in Eshkol. These are stdlib functions (compiled to <code>stdlib.o</code>), distinct from the compiler-level ML builtins documented in <a href="/docs#page=api_reference&amp;machine-learning--neural-networks" data-url="/content/api_reference.html">Machine Learning &amp; Neural Networks</a>.</p>
+<p>The ML standard library provides high-level optimisation algorithms and utility functions implemented in Eshkol. These are stdlib functions (compiled to <code>stdlib.o</code>), distinct from the compiler-level ML builtins documented in <a href="/docs#page=api_reference&amp;machine-learning--neural-networks" data-url="/content/api_reference.html">Machine Learning &amp; Neural Networks</a>.</p>
 <h3 id="optimization-algorithms">Optimization Algorithms</h3>
 <p><strong>Module:</strong> <code>lib/ml/optimization.esk</code> <strong>Import:</strong> <code>(require ml.optimization)</code> or <code>(require stdlib)</code></p>
-<p>These functions use Eshkol’s automatic differentiation system (<code>gradient</code>) internally to compute derivatives, making them self-contained optimization routines.</p>
+<p>These functions use Eshkol’s automatic differentiation system (<code>gradient</code>) internally to compute derivatives, making them self-contained optimisation routines.</p>
 <h4 id="gradient-descent"><code>gradient-descent</code></h4>
 <p><strong>Syntax:</strong> <code>(gradient-descent f x0 [lr max-iter tol])</code> → Tensor</p>
 <p>Vanilla gradient descent: x_{t+1} = x_t - η · ∇f(x_t).</p>
-<p><strong>Parameters:</strong> - <code>f</code> — objective function: Tensor → Number (scalar-valued) - <code>x0</code> — initial parameter tensor - <code>lr</code> — learning rate (default: 0.01) - <code>max-iter</code> — maximum iterations (default: 1000) - <code>tol</code> — convergence tolerance on |∇f| (default: 1e-8)</p>
-<p><strong>Returns:</strong> Optimized parameter tensor.</p>
+<p><strong>Parameters:</strong> - <code>f</code>: objective function: Tensor → Number (scalar-valued) - <code>x0</code>: initial parameter tensor - <code>lr</code>: learning rate (default: 0.01) - <code>max-iter</code>: maximum iterations (default: 1000) - <code>tol</code>: convergence tolerance on |∇f| (default: 1e-8)</p>
+<p><strong>Returns:</strong> Optimised parameter tensor.</p>
 <h4 id="adam"><code>adam</code></h4>
 <p><strong>Syntax:</strong> <code>(adam f x0 [lr max-iter tol β₁ β₂ ε])</code> → Tensor</p>
 <p>High-level Adam optimizer wrapper. Maintains first and second moment estimates internally.</p>
 <p><strong>Defaults:</strong> lr = 0.001, max-iter = 1000, tol = 1e-8, β₁ = 0.9, β₂ = 0.999, ε = 1e-8.</p>
 <h4 id="l-bfgs"><code>l-bfgs</code></h4>
 <p><strong>Syntax:</strong> <code>(l-bfgs f x0 [max-iter tol m])</code> → Tensor</p>
-<p>Limited-memory BFGS quasi-Newton method. Approximates the inverse Hessian using the most recent <code>m</code> gradient pairs (default m = 10), enabling super-linear convergence without storing the full n×n Hessian.</p>
+<p>The limited-memory BFGS quasi-Newton method approximates the inverse Hessian using the most recent <code>m</code> gradient pairs (default m = 10), which gives super-linear convergence without storing the full n×n Hessian.</p>
 <p><strong>Algorithm:</strong> Two-loop recursion (Nocedal, 1980) with backtracking line search satisfying the Wolfe conditions.</p>
-<p><strong>Use case:</strong> Large-scale unconstrained optimization where second-order information significantly accelerates convergence.</p>
+<p><strong>Use case:</strong> Large-scale unconstrained optimisation where second-order information significantly accelerates convergence.</p>
 <h4 id="conjugate-gradient"><code>conjugate-gradient</code></h4>
 <p><strong>Syntax:</strong> <code>(conjugate-gradient f x0 [max-iter tol])</code> → Tensor</p>
 <p>Fletcher-Reeves conjugate gradient with automatic restarts every n iterations (where n is the parameter dimensionality). Converges in at most n iterations for quadratic objectives.</p>
@@ -4807,7 +4807,7 @@ math-utils = &quot;1.0.0&quot;</code></pre>
 <p><strong>Syntax:</strong> <code>(line-search f x d grad [alpha c rho max-iter])</code> → Number</p>
 <p>Backtracking line search satisfying the Armijo sufficient decrease condition:</p>
 <pre><code>f(x + α·d) ≤ f(x) + c · α · ∇f(x)^T · d</code></pre>
-<p><strong>Parameters:</strong> - <code>f</code> — objective function - <code>x</code> — current position - <code>d</code> — search direction - <code>grad</code> — gradient at x - <code>alpha</code> — initial step size (default: 1.0) - <code>c</code> — Armijo parameter (default: 1e-4) - <code>rho</code> — backtracking factor (default: 0.9) - <code>max-iter</code> — maximum backtracking steps (default: 100)</p>
+<p><strong>Parameters:</strong> - <code>f</code>: objective function - <code>x</code>: current position - <code>d</code>: search direction - <code>grad</code>: gradient at x - <code>alpha</code>: initial step size (default: 1.0) - <code>c</code>: Armijo parameter (default: 1e-4) - <code>rho</code>: backtracking factor (default: 0.9) - <code>max-iter</code>: maximum backtracking steps (default: 100)</p>
 <p><strong>Returns:</strong> Step size α satisfying the Armijo condition.</p>
 <h4 id="optimization-example">Optimization Example</h4>
 <pre class="scheme"><code>(require ml.optimization)
@@ -4823,7 +4823,7 @@ math-utils = &quot;1.0.0&quot;</code></pre>
 (gradient-descent rosenbrock #(0.0 0.0) 0.0001 10000)  ; slower but simplest</code></pre>
 <h3 id="activation--normalization-utilities">Activation &amp; Normalization Utilities</h3>
 <p><strong>Module:</strong> <code>lib/ml/activations.esk</code> <strong>Import:</strong> <code>(require ml)</code> or <code>(require ml.activations)</code></p>
-<p>Scalar and tensor utility functions for activation and normalization. These are stdlib wrappers — the compiler also provides builtin versions (<code>relu</code>, <code>sigmoid</code>, etc.) as SIMD-accelerated operations. Use the builtins for performance; use these stdlib versions for composability and custom pipelines.</p>
+<p>Scalar and tensor utility functions for activation and normalisation. These are stdlib wrappers, and the compiler also provides builtin versions (<code>relu</code>, <code>sigmoid</code>, etc.) as SIMD-accelerated operations. Use the builtins for performance, and use these stdlib versions for composability and custom pipelines.</p>
 <table>
 <colgroup>
 <col style="width: 29%" />
@@ -4897,7 +4897,7 @@ math-utils = &quot;1.0.0&quot;</code></pre>
 ;; =&gt; #(2.0 5.0 8.0)</code></pre>
 <hr />
 <h2 id="sockets--tls">Sockets &amp; TLS</h2>
-<p><em>(v1.4.0-connection)</em> <code>(require core.net)</code> for sockets, <code>(require core.tls)</code> for TLS. Every handle is tracked; under <code>--strict-resources</code> (ADR-0056) a socket or TLS session must be used exactly once, so an unclosed or twice-closed handle is a compile-time error.</p>
+<p><em>(v1.4.0-connection)</em> <code>(require core.net)</code> for sockets, <code>(require core.tls)</code> for TLS. Every handle is tracked, and under <code>--strict-resources</code> (ADR-0056) a socket or TLS session must be used exactly once, so an unclosed or twice-closed handle is a compile-time error.</p>
 <h3 id="tcp">TCP</h3>
 <table>
 <colgroup>
@@ -5364,12 +5364,12 @@ math-utils = &quot;1.0.0&quot;</code></pre>
 <h2 id="durability-collectives--sandboxing">Durability, Collectives &amp; Sandboxing</h2>
 <p><em>(v1.4.0-connection)</em></p>
 <ul>
-<li><strong>Write-ahead log and atomic persistence</strong> — <code>core.memory_store</code> writes through a write-ahead log; the atomic checkpoint layer brackets a durable write as begin / write / commit / abort. A commit either lands whole or leaves the previous state intact, and an aborted checkpoint leaves no partial file behind. <code>core.merkle</code> verifies content-addressed records over the same store.</li>
-<li><strong>Collective operations</strong> — broadcast, all-reduce, all-gather, reduce-scatter and barrier over sockets, with rank-ordered reduction: the same ranks and the same inputs give the same bits on every run.</li>
-<li><strong>Subprocess sandboxing</strong> — subprocesses run confined under Darwin Seatbelt or Linux seccomp with Landlock. A platform with no confinement mechanism refuses to launch rather than running unconfined.</li>
-<li><strong>Shared-library tail transfer</strong> — a tail call crossing a <code>--shared-lib</code> boundary transfers control instead of growing the stack.</li>
-<li><strong>Exact-rational tensors</strong> — tensors of dtype <code>exact</code> (ADR-0058) keep exact rational elements end to end, including across the NumPy binding.</li>
-<li><strong>WebGPU browser dispatch</strong> — the bytecode VM dispatches compute work to WebGPU in the browser lane (ADR-0029).</li>
+<li><strong>Write-ahead log and atomic persistence</strong>: <code>core.memory_store</code> writes through a write-ahead log. The atomic checkpoint layer brackets a durable write as begin / write / commit / abort. A commit either lands whole or leaves the previous state intact, and an aborted checkpoint leaves no partial file behind. <code>core.merkle</code> verifies content-addressed records over the same store.</li>
+<li><strong>Collective operations</strong>: broadcast, all-reduce, all-gather, reduce-scatter and barrier over sockets, with rank-ordered reduction: the same ranks and the same inputs give the same bits on every run.</li>
+<li><strong>Subprocess sandboxing</strong>: subprocesses run confined under Darwin Seatbelt or Linux seccomp with Landlock. A platform with no confinement mechanism refuses to launch rather than running unconfined.</li>
+<li><strong>Shared-library tail transfer</strong>: a tail call crossing a <code>--shared-lib</code> boundary transfers control instead of growing the stack.</li>
+<li><strong>Exact-rational tensors</strong>: tensors of dtype <code>exact</code> (ADR-0058) keep exact rational elements end to end, including across the NumPy binding.</li>
+<li><strong>WebGPU browser dispatch</strong>: the bytecode VM dispatches compute work to WebGPU in the browser lane (ADR-0029).</li>
 </ul>
 <hr />
 <h2 id="mathematics-programme--sblc">Mathematics Programme &amp; SBLC</h2>
@@ -5432,8 +5432,8 @@ math-utils = &quot;1.0.0&quot;</code></pre>
 <hr />
 <h2 id="see-also">See Also</h2>
 <ul>
-<li><a href="/docs#page=eshkol_v1_architecture" data-url="/content/eshkol_v1_architecture.html"><strong>Architecture Guide</strong></a> — Complete system architecture</li>
-<li><a href="/docs#page=known_issues" data-url="/content/known_issues.html"><strong>Known Issues</strong></a> — Current limitations and planned features</li>
+<li><a href="/docs#page=eshkol_v1_architecture" data-url="/content/eshkol_v1_architecture.html"><strong>Architecture Guide</strong></a>: Complete system architecture</li>
+<li><a href="/docs#page=known_issues" data-url="/content/known_issues.html"><strong>Known Issues</strong></a>: Current limitations and planned features</li>
 </ul>
 <hr />
 <p><strong>Copyright</strong> © 2025-2026 tsotchke <strong>License</strong>: MIT</p>

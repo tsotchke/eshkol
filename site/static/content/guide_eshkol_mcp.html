@@ -1,0 +1,211 @@
+<h1 id="eshkol-mcp-server-guide-eshkol-mcp-v310">Eshkol MCP Server Guide (<code>eshkol-mcp</code> v3.1.0)</h1>
+<p><code>eshkol-mcp</code> is a zero-dependency Python 3 Model Context Protocol (MCP) server that exposes the Eshkol compiler, persistent REPL, bytecode VM parity harness, automatic differentiation gradient checker, independent certificate verifier, ADR-0071 monotonic perfection ratchet, predictive compiler world model, and advisory <strong>Eshkol ↔︎ ICC ↔︎ Tsotchke-chan</strong> coordination triad over stdio.</p>
+<h2 id="1-protocol--discovery-contract">1. Protocol &amp; Discovery Contract</h2>
+<p>Read the wire protocol and discovery rules before calling individual tools: every guarantee of <code>eshkol-mcp</code> rests on fail-closed discovery, strict output bounds, and explicit separation of execution receipts from advisory bridges.</p>
+<h3 id="transport-and-framing">Transport and Framing</h3>
+<ul>
+<li><strong>JSON-RPC 2.0 over stdio:</strong> Supports <code>initialize</code>, <code>notifications/initialized</code>, <code>ping</code>, <code>tools/list</code>, <code>tools/call</code>, <code>resources/list</code>, <code>resources/read</code>, <code>prompts/list</code>, <code>prompts/get</code>, and <code>notifications/cancelled</code>.</li>
+<li><strong>Dual framing:</strong> Auto-detects newline-delimited JSON and <code>Content-Length:</code> HTTP-style headers and replies in the caller’s framing mode.</li>
+<li><strong>No third-party packages:</strong> Runs on the Python 3 standard library alone.</li>
+</ul>
+<h3 id="fail-closed-toolchain--sdk-discovery">Fail-Closed Toolchain &amp; SDK Discovery</h3>
+<p><code>ToolchainDiscovery</code> resolves <code>eshkol-run</code>, <code>eshkol-vm-standalone</code> (or <code>eshkol-vm-standalone-test</code>), <code>eshkol-gpu-emit</code>, and <code>eshkol-repl</code> in strict precedence order and records each binary’s provenance:</p>
+<ol type="1">
+<li>Per-binary environment overrides (<code>ESHKOL_RUN</code>, <code>ESHKOL_VM</code> / <code>ESHKOL_VM_STANDALONE</code>, <code>ESHKOL_GPU_EMIT</code>, <code>ESHKOL_REPL</code>) → <code>env_override</code></li>
+<li>Explicit SDK root (<code>ESHKOL_SDK_ROOT</code> or <code>ESHKOL_HOME</code>, probing <code>bin/</code>, <code>build/</code>, <code>build/bin/</code>, and multi-config subdirectories) → <code>sdk_root</code></li>
+<li>Build directory (<code>ESHKOL_BIN_DIR</code>) → <code>bin_dir</code></li>
+<li>System <code>$PATH</code> → <code>system_path</code></li>
+<li>Repository build tree (<code>&lt;repo&gt;/build/</code>, <code>&lt;repo&gt;/build/bin/</code>) → <code>repo_build</code></li>
+</ol>
+<p>Standard library resolution checks explicit <code>ESHKOL_PATH</code> (failing closed if pointed at a missing directory), <code>&lt;sdk_root&gt;/lib</code>, <code>&lt;bin_dir&gt;/../lib</code>, and <code>&lt;repo&gt;/lib</code>. Every standalone VM subprocess forces <code>ESHKOL_VM_NO_DISASM=1</code> so program stdout is never contaminated by disassembly output.</p>
+<p>When <code>&lt;sdk_root&gt;/manifest.json</code> is present, <code>eshkol_toolchain_info</code> reports <code>manifest_path</code>, <code>revision</code>, and <code>manifest_sha256</code>. Mixed toolchains (binaries resolved from mismatched build roots or versions) are flagged explicitly via <code>mixed_build</code> and <code>mixed_build_details</code>.</p>
+<h3 id="safety-bounds">Safety Bounds</h3>
+<ul>
+<li>Every subprocess call clamps timeout to <code>[0.05s, 120s]</code> (default <code>30s</code>).</li>
+<li>Stdout and stderr are each bounded to 256 KiB per invocation.</li>
+<li>All external invocations use <code>shell=False</code> with strictly allowlisted arguments.</li>
+<li>Persistent <code>eshkol-repl</code> sessions are bounded to <code>&lt;= 8</code> concurrent sessions, use nonce sentinel framing, restart automatically on timeout, and register <code>atexit</code> cleanup.</li>
+<li>Visual renders (<code>eshkol_render_visual</code>) validate SVG/PPM headers fail-closed and restrict output paths to allowed directories.</li>
+</ul>
+<h2 id="2-the-eshkol--icc--tsotchke-chan-triad--honesty-boundary">2. The Eshkol ↔︎ ICC ↔︎ Tsotchke-chan Triad &amp; Honesty Boundary</h2>
+<p><code>eshkol-mcp</code> connects three local systems through one auditable interface, while enforcing a strict <strong>honesty boundary</strong>: <em>verified access to a bridge is never equivalent to write authority or technical proof.</em></p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>Subsystem</th>
+<th>Role in the Triad</th>
+<th>Authoritative For</th>
+<th>Never Authoritative For</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Eshkol</strong> (<code>eshkol-run</code>, VM, <code>certcheck</code>, ratchet)</td>
+<td>Compiles, executes, differentiates, checks parity, verifies certificates, evaluates ratchet gates</td>
+<td>Execution outputs, exit codes, AD error bounds, strict type checks, SHA-256 receipts</td>
+<td>Publishing releases or modifying external branches without explicit user approval</td>
+</tr>
+<tr>
+<td><strong>ICC</strong> (<code>eshkol_icc_bridge</code>)</td>
+<td>Routes changed paths to tests (<code>selective_test_route</code>), queries <code>.icc/research-engine/methods</code>, inspects/posts on the agent bus</td>
+<td>Dependency graphs, test routing, doc-claim auditing, advisory bus transport</td>
+<td>Overriding failing compiler/test gates or granting merge/push permission</td>
+</tr>
+<tr>
+<td><strong>Tsotchke-chan &amp; Noesis</strong> (<code>eshkol_tsotchke_sync</code>, <code>eshkol_noesis_arbitrate</code>)</td>
+<td>Reports presence status and holds, receives verified receipts (<code>tell</code>), provides bounded advisory mode/plan arbitration</td>
+<td>Active hold visibility (<code>eshkol_honesty_gate</code>), advisory architectural/cognitive feedback</td>
+<td>Bypassing <code>certcheck --strict</code>, failing tests, or human authorization</td>
+</tr>
+</tbody>
+</table>
+<p><code>eshkol_honesty_gate</code> verifies this substrate fail-closed before high-impact operations by checking the ADR-0071 TCB SHA-256 manifest, active holds from <code>tsotchke-presence</code>, and hash-chain continuity of the Ratchet Continuity Ledger.</p>
+<h2 id="3-helper-command-to-subsystem-verification-map">3. Helper Command to Subsystem Verification Map</h2>
+<p>Each operational claim about an Eshkol checkout maps to a specific executable command rather than prose inspection:</p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>Claim to Verify</th>
+<th>Authoritative Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Toolchain binaries, versions, SDK manifest &amp; mixed-build check</td>
+<td><code>python3 tools/mcp/eshkol_mcp_hook.py --format text</code> or MCP <code>eshkol_toolchain_info</code></td>
+</tr>
+<tr>
+<td>Embedded offline language docs &amp; active Object ABI fingerprint</td>
+<td><code>eshkol-run --describe</code>, <code>eshkol-run --abi-fingerprint</code>, <code>eshkol-run --features</code></td>
+</tr>
+<tr>
+<td>Language surface manifest matches compiler source</td>
+<td><code>python3 scripts/gen_language_surface.py --check</code></td>
+</tr>
+<tr>
+<td>Embedded CLI doc pack matches manifest &amp; REPL overlays</td>
+<td><code>python3 scripts/gen_cli_doc_pack.py --check</code></td>
+</tr>
+<tr>
+<td>Public C/C++ header API docs (<code>docs/api/</code>) match <code>inc/eshkol/</code></td>
+<td><code>python3 scripts/gen_api_docs.py --check</code></td>
+</tr>
+<tr>
+<td>Release record &amp; surface counts match across all registered docs</td>
+<td><code>python3 scripts/check_surface_counts.py</code></td>
+</tr>
+<tr>
+<td>ADR-0019 front matter &amp; unmarked baseline ratchet</td>
+<td><code>python3 scripts/check_doc_front_matter.py</code></td>
+</tr>
+<tr>
+<td>Website claims, mirrors, and committed WASM currency</td>
+<td><code>python3 scripts/verify_site_release.py</code></td>
+</tr>
+<tr>
+<td>Cross-engine native vs bytecode VM parity</td>
+<td><code>bash scripts/run_vm_parity.sh</code> or MCP <code>eshkol_vm_parity</code></td>
+</tr>
+<tr>
+<td>Independent ADR-0047 / ADR-0068 certificate &amp; evidence replay</td>
+<td><code>python3 tools/certcheck/eshkol_certcheck.py --strict</code> / <code>eshkol_evidence_check.py</code> or MCP <code>eshkol_oracle_suite</code></td>
+</tr>
+<tr>
+<td>MCP server syntax &amp; discovery verification</td>
+<td><code>python3 -m py_compile tools/mcp/eshkol_mcp_server.py tools/mcp/eshkol_mcp_hook.py &amp;&amp; python3 tools/mcp/eshkol_mcp_hook.py --format text</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="machine-sourced-regeneration-commands--gate-coverage-scope">Machine-Sourced Regeneration Commands &amp; Gate Coverage Scope</h3>
+<p>Never hand-edit generated files or release-record spans; regenerate them from source:</p>
+<ul>
+<li><code>python3 scripts/gen_language_surface.py</code>: regenerates <code>tests/coverage/language_surface.json</code> from <code>lib/backend/eshkol_vm.c</code>, <code>lib/backend/llvm_codegen.cpp</code>, <code>lib/frontend/parser.cpp</code>, and <code>lib/*.esk</code>.</li>
+<li><code>python3 scripts/gen_cli_doc_pack.py</code>: regenerates <code>inc/eshkol/core/embedded_doc_pack.h</code> from <code>tests/coverage/language_surface.json</code> and <code>lib/repl/repl_utils.h</code>.</li>
+<li><code>python3 scripts/gen_api_docs.py</code>: regenerates all per-header reference pages under <code>docs/api/</code> from <code>inc/eshkol/**/*.h</code>.</li>
+<li><code>python3 scripts/check_surface_counts.py --sync</code>: syncs all <code>&lt;!-- release-record:* --&gt;</code> spans from <code>tests/coverage/release_record.json</code>.</li>
+<li><code>bash scripts/build-site-content.sh</code>: regenerates <code>site/static/content/*.html</code>, navigation fragments, and <code>sitemap.xml</code> from <code>site/pages.json</code>.</li>
+</ul>
+<p><strong>Gate coverage honesty:</strong> The 8 repository doc gates check the 16 registered surface-count docs, 15 release-facing docs, 90 published site pages, 533 ADR-0019 front-matter-scoped docs, 142 public header symbols, 227 Eshkol exports, and all PRs in the changelog range. Dated historical campaign reports and forward-looking strategy/vision memos (<code>docs/vision/</code>, <code>docs/future/</code>, <code>docs/strategy/</code>, and <code>docs/reports/</code>) are archived for traceability and are not rewritten to present-day release counts unless explicitly amended.</p>
+<h2 id="4-tool-surface-34-tools">4. Tool Surface (34 Tools)</h2>
+<h3 id="core-execution-parity-ad-proofs--introspection-16">Core Execution, Parity, AD, Proofs &amp; Introspection (16)</h3>
+<ol type="1">
+<li><code>eshkol_eval</code>: Evaluate Eshkol source via <code>jit</code> (<code>-r</code>), <code>aot</code> (<code>-o</code>), or <code>vm</code>.</li>
+<li><code>eshkol_compile</code>: Emit a native binary, LLVM IR (<code>.ll</code>), or <code>.eskb</code> bytecode.</li>
+<li><code>eshkol_vm_parity</code>: Compare native JIT vs bytecode VM stdout and exit status with unified diff on divergence.</li>
+<li><code>eshkol_gpu_emit</code>: Emit WGSL, SSE1 WGSL, Metal, CUDA, Vulkan GLSL, SPIR-V, or C99 law kernels via <code>eshkol-gpu-emit</code>.</li>
+<li><code>eshkol_stdlib_search</code>: Offline search over <code>lib/core/**/*.esk</code> for <code>define</code>, <code>define-syntax</code>, and <code>provide</code>.</li>
+<li><code>eshkol_toolchain_info</code>: Inspect discovered binaries, <code>--version</code>, <code>--features</code>, SDK manifest SHA-256, and bridges.</li>
+<li><code>eshkol_repl_session</code>: Manage persistent warm <code>eshkol-repl</code> sessions (<code>eval</code>, <code>reset</code>, <code>close</code>, <code>list</code>).</li>
+<li><code>eshkol_ad_gradcheck</code>: Verify <code>derivative</code> and <code>gradient</code> against central finite differences.</li>
+<li><code>eshkol_proof_check</code>: Run <code>eshkol-run --types=strict</code> or <code>tools/certcheck/eshkol_certcheck.py</code>.</li>
+<li><code>eshkol_render_visual</code>: Render and header-validate SVG or PPM visual outputs.</li>
+<li><code>eshkol_ir_inspect</code>: Inspect LLVM IR (<code>@fn</code> symbols, SHA-256), <code>.eskb</code> bytecode header/SHA-256, or <code>--features</code>.</li>
+<li><code>eshkol_benchmark</code>: Multi-iteration timing and peak RSS across <code>jit</code>, <code>aot_o0</code>, <code>aot_o2</code>, and <code>vm</code>.</li>
+<li><code>eshkol_icc_bridge</code>: Allowlisted ICC actions (<code>selective_test_route</code>, <code>research_methods</code>, <code>bus_status</code>, advisory <code>bus_send</code>).</li>
+<li><code>eshkol_tsotchke_sync</code>: Allowlisted <code>tsotchke-presence</code> actions (<code>status</code>, advisory <code>tell</code>).</li>
+<li><code>eshkol_fuzz_shrink</code>: Automated delta-debugging reducer for cross-engine divergences.</li>
+<li><code>eshkol_refactor_slice</code>: Monolith slicing planner combining ICC extraction/routing and <code>abi_header_inventory.py</code>.</li>
+</ol>
+<h3 id="adr-0071-monotonic-ratchet-emi-fuzzing--frontier-exploration-7">ADR-0071 Monotonic Ratchet, EMI Fuzzing &amp; Frontier Exploration (7)</h3>
+<ol start="17" type="1">
+<li><code>eshkol_ratchet_gate</code>: Evaluate TCB manifest, ImpossibleBench canaries, and asymmetric simplification admission gates.</li>
+<li><code>eshkol_emi_fuzz</code>: Equivalence Modulo Inputs S-expression mutations (<code>orion</code>, <code>athena</code>, <code>hermes</code>) across engines.</li>
+<li><code>eshkol_qd_archive</code>: CMA-MAE Quality-Diversity archive across compiler subsystems, IR sizes, precisions, and backends.</li>
+<li><code>eshkol_ratchet_ledger</code>: SHA-256 hash-chained Ratchet Continuity Ledger (<code>verify</code>, <code>append</code>, <code>head</code>).</li>
+<li><code>eshkol_oracle_suite</code>: Unified verifier invoking <code>certcheck --strict</code>, <code>run_sat_proof_gate.py</code>, and <code>sympy_exact_ad_oracle.py</code>.</li>
+<li><code>eshkol_mesh_exec</code>: Allowlisted multi-host execution router (<code>local</code> plus configured <code>ESHKOL_MESH_HOSTS</code>).</li>
+<li><code>eshkol_frontier_propose</code>: Pass-targeted stress-program synthesizer inspecting <code>lib/backend/</code> passes.</li>
+</ol>
+<h3 id="predictive-compiler-world-model-7">Predictive Compiler World Model (7)</h3>
+<ol start="24" type="1">
+<li><code>eshkol_predict_impact</code>: Predict coupled-artifact drift and test blast radius from modified paths.</li>
+<li><code>eshkol_predict_abstract</code>: Pre-execution symbolic and interval abstract interpreter for Eshkol S-expressions.</li>
+<li><code>eshkol_predict_perf</code>: Conformal scaling and resource forecaster (<code>runtime_ms</code>, <code>rss_mb</code>, <code>oalr_kb</code>).</li>
+<li><code>eshkol_predict_sensitivity</code>: Exact dual-number and central-difference sensitivity advisor.</li>
+<li><code>eshkol_predict_counterfactual</code>: Counterfactual simulator comparing baseline vs compiler intervention.</li>
+<li><code>eshkol_predict_next_experiment</code>: Active-inference next-experiment ranker.</li>
+<li><code>eshkol_world_model</code>: Calibrated world-model ledger (<code>status</code>, Brier score, coverage, pinball loss, Conformal PID).</li>
+</ol>
+<h3 id="cognitive-compiler--noesis-front-door-4">Cognitive-Compiler &amp; Noesis Front Door (4)</h3>
+<ol start="31" type="1">
+<li><code>eshkol_compile_intent</code>: Typed-intent compilation: Honesty Ledger → QTT effect/linearity check → abstract interpretation → Merkle IR memoization → advisory Noesis arbitration → Proof-DAG envelope.</li>
+<li><code>eshkol_noesis_arbitrate</code>: Direct bounded S-expression alist bridge to Noesis <code>mode-decision</code> or <code>autonomy-plan</code>.</li>
+<li><code>eshkol_honesty_gate</code>: Live fail-closed Honesty Ledger substrate verification.</li>
+<li><code>eshkol_noesis_certify</code>: 4-step Noesis ↔︎ <code>certcheck --strict</code> ↔︎ CE9 v2 certification adapter.</li>
+</ol>
+<h2 id="5-live-resources-8-and-workflow-prompts-6">5. Live Resources (8) and Workflow Prompts (6)</h2>
+<p>The server exposes 8 live resources via <code>resources/list</code> and <code>resources/read</code>:</p>
+<ul>
+<li><code>eshkol://status/toolchain</code></li>
+<li><code>eshkol://ratchet/tcb-manifest</code></li>
+<li><code>eshkol://ratchet/ledger</code></li>
+<li><code>eshkol://ratchet/qd-archive</code></li>
+<li><code>eshkol://ratchet/world-model</code></li>
+<li><code>eshkol://noesis/honesty-ledger</code></li>
+<li><code>eshkol://docs/llms</code> (live contents of <a href="https://github.com/tsotchke/eshkol/blob/master/site/static/llms.txt" target="_blank" rel="noopener noreferrer"><code>site/static/llms.txt</code></a>)</li>
+<li><code>eshkol://docs/skill</code> (live contents of <a href="https://github.com/tsotchke/eshkol/blob/master/site/static/SKILL.md" target="_blank" rel="noopener noreferrer"><code>site/static/SKILL.md</code></a>)</li>
+</ul>
+<p>And 6 reusable workflow prompts via <code>prompts/list</code> and <code>prompts/get</code>: <code>ratchet-verify-patch</code>, <code>monolith-slice-plan</code>, <code>emi-hunt-miscompilation</code>, <code>r7rs-parity-sprint</code>, <code>predict-and-preempt-push</code>, and <code>compile-intent-with-noesis</code>.</p>
+<h2 id="6-quick-setup">6. Quick Setup</h2>
+<pre class="json"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;eshkol&quot;: {
+      &quot;command&quot;: &quot;python3&quot;,
+      &quot;args&quot;: [&quot;/path/to/eshkol/tools/mcp/eshkol_mcp_server.py&quot;],
+      &quot;env&quot;: {
+        &quot;ESHKOL_SDK_ROOT&quot;: &quot;/path/to/eshkol-sdk&quot;
+      }
+    }
+  }
+}</code></pre>
+<p>See <a href="https://github.com/tsotchke/eshkol/blob/master/tools/mcp/README.md" target="_blank" rel="noopener noreferrer"><code>tools/mcp/README.md</code></a> for direct CLI examples and hook integration (<code>eshkol_mcp_hook.py --format claude-hook-json</code>).</p>

@@ -1,6 +1,6 @@
 # Eshkol: Automatic Differentiation for Neural Networks and Gradient-Based Optimization
 
-This document details Eshkol's **production automatic differentiation system** (established in v1.0-foundation and extended through v1.2.1-scale) — a compiler-integrated implementation supporting forward-mode dual numbers, reverse-mode computational graphs, and nested gradients.
+This document describes Eshkol's **production automatic differentiation system** (established in v1.0-foundation and extended through v1.2.1-scale), which is a compiler-integrated implementation that supports forward-mode dual numbers, reverse-mode computational graphs, and nested gradients.
 
 > **Status at v1.4.0-connection (2026-12-04).** This page describes the AD system
 > as of v1.2.1-scale. Since then v1.3.0-evolve added arbitrary-order AD
@@ -21,11 +21,11 @@ This document details Eshkol's **production automatic differentiation system** (
 
 Modern machine learning depends on automatic differentiation for:
 - **Neural network training** via backpropagation
-- **Gradient-based optimization** (gradient descent, Adam, BFGS)
+- **Gradient-based optimisation** (gradient descent, Adam, BFGS)
 - **Physics-informed neural networks** with differentiable constraints
 - **Differentiable rendering** and simulation
 
-Existing solutions (JAX, PyTorch, TensorFlow) implement AD as **external libraries**, requiring framework boundaries, graph tracing, and language-specific quirks. Eshkol integrates AD directly into the **compiler**, making differentiation a natural language operation.
+The existing solutions (JAX, PyTorch, TensorFlow) treat AD as **external libraries**, which means they require framework boundaries, graph tracing, and language-specific quirks. Eshkol integrates AD directly into the **compiler**, making differentiation a natural part of the language.
 
 ## Eshkol's AD System Architecture
 
@@ -711,7 +711,7 @@ To set realistic expectations:
 - Automatic batching
 - GPU acceleration
 - Distributed training
-- Model checkpointing/serialization
+- Model checkpointing/serialisation
 - Built-in optimizers (Adam, RMSprop, etc.)
 - Pre-trained models
 - High-level frameworks
@@ -735,4 +735,4 @@ See [FUTURE_ROADMAP.md](FUTURE_ROADMAP.md) for:
 
 ---
 
-*Eshkol delivers a production automatic-differentiation system as a first-class language feature — established in v1.0-foundation, extended through v1.2.1-scale with rational + complex + bignum dispatch in the AD value tower. The implementation has comprehensive test coverage and supports nested gradients, vector calculus, and arbitrary function composition. AD operates through the same codegen as ordinary code, so closures, recursion, and library calls differentiate without a framework boundary.*
+*Eshkol delivers a production automatic-differentiation system as a first-class language feature, established in v1.0-foundation and extended through v1.2.1-scale with rational + complex + bignum dispatch in the AD value tower. The system has thorough test coverage and supports nested gradients, vector calculus, and arbitrary function composition. AD runs through the same codegen as ordinary code, so closures, recursion, and library calls differentiate without a framework boundary.*

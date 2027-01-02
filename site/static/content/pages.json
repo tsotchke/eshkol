@@ -127,6 +127,14 @@
       "url": "/content/guide_gradual_typing.html"
     },
     {
+      "slug": "guide_eshkol_mcp",
+      "title": "Eshkol MCP Server",
+      "view": "docs",
+      "section": "LANGUAGE",
+      "source": "docs/guide/ESHKOL_MCP.md",
+      "url": "/content/guide_eshkol_mcp.html"
+    },
+    {
       "slug": "complete_language_specification",
       "title": "Language Specification",
       "view": "docs",

@@ -10,18 +10,14 @@
 `eshkol check` performs non-executing workspace analysis. It parses the named
 source, resolves its transitive module graph with the same resolver used by the
 compiler, VM, LSP, and REPL, and reports binding diagnostics. It never runs
-project code, invokes LLVM, or writes build artifacts.
+project code, invokes LLVM, or writes build artefacts.
 
 ```text
 eshkol check [--format human|json] <input.esk>
 eshkol doc modules [--format human|json] <input.esk>
 ```
 
-The JSON output uses the stable `eshkol.workspace-check.v1` schema and includes
-deterministic module IDs, dependency IDs, diagnostic text, and binding counts.
-`eshkol doc modules` is the documentation-tooling view of the same graph; its
-JSON output is byte-identical to `eshkol check --format json` for the same
-source.
+The JSON output uses the stable `eshkol.workspace-check.v1` schema and includes deterministic module IDs, dependency IDs, diagnostic text, and binding counts. `eshkol doc modules` is the documentation-tooling view of the same graph. Its JSON output is byte-identical to `eshkol check --format json` for the same source.
 
 ---
 
@@ -215,9 +211,9 @@ eshkol-repl --machine      # machine-driven warm-worker mode (EREPL framing on s
 eshkol-repl -m             # short form of --machine
 ```
 
-The REPL loads the standard library at startup when started with `--stdlib` (`-s`) or `--machine`; in a plain session, load it with the `:stdlib` command.
+The REPL loads the standard library at startup when started with `--stdlib` (`-s`) or `--machine`. In a plain session, load it with the `:stdlib` command.
 
-The `--machine` (`-m`) mode disables the interactive readline frontend and emits machine-readable framing on stderr: `EREPL READY\n` after stdlib load, `EREPL DONE\n` after each form completes successfully, and `EREPL FAIL\n` on error. The marker is bare (no `<reason>` follows on the same line); any human-readable error message is printed via the REPL's normal error path before the marker, so the orchestrator should treat the marker as a frame boundary and parse anything emitted before it as form output / diagnostic text. The form's value still goes to stdout. This mode is intended for orchestrators (such as the Noesis warm-worker harness) that want to drive a persistent JIT worker without paying cold-start cost on every form.
+The `--machine` (`-m`) mode disables the interactive readline frontend and emits machine-readable framing on stderr. It outputs `EREPL READY\n` after stdlib load, `EREPL DONE\n` after each form completes successfully, and `EREPL FAIL\n` on error. The marker is bare (no `<reason>` follows on the same line). Any human-readable error message is printed via the REPL's normal error path before the marker. The orchestrator should treat the marker as a frame boundary and parse anything emitted before it as form output or diagnostic text. The form's value still goes to stdout. This mode is intended for orchestrators like the Noesis warm-worker harness that want to drive a persistent JIT worker without paying cold-start cost on every form.
 
 ### REPL Commands
 

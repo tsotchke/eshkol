@@ -1,12 +1,6 @@
 # Eshkol differentiation analysis (vs. adjacent languages and runtimes)
 
-Eshkol combines compiler-integrated automatic differentiation, deterministic
-arena memory management, and homoiconic native-code execution in one
-language. This document compares Eshkol against the languages it most
-often gets weighed against — Scheme, Julia, JAX, Racket, Rust — on the
-specific axes that the choice usually turns on. The intent is a
-sober side-by-side, not a marketing pitch; where Eshkol trails on an
-axis the comparison says so.
+Eshkol combines compiler-integrated automatic differentiation, deterministic arena memory management, and homoiconic native-code execution in one language. This document compares Eshkol against the languages it most often gets weighed against (Scheme, Julia, JAX, Racket, Rust) on the specific axes that the choice usually turns on. The intent is a sober side-by-side, not a marketing pitch. Where Eshkol trails on an axis the comparison says so.
 
 ## Comparison Framework
 
@@ -34,7 +28,7 @@ We explicitly distinguish:
 **2. Compiler-Integrated Automatic Differentiation**
 - Scheme: No AD support (would require external library)
 - Eshkol: Built-in derivative, gradient, jacobian, hessian, divergence, curl, laplacian
-- Result: Natural gradient-based optimization in pure Scheme syntax
+- Result: Natural gradient-based optimisation in pure Scheme syntax
 
 **3. Arena Memory Management**
 - Scheme: Garbage collection (unpredictable pauses)
@@ -44,7 +38,7 @@ We explicitly distinguish:
 **4. Gradual Type System**
 - Scheme: Purely dynamic
 - Eshkol: Optional HoTT-inspired annotations with bidirectional type checking
-- Result: Optimization opportunities + safety guarantees where desired
+- Result: Optimisation opportunities + safety guarantees where desired
 
 **5. Tensors as Native Types**
 - Scheme: Would need external library
@@ -77,7 +71,7 @@ We explicitly distinguish:
 - S-expression syntax
 - Lexical scoping
 - First-class functions
-- Tail call optimization
+- Tail call optimisation
 - Hygienic macros
 - R7RS compatibility (subset)
 - List processing
@@ -147,7 +141,7 @@ optimizer.step()
 - Extensive ML libraries such as scikit-learn, etc
 - GPU acceleration (shipped in v1.1 via Metal, CUDA, and XLA backends)
 - Distributed training frameworks (foundations shipped at v1.4.0-connection: workstream W6 PJRT CPU plugin and socket-backed collectives; the accelerator device runtime is v1.4.5-accelerate, native-mesh gates through v2.0-starlight)
-- Visualization libraries
+- Visualisation libraries
 - Large community/ecosystem
 
 ## vs. Julia
@@ -204,12 +198,12 @@ f = x -> x^2
 **1. Backend**
 - Bigloo: Compiles to C
 - Eshkol: Generates LLVM IR directly
-- Result: Better optimization opportunities, no C dependency
+- Result: Better optimisation opportunities, no C dependency
 
 **2. Type System**
 - Bigloo: Simple optional annotations
 - Eshkol: HoTT-inspired gradual typing with inference
-- Result: More sophisticated type-directed optimization
+- Result: More sophisticated type-directed optimisation
 
 **3. Memory Management**
 - Bigloo: Boehm GC
@@ -315,7 +309,7 @@ struct eshkol_closure {
 
 ### 4. Modular LLVM Backend
 
-**Unique Aspect:** 21 specialized codegen modules instead of monolithic:
+**Unique Aspect:** 21 specialised codegen modules instead of monolithic:
 
 ```cpp
 TaggedValueCodegen    - Pack/unpack operations
@@ -339,7 +333,7 @@ BindingCodegen        - Variable definitions
 - Most compilers: Monolithic code generation
 - Eshkol: Clear separation enables independent development
 
-**Advantage:** Easier to extend, test, and optimize individual components
+**Advantage:** Easier to extend, test, and optimise individual components
 
 ## Honest Assessment of Limitations
 
@@ -360,7 +354,7 @@ BindingCodegen        - Variable definitions
 **vs. C/C++:**
 - Overhead of tagged values (16 bytes per value vs 2 bytes for int)
 - Runtime type dispatch for polymorphic operations
-- Less mature optimization than decades-old C compilers
+- Less mature optimisation than decades-old C compilers
 
 ### Where v1.0 Excels
 
@@ -378,7 +372,7 @@ BindingCodegen        - Variable definitions
 **vs. Python:**
 - No framework boundaries
 - Millisecond startup (vs seconds)
-- Type-directed optimization
+- Type-directed optimisation
 
 **vs. Julia:**
 - Instant startup (vs JIT delays)
@@ -500,11 +494,11 @@ f = make_multiplier(5)
 
 ### Choose Eshkol When:
 
-**1. Gradient-Based Optimization is Core**
+**1. Gradient-Based Optimisation is Core**
 - Custom neural networks
 - Physics-informed ML
 - Differentiable rendering/simulation
-- Mathematical optimization
+- Mathematical optimisation
 
 **2. Deterministic Timing Matters**
 - Real-time systems
@@ -547,7 +541,7 @@ f = make_multiplier(5)
 ## The Eshkol v1.0 Niche
 
 **Optimal Domain:**
-- Gradient-based algorithms (ML, optimization)
+- Gradient-based algorithms (ML, optimisation)
 - Real-time constraints (deterministic memory)
 - Homoiconic metaprogramming needs
 - Scheme preference + performance requirements
@@ -555,7 +549,7 @@ f = make_multiplier(5)
 
 **Shipped in v1.1-accelerate:**
 - XLA backend with dual-mode StableHLO + LLVM-direct
-- SIMD vectorization and AMX acceleration
+- SIMD vectorisation and AMX acceleration
 - Parallel primitives with work-stealing thread pool
 - GPU acceleration (Metal SF64 + CUDA)
 - Consciousness engine (logic programming, active inference, global workspace)
@@ -591,7 +585,7 @@ f = make_multiplier(5)
    - No GC pauses
 
 4. **Modular LLVM Backend**
-   - 21 specialized codegen modules
+   - 21 specialised codegen modules
    - Clean architecture
    - Extensible design
 
@@ -615,13 +609,13 @@ Where Eshkol is behind, by acknowledgement:
 - Distributed-training story: single-GPU dispatch is in v1.2; multi-node ships in v1.3.
 
 With XLA / SIMD / parallel-map / GPU dispatch / consciousness engine / exact-numeric tower shipped in v1.1–v1.2, the niche where Eshkol is currently strongest is:
-- **Gradient-based AI** — where differentiation is a built-in language operation, not a framework boundary.
-- **Real-time scientific computing** — where deterministic memory enables millisecond-precision control loops.
-- **Integrated symbolic-numeric systems** — where homoiconic code can rewrite itself at native speed without an interpreter in the loop.
+- **Gradient-based AI**: where differentiation is a built-in language operation, not a framework boundary.
+- **Real-time scientific computing**: where deterministic memory enables millisecond-precision control loops.
+- **Integrated symbolic-numeric systems**: where homoiconic code can rewrite itself at native speed without an interpreter in the loop.
 - **Neuro-symbolic intelligence** - where logic programming meets active inference in a compiled language
 
-**Eshkol v1.1-accelerate** delivers what no competitor can: a production compiler combining automatic differentiation, deterministic memory, homoiconicity, GPU acceleration, parallel computing, and a consciousness engine. Later releases delivered the full R7RS library system (v1.3.0-evolve) and the first distributed-computing foundations (v1.4.0-connection: PJRT CPU plugin and socket collectives); multi-GPU support and the accelerator device runtime arrive with v1.4.5-accelerate.
+**Eshkol v1.1-accelerate** delivers what no competitor can: a production compiler combining automatic differentiation, deterministic memory, homoiconicity, GPU acceleration, parallel computing, and a consciousness engine. Later releases provided the full R7RS library system (v1.3.0-evolve) and the first distributed-computing foundations (v1.4.0-connection: PJRT CPU plugin and socket collectives). Multi-GPU support and the accelerator device runtime arrive with v1.4.5-accelerate.
 
 ---
 
-*This analysis reflects v1.1-accelerate capabilities. Status at v1.4.0-connection (2026-12-04): since then Eshkol has added arbitrary-order exact AD (Taylor towers, v1.3.0), full R7RS conformance on the portable differential corpus (34/34 against chibi-scheme), multi-shot continuations on every engine, certified interval and Taylor-model enclosures, exact rational linear algebra, 50 documented mathematics examples verified in exact arithmetic ([docs/MATHEMATICS_EXAMPLES.md](../MATHEMATICS_EXAMPLES.md)), and — at v1.4.0-connection — the resource-sound systems profile (linear TCP/UDP/TLS handles, O(1) event-loop HTTP/WebSocket/SSE, write-ahead-logged agent memory, socket collectives), WebGPU browser VM dispatch, exact-rational tensors, arbitrary-depth nested differentiation, the Full Mathematics Programme with differentiable SBLC search proposals (`core.sblc.relax`), and 395 machine-checked Lean 4.12.0 theorems; the comparison axes above are otherwise unchanged. For future features, see [ROADMAP.md](../../ROADMAP.md).*
+*This analysis reflects v1.1-accelerate capabilities. Status at v1.4.0-connection (2026-12-04): since then Eshkol has added arbitrary-order exact AD (Taylor towers, v1.3.0), full R7RS conformance on the portable differential corpus (34/34 against chibi-scheme), multi-shot continuations on every engine, certified interval and Taylor-model enclosures, exact rational linear algebra, and 50 documented mathematics examples verified in exact arithmetic ([docs/MATHEMATICS_EXAMPLES.md](../MATHEMATICS_EXAMPLES.md)). At v1.4.0-connection, the resource-sound systems profile (linear TCP/UDP/TLS handles, O(1) event-loop HTTP/WebSocket/SSE, write-ahead-logged agent memory, socket collectives), WebGPU browser VM dispatch, exact-rational tensors, arbitrary-depth nested differentiation, the Full Mathematics Programme with differentiable SBLC search proposals (`core.sblc.relax`), and 395 machine-checked Lean 4.12.0 theorems have been added. The comparison axes above are otherwise unchanged. For future features, see [ROADMAP.md](../../ROADMAP.md).*

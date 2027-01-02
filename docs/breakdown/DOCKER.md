@@ -7,7 +7,7 @@
 
 ## Overview
 
-Eshkol provides five Docker images for building the compiler in different configurations. These images are primarily used by the release CI pipeline to produce platform-specific artifacts, but they are also useful for local development and testing.
+Eshkol provides five Docker images for building the compiler in different configurations. These images are primarily used by the release CI pipeline to produce platform-specific artefacts, but they are also useful for local development and testing.
 
 All images are based on Debian or Ubuntu and include LLVM 21, CMake, Ninja, and the necessary system libraries. Image I/O needs no codec package: its codecs are built into the runtime.
 
@@ -40,7 +40,7 @@ docker build -f docker/cuda/Dockerfile \
   -t eshkol-cuda-blackwell .
 ```
 
-Use `CUDA_ARCHITECTURES=120` for RTX PRO 6000-class sm_120 parts. CUDA 13 no longer accepts sm_72; the portable default drops it automatically.
+Use `CUDA_ARCHITECTURES=120` for RTX PRO 6000-class sm_120 parts. CUDA 13 no longer accepts sm_72, and the portable default drops it automatically.
 
 **Additional packages:** `libopenblas-dev` (CPU BLAS fallback), `curl`, `dpkg-dev`, `file`.
 
@@ -120,7 +120,7 @@ docker build -f docker/xla/Dockerfile -t eshkol-xla .
 
 **Base image:** `ubuntu:22.04`
 
-Pinned reproducibility environment for the artifact accompanying *The Self-Differentiating Neural Computer: Computable Transformers via Analytical Weight Construction* (Atkins, 2026). The image fixes Clang/LLVM at 21, installs `numpy==1.26.4` for the trace comparator and table generator, and defaults its entrypoint to `scripts/paper/run_paper_suite.sh`, which drives the bit-identical agreement gate between the reference C interpreter and the matrix forward pass.
+Pinned reproducibility environment for the artefact accompanying *The Self-Differentiating Neural Computer: Computable Transformers via Analytical Weight Construction* (Atkins, 2026). The image fixes Clang/LLVM at 21, installs `numpy==1.26.4` for the trace comparator and table generator, and defaults its entrypoint to `scripts/paper/run_paper_suite.sh`, which drives the bit-identical agreement gate between the reference C interpreter and the matrix forward pass.
 
 **When to use:** When reproducing the SDNC paper's numerical results, regenerating its tables, or running the agreement oracle on a fresh host.
 
@@ -149,7 +149,7 @@ All Dockerfiles follow the same structure:
 4. Configure with CMake (Ninja generator, Release mode)
 5. Build in parallel
 
-To build and extract artifacts from any image:
+To build and extract artefacts from any image:
 
 ```bash
 # Build the image

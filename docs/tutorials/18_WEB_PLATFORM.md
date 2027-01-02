@@ -66,9 +66,7 @@ When compiling a full web application, Eshkol provides DOM bindings via
 (web-append-child 0 h1)  ;; 0 = document.body handle
 ```
 
-The eshkol.ai website uses this API to build the entire UI — navigation,
-code blocks, the REPL, documentation viewer, download tables — all in
-Eshkol.
+The eshkol.ai website uses this API to build the entire UI, which includes navigation, code blocks, the REPL, documentation viewer, and download tables, all in Eshkol.
 
 ---
 

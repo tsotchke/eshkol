@@ -81,8 +81,7 @@ instructions:
 - **x86_64**: SSE4.2, AVX2, AVX-512 (when available)
 - **ARM64**: NEON
 
-Loop vectorisation is automatic — the compiler detects vectorisable
-patterns in tensor operations and emits wide instructions.
+Loop vectorisation is automatic. The compiler detects vectorisable patterns in tensor operations and emits wide instructions.
 
 ```scheme
 (define large-vector (rand 4096))

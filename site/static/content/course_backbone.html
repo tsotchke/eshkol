@@ -56,13 +56,13 @@
 </tbody>
 </table>
 <h2 id="shared-backbone-assets-httpseshkolaicourse-kit">Shared Backbone Assets (<code>https://eshkol.ai/course-kit/</code>)</h2>
-<p>Every new course site reuses these canonical artifacts instead of reinventing grading, permalinks, or CI:</p>
+<p>Every new course site reuses these canonical artefacts instead of reinventing grading, permalinks, or CI:</p>
 <ul>
-<li><a href="/course-kit/course-manifest.json"><code>course-manifest.json</code></a> — machine-readable registry of all courses, shipped apps, and shared runtime/auth endpoints.</li>
-<li><a href="/course-kit/vm-worker.js"><code>vm-worker.js</code></a> — battle-tested Web Worker auto-grader (<code>514/514</code> WASM verified, <code>576/576</code> anti-spoof verified, lazy static <code>afterSrc</code> loading, empty-starter guard, bare-literal spoof rejection, and <code>elapsed_ms</code> timing).</li>
-<li><a href="/course-kit/permalink.js"><code>permalink.js</code></a> — safe <code>#code=&lt;base64url&gt;</code> shareable snippet encoder/decoder (hydrates an editor without ever auto-executing untrusted URL code).</li>
-<li><a href="/course-kit/course-harness.esk"><code>course-harness.esk</code></a> — pure-Eshkol test harness (<code>check-equal</code>, <code>check-near</code>, <code>check-true</code>, <code>check-summary!</code>) for native CLI and AOT verification with zero external dependencies.</li>
-<li><a href="/course-kit/verify_course.py"><code>verify_course.py</code></a> — parameterized Playwright WASM CI gate that verifies reference solutions, real-student stripped-assertion solutions, and bare-literal anti-spoof rejection against any course’s <code>data/runs/*.json</code> directory.</li>
+<li><a href="/course-kit/course-manifest.json"><code>course-manifest.json</code></a>: machine-readable registry of all courses, shipped apps, and shared runtime/auth endpoints.</li>
+<li><a href="/course-kit/vm-worker.js"><code>vm-worker.js</code></a>: battle-tested Web Worker auto-grader (<code>514/514</code> WASM verified, <code>576/576</code> anti-spoof verified, lazy static <code>afterSrc</code> loading, empty-starter guard, bare-literal spoof rejection, and <code>elapsed_ms</code> timing).</li>
+<li><a href="/course-kit/permalink.js"><code>permalink.js</code></a>: safe <code>#code=&lt;base64url&gt;</code> shareable snippet encoder/decoder (hydrates an editor without ever auto-executing untrusted URL code).</li>
+<li><a href="/course-kit/course-harness.esk"><code>course-harness.esk</code></a>: pure-Eshkol test harness (<code>check-equal</code>, <code>check-near</code>, <code>check-true</code>, <code>check-summary!</code>) for native CLI and AOT verification with zero external dependencies.</li>
+<li><a href="/course-kit/verify_course.py"><code>verify_course.py</code></a>: parameterised Playwright WASM CI gate that verifies reference solutions, real-student stripped-assertion solutions, and bare-literal anti-spoof rejection against any course’s <code>data/runs/*.json</code> directory.</li>
 </ul>
 <h2 id="verify-any-course-locally">Verify Any Course Locally</h2>
 <pre class="sh"><code>python3 site/static/course-kit/verify_course.py \

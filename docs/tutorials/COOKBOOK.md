@@ -197,7 +197,7 @@ as a compiled program.
 (inc-double 3)  ;; => 8
 ```
 
-**Memoize:**
+**Memoise:**
 ```scheme
 (define (memo f)
   (let ((cache '()))

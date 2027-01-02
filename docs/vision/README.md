@@ -9,21 +9,25 @@
 
 This directory contains vision documents tracing Eshkol's architectural baseline (v1.0-foundation through v1.2.1-scale, the release they were last revised against), grounded in the actual compiler implementation.
 
-> **Status at v1.4.0-connection (2026-12-04).** The current
-> release is v1.4.0-connection (shipped 2026-12-04; v1.3.6-evolve, shipped
-> 2026-10-19, is the latest published tag). The v1.3 line added arbitrary-order
+> **Status at v1.4.1-connection (2026-12-23).** `v1.4.0-connection` shipped on
+> `2026-12-16` (`c0a9b9933`), and `v1.4.1-connection` is prepared for
+> publication (`tests/coverage/release_record.json`) with OALR Object Memory
+> ABI v2 as default (`ADR-0012` Stages 0–6), the packaged Embedding SDK
+> (`Eshkol::ffi`), Executable MIR & zero-LLVM ISO C11 AOT compilation
+> (`ADR-0067`), `Eshkol-Core` HIR (`ADR-0066`), and offline introspective CLI
+> documentation. The v1.3 line added arbitrary-order
 > exact AD, full R7RS conformance and the R7RS library system, flat memory for
 > resident loops, a parser with no recursion budget, multi-shot continuations,
-> certified enclosures, the exact tower, and the 46 documented
-> [mathematics examples](../MATHEMATICS_EXAMPLES.md). v1.4.0-connection adds
+> certified enclosures, the exact tower, and the documented
+> [mathematics examples](../MATHEMATICS_EXAMPLES.md). v1.4.0-connection added
 > the resource-sound systems profile — linear TCP/UDP/TLS/Unix-domain handles,
 > O(1) event-loop HTTP/WebSocket/SSE, write-ahead-logged agent memory, socket
 > collectives — plus WebGPU browser VM dispatch, exact-rational tensors, the
 > Full Mathematics Programme with differentiable SBLC search proposals
 > (`core.sblc.relax`), and 395 machine-checked Lean 4.12.0 theorems; see the
-> [README](../../README.md) and [ROADMAP](../../ROADMAP.md). Figures below that
-> describe the v1.0/v1.1 baseline are kept as that record; structural facts are
-> stated in place as of `inc/eshkol/eshkol.h` at
+> [README](../../README.md) and [ROADMAP](../../ROADMAP.md).
+> Figures below that describe the v1.0/v1.1 baseline are kept as that historical
+> record; structural facts are stated in place as of `inc/eshkol/eshkol.h` at
 > `60f345def`. The [white paper](TECHNICAL_WHITE_PAPER.md) carries a
 > section-by-section implementation status table.
 
@@ -35,7 +39,7 @@ Eshkol is a **production-ready Scheme dialect** with a sophisticated LLVM-21 com
 - **Compiler-integrated automatic differentiation** (forward/reverse modes with nested gradient support)
 - **Arena-based memory management** (OALR - Ownership-Aware Lexical Regions)
 - **HoTT-inspired gradual type system** with bidirectional type checking
-- **R7RS Scheme compatibility** over a 1,702-construct canonical language surface (1,144 builtins; `tests/coverage/language_surface.json`)
+- **R7RS Scheme compatibility** over a 1,840-construct canonical language surface (1,144 builtins; `tests/coverage/language_surface.json`)
 - **Interactive REPL** with LLVM ORC JIT compilation
 - **Quantum-inspired RNG** for high-quality stochastic computing
 
@@ -43,7 +47,7 @@ Eshkol is a **production-ready Scheme dialect** with a sophisticated LLVM-21 com
 
 **Production Compiler:**
 - C/C++ implementation
-- LLVM 21 backend with 21 specialized codegen modules
+- LLVM 21 backend with 21 specialised codegen modules
 - Parser with HoTT type expression support
 - Bidirectional type checker
 - Arena memory runtime
@@ -57,7 +61,7 @@ Eshkol is a **production-ready Scheme dialect** with a sophisticated LLVM-21 com
 - Exception handling with R7RS guard/raise
 
 **Actual Capabilities:**
-- Gradient-based optimization (derivative, gradient, jacobian, hessian, divergence, curl, laplacian)
+- Gradient-based optimisation (derivative, gradient, jacobian, hessian, divergence, curl, laplacian)
 - Neural network training with automatic differentiation
 - Numerical computing (determinants, matrix inversion, linear systems)
 - Interactive development with persistent REPL state
@@ -66,7 +70,7 @@ Eshkol is a **production-ready Scheme dialect** with a sophisticated LLVM-21 com
 ## Vision Documents
 
 ### [Purpose and Vision](PURPOSE_AND_VISION.md)
-Core mission focused on gradient-based optimization, neural network development, and scientific computing with deterministic memory management.
+Core mission focused on gradient-based optimisation, neural network development, and scientific computing with deterministic memory management.
 
 ### [AI Focus](AI_FOCUS.md)
 Production automatic differentiation system with forward-mode dual numbers, reverse-mode computational graphs, and nested gradient support up to 32 levels deep.
@@ -86,7 +90,7 @@ Clear v1.0-foundation baseline (what exists NOW) followed by realistic post-v1.0
 ## Key Technical Achievements (v1.0)
 
 ### Modular LLVM Backend
-21 specialized codegen modules totaling 55,000+ lines (v1.1: ~232,000 total):
+21 specialised codegen modules totalling 55,000+ lines (v1.1: ~232,000 total):
 - `TaggedValueCodegen` - 16-byte value pack/unpack (812 lines)
 - `AutodiffCodegen` - Dual numbers and AD graphs (1,766 lines)
 - `FunctionCodegen` - Closures with capture (131 lines)
@@ -97,7 +101,7 @@ Clear v1.0-foundation baseline (what exists NOW) followed by realistic post-v1.0
 - `HashCodegen` - FNV-1a hash tables
 - `StringIOCodegen` - Strings, ports, file I/O
 - `TailCallCodegen` - Loop transformation for self-recursion
-- Plus 5 more specialized modules
+- Plus 5 more specialised modules
 
 ### Automatic Differentiation System
 **Forward Mode (Dual Numbers):**
@@ -170,16 +174,16 @@ struct eshkol_closure {
 
 ## What v1.1-accelerate Added (Since v1.0)
 
-- **GPU acceleration** — Metal (Apple Silicon, SF64 software float64) + CUDA (NVIDIA)
-- **Parallel primitives** — work-stealing thread pool, `parallel-map`/`parallel-fold`/`parallel-filter`, `future`/`force`
-- **Exact arithmetic** — arbitrary-precision integers (bignums) and rational numbers, full R7RS numeric tower
-- **Consciousness engine** — 22 compiled primitives: logic programming, factor graphs, global workspace
-- **Signal processing** — FFT/IFFT, window functions, FIR/IIR filters, Butterworth design
-- **First-class continuations** — `call/cc`, `dynamic-wind`, `guard`/`raise`
-- **ML framework** — 75+ builtins: activations, losses, optimizers, CNN layers, transformer ops
-- **XLA backend** — dual-mode StableHLO + LLVM-direct for tensor acceleration
-- **Web platform** — WASM compilation, 73 DOM API functions (97 `web-*` bindings in `lib/web/web.esk` at v1.3.6)
-- **Package manager** — `eshkol-pkg` with TOML manifest and registry support
+- **GPU acceleration**: Metal (Apple Silicon, SF64 software float64) + CUDA (NVIDIA)
+- **Parallel primitives**: work-stealing thread pool, `parallel-map`/`parallel-fold`/`parallel-filter`, `future`/`force`
+- **Exact arithmetic**: arbitrary-precision integers (bignums) and rational numbers, full R7RS numeric tower
+- **Consciousness engine**: 22 compiled primitives: logic programming, factor graphs, global workspace
+- **Signal processing**: FFT/IFFT, window functions, FIR/IIR filters, Butterworth design
+- **First-class continuations**: `call/cc`, `dynamic-wind`, `guard`/`raise`
+- **ML framework**: 75+ builtins: activations, losses, optimizers, CNN layers, transformer ops
+- **XLA backend**: dual-mode StableHLO + LLVM-direct for tensor acceleration
+- **Web platform**: WASM compilation, 73 DOM API functions (97 `web-*` bindings in `lib/web/web.esk` at v1.3.6)
+- **Package manager**: `eshkol-pkg` with TOML manifest and registry support
 
 ### Not Yet Implemented at v1.1 — status at v1.4.0-connection
 
@@ -190,7 +194,7 @@ struct eshkol_closure {
 - Quantum computing primitives — qubits, gates, VQE: opt-in differentiable
   Moonlab VQE/CHSH and the linear `Qubit` type SHIPPED (v1.3.3, v1.3.4);
   quantum circuit compilation remains v2.0-starlight
-- Built-in plotting/visualization — SHIPPED as the PNG plotting stdlib (v1.2)
+- Built-in plotting/visualisation — SHIPPED as the PNG plotting stdlib (v1.2)
 - Full R7RS library system — `define-library`/`import` with renaming —
   SHIPPED (v1.3.0-evolve)
 

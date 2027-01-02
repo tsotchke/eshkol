@@ -19,12 +19,7 @@ silently tested only at shallow depth without showing up here as a GAP.
 
 ## How coverage is decided
 
-Each construct is classified **composable** (it can nest within itself or other
-forms, so a depth-dependent miscompile is possible) or **leaf** (an opaque-handle
-runtime primitive, declaration, or predicate with no user-syntactic nesting depth —
-e.g. `make-kb`, the DNC/SDNC ops, type predicates). Only composables need a depth
-sweep. A composable is **covered** when it names an owning depth-sweep pillar; it is
-a **GAP** when no pillar sweeps it (each GAP carries an `ESH-####` tracking task).
+Each construct is classified **composable** (it can nest within itself or other forms, so a depth-dependent miscompile is possible) or **leaf** (an opaque-handle runtime primitive, declaration, or predicate with no user-syntactic nesting depth, e.g. `make-kb`, the DNC/SDNC ops, type predicates). Only composables need a depth sweep. A composable is **covered** when it names an owning depth-sweep pillar; it is a **GAP** when no pillar sweeps it (each GAP carries an `ESH-####` tracking task).
 
 The depth-sweep pillars (each a `test/*-depth-parametric` branch):
 
@@ -55,10 +50,7 @@ sweep — they are complementary, not a substitute): `tests/ad_oracle`,
 | `:` type-annotation, `forall`, `the`, `hott`/`hott-eval` | **ESH-0141** | Type expressions nest (arrow/forall, ascriptions, HoTT kernel terms) but no pillar sweeps type-expression nesting depth. |
 | `unify`, `walk` | **ESH-0142** | Logic-engine term operations recurse over nested compound terms; no depth sweep for logic-term nesting. |
 
-Everything else composable is assigned to a pillar (see full tables below). Note:
-the pillar generators are landed independently on the `test/*-depth-parametric`
-branches; this auditor gates *assignment* (every composable is owned by a sweep or
-a tracked gap), which is the guarantee that no construct is silently shallow.
+Everything else composable is assigned to a pillar (see full tables below). The pillar generators are landed independently on the `test/*-depth-parametric` branches. This auditor gates *assignment* (every composable is owned by a sweep or a tracked gap). That is the guarantee that no construct is silently shallow.
 
 ---
 

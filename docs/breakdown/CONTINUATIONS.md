@@ -90,9 +90,7 @@ The three fields serve distinct purposes:
 
 - **jmp_buf_ptr**: Points to the 200-byte `jmp_buf` allocated on the
   `call/cc` caller's stack frame. This is the target for `longjmp`.
-- **value**: Storage for the value passed to the continuation upon invocation.
-  The invoking code writes here before calling `longjmp`; the `setjmp` return
-  path reads it.
+- **value**: Storage for the value passed to the continuation upon invocation. The invoking code writes here before calling `longjmp`. The `setjmp` return path reads it.
 - **wind_mark**: Snapshot of the global dynamic-wind stack pointer
   (`g_dynamic_wind_stack`) at capture time. Used during invocation to unwind
   any dynamic-wind entries established after the `call/cc`.
@@ -118,10 +116,7 @@ LLVM IR sequence:
    - If non-zero (invoked path): load the value from `state->value` (offset 8
      in the state struct), merge it as the `call/cc` result.
 
-The two paths merge at a `callcc_done` basic block via a PHI node. The normal
-path's incoming edge is conditionally added -- if `proc` itself performs a
-non-local exit (e.g., another `call/cc` or `raise`), its block may already be
-terminated, and the PHI must not reference it.
+The two paths merge at a `callcc_done` basic block via a PHI node. The normal path's incoming edge is conditionally added. If `proc` itself performs a non-local exit (e.g., another `call/cc` or `raise`), its block may already be terminated, and the PHI must not reference it.
 
 ### 2.4 Invocation Mechanism (longjmp)
 
@@ -236,25 +231,15 @@ void __eshkol_call_thunk(const eshkol_tagged_value_t* thunk,
                          eshkol_tagged_value_t* result);
 ```
 
-Its body is a single `codegenClosureCall` with zero arguments — the same
-closure-call protocol used for `before()`, `thunk()` and `after()` on the
-normal-return path and for every other procedure call. A thunk entered while a
-continuation or a raise crosses the extent therefore behaves exactly like one
-called from generated code: it may capture any number of variables, may take
-a rest parameter, and is subject to the same arity check.
+Its body is a single `codegenClosureCall` with zero arguments, the same closure-call protocol used for `before()`, `thunk()` and `after()` on the normal-return path and for every other procedure call. A thunk entered while a continuation or a raise crosses the extent therefore behaves exactly like one called from generated code. It may capture any number of variables, may take a rest parameter, and is subject to the same arity check.
 
-**Platform ABI note:** only pointers cross the C boundary — the thunk by
-address, the result through an out-pointer — so the runtime side is the same
-on every architecture and does not depend on how a platform returns the
-16-byte `eshkol_tagged_value_t`. See [MEMORY_MANAGEMENT.md — Platform-Specific ABI Considerations](MEMORY_MANAGEMENT.md#platform-specific-abi-considerations).
+**Platform ABI note:** Only pointers cross the C boundary, with the thunk passed by address and the result through an out-pointer, so the runtime side is the same on every architecture and does not depend on how a platform returns the 16-byte `eshkol_tagged_value_t`. See [MEMORY_MANAGEMENT.md — Platform-Specific ABI Considerations](MEMORY_MANAGEMENT.md#platform-specific-abi-considerations).
 
 ---
 
 ## 4. Exception Handling
 
-Eshkol's exception system is built on the same `setjmp`/`longjmp` infrastructure
-as continuations, providing R7RS-compliant `guard`/`raise` and the lower-level
-`with-exception-handler`.
+Eshkol's exception system uses the same `setjmp`/`longjmp` infrastructure as continuations, and gives R7RS-compliant `guard`/`raise` along with the lower-level `with-exception-handler`.
 
 ### 4.1 guard
 
@@ -287,9 +272,7 @@ The `codegenGuard` function at `llvm_codegen.cpp` emits:
 5. **Done block**: PHI node merges results from the try path and any matching
    handler clause.
 
-Tail-call optimized guard bodies work correctly because the TCO context is
-orthogonal to the `setjmp`/`longjmp` mechanism -- the `jmp_buf` lives on the
-guard-establishing frame's stack, not on the tail-called function's frame.
+Tail-call optimised guard bodies work correctly because the TCO context is orthogonal to the `setjmp`/`longjmp` mechanism. The `jmp_buf` lives on the guard-establishing frame's stack, not on the tail-called function's frame.
 
 ### 4.2 raise
 
@@ -335,9 +318,7 @@ void eshkol_push_exception_handler(void* jmp_buf_ptr);
 void eshkol_pop_exception_handler(void);
 ```
 
-When `eshkol_raise` fires, it jumps to `g_exception_handler_stack->jmp_buf_ptr`.
-The handler pops itself before evaluating clauses, ensuring that re-raise from
-within a handler propagates to the next outer handler.
+When `eshkol_raise` fires, it jumps to `g_exception_handler_stack->jmp_buf_ptr`. The handler pops itself before evaluating clauses, so re-raise from within a handler propagates to the next outer handler.
 
 ---
 
@@ -390,10 +371,7 @@ AST node types to correctly capture variables for lambda closures:
 - **ESHKOL_RAISE_OP** (`llvm_codegen.cpp`): Recurses into the exception
   expression.
 
-Missing cases in `findFreeVariablesImpl` caused a historical bug where
-`call/cc` inside `dynamic-wind` failed with "Cannot capture k from outer
-function" -- the free variable analysis silently skipped the `dynamic-wind`
-node, so the lambda wrapping the `call/cc` never captured the needed variable.
+Missing cases in `findFreeVariablesImpl` caused a historical bug where `call/cc` inside `dynamic-wind` failed with "Cannot capture k from outer function". The free variable analysis silently skipped the `dynamic-wind` node, so the lambda wrapping the `call/cc` never captured the needed variable.
 
 ### 5.4 Noreturn Safety
 
@@ -556,13 +534,7 @@ times, and each re-entry re-runs `before`.
 | Memory overhead         | 40-byte state + closure   | Full stack copy per capture  |
 | LLVM compatibility      | Native (no special passes)| Requires custom lowering     |
 
-The design pays for re-entrancy only where it is needed. Escape-only captures
-— the early-exit and exception-unwinding idiom that is most uses of `call/cc` —
-are recognised at compile time and compile to efficient native code using only
-standard C runtime facilities (`setjmp`/`longjmp`), with no stack manipulation
-intrinsics and no CPS transformation pass. A capture whose continuation may
-outlive its frame additionally copies the stack it needs, which is what buys
-general multi-shot re-entry.
+The design pays for re-entrancy only where it is needed. Escape-only captures, the early-exit and exception-unwinding idiom that is most uses of `call/cc`, are recognised at compile time and compile to efficient native code using only standard C runtime facilities (`setjmp`/`longjmp`), with no stack manipulation intrinsics and no CPS transformation pass. A capture whose continuation may outlive its frame also copies the stack it needs, which is what buys general multi-shot re-entry.
 
 ---
 
@@ -585,23 +557,11 @@ general multi-shot re-entry.
 
 ## 9. What Landed in v1.2 / v1.2.1
 
-The v1.2 release fixed two long-standing bugs in the continuation
-subsystem: the free-variable analyser was silently skipping ~30 AST
-operation kinds, which caused `(call/cc ...)` inside `(dynamic-wind
-...)` (and other compositions) to fail with "Cannot capture k from
-outer function"; and the `jmp_buf` allocation was using a hardcoded
-size that did not match every libc on every platform. This section
-documents both, plus the platform-specific `setjmp` lowering on
-Windows.
+The v1.2 release fixed two long-standing bugs in the continuation subsystem. The free-variable analyser was silently skipping ~30 AST operation kinds, which caused `(call/cc ...)` inside `(dynamic-wind ...)` (and other compositions) to fail with "Cannot capture k from outer function". The `jmp_buf` allocation was using a hardcoded size that did not match every libc on every platform. This section documents both, plus the platform-specific `setjmp` lowering on Windows.
 
 ### 9.1 The findFreeVariablesImpl Coverage Fix
 
-`findFreeVariablesImpl` (`lib/backend/llvm_codegen.cpp` §20919) is the
-analyser used by lambda codegen to determine which outer-scope
-variables a lambda body references. The result drives closure
-environment capture — every referenced free variable must be packed
-into the closure's environment, otherwise the JIT-emitted lambda body
-loads from an undefined slot.
+`findFreeVariablesImpl` (`lib/backend/llvm_codegen.cpp` §20919) is the analyser used by lambda codegen to determine which outer-scope variables a lambda body references. The result drives closure environment capture. Every referenced free variable must be packed into the closure's environment, otherwise the JIT-emitted lambda body loads from an undefined slot.
 
 Pre-v1.2, the function had a large `switch` over `op->op` with a
 `default: break;` fallback. This silently skipped recursion for every
@@ -728,13 +688,7 @@ Value* allocaJmpBuf(const char* name) {
 }
 ```
 
-The 16-byte alignment is the worst-case requirement (glibc x86_64
-stores AVX registers in the buffer). The IR `alloca i8, %size`
-generates a dynamic alloca that LLVM lowers to a stack-pointer
-subtraction by the runtime-computed size. The same IR is emitted for
-both AOT and JIT; the resolution of `eshkol_jmp_buf_size` happens at
-link time (AOT) or via the JIT's `DynamicLibrarySearchGenerator`
-(REPL).
+The 16-byte alignment is the worst-case requirement (glibc x86_64 stores AVX registers in the buffer). The IR `alloca i8, %size` generates a dynamic alloca that LLVM lowers to a stack-pointer subtraction by the runtime-computed size. The same IR is emitted for both AOT and JIT. The resolution of `eshkol_jmp_buf_size` happens at link time (AOT) or via the JIT's `DynamicLibrarySearchGenerator` (REPL).
 
 ### 9.3 Platform-Specific setjmp Lowering
 
@@ -811,11 +765,7 @@ The two dominant ABI families return a 16-byte aggregate differently:
 - **AArch64 (both POSIX and Windows)**: directly in the `x0:x1` register
   pair.
 
-The runtime does not depend on either. When it has to run a `dynamic-wind`
-thunk — during `call/cc` continuation unwinding (load `wind_mark`, call
-`eshkol_reroot_dynamic_wind`), when a raise unwinds to its handler
-(`eshkol_unwind_dynamic_wind`), or when a continuation re-enters an extent —
-it calls the thunk caller stored in the wind entry:
+The runtime does not depend on either. When it has to run a `dynamic-wind` thunk during `call/cc` continuation unwinding (load `wind_mark`, call `eshkol_reroot_dynamic_wind`), when a raise unwinds to its handler (`eshkol_unwind_dynamic_wind`), or when a continuation re-enters an extent, it calls the thunk caller stored in the wind entry:
 
 ```c
 typedef void (*eshkol_thunk_caller_t)(const eshkol_tagged_value_t* thunk,
@@ -861,14 +811,7 @@ extern "C" eshkol_continuation_state_t* eshkol_make_continuation_state(
 }
 ```
 
-`wind_mark` snapshots `g_dynamic_wind_stack` at capture time. The
-codegen for continuation invocation (`lib/backend/llvm_codegen.cpp`
-§4751) emits a call to `eshkol_unwind_dynamic_wind(saved_wind_mark)`
-before the `longjmp`. The unwind walks the wind stack down to the
-mark, calling each `after` thunk in LIFO order (the linked list is
-prepended at push, so the most recently pushed entry is at the head;
-walking from the head down to but not including the mark releases the
-correct subset).
+`wind_mark` snapshots `g_dynamic_wind_stack` at capture time. The codegen for continuation invocation (`lib/backend/llvm_codegen.cpp` §4751) emits a call to `eshkol_unwind_dynamic_wind(saved_wind_mark)` before the `longjmp`. The unwind walks the wind stack down to the mark, calling each `after` thunk in LIFO order. The linked list is prepended at push, so the most recently pushed entry is at the head, and walking from the head down to but not including the mark releases the correct subset.
 
 The wind entry struct (`inc/eshkol/eshkol.h` §991):
 
@@ -880,8 +823,4 @@ typedef struct eshkol_dynamic_wind_entry {
 } eshkol_dynamic_wind_entry_t;
 ```
 
-The global head pointer `g_dynamic_wind_stack` is in
-`lib/core/runtime_continuations.cpp`, a plain C global (not thread-local)
-— continuation semantics inside parallel-map are therefore *not*
-isolated per worker, and this is a known limitation documented in
-PARALLEL_COMPUTING.md §13.7.
+The global head pointer `g_dynamic_wind_stack` is in `lib/core/runtime_continuations.cpp`, a plain C global (not thread-local). Continuation semantics inside parallel-map are therefore *not* isolated per worker, and this is a known limitation documented in PARALLEL_COMPUTING.md §13.7.

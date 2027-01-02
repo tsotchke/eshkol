@@ -16,10 +16,10 @@ sources:
 ---
 # Eshkol System Architecture Reference
 
-**Version**: v1.4.0-connection
-**Release**: v1.4.0-connection (2026-12-04)
-**Date**: November 2026
-**Status**: Production-ready compiler with a networked systems profile, GPU acceleration, consciousness engine, exact arithmetic, and a machine-checked mathematics programme
+**Version**: v1.4.1-connection
+**Release**: v1.4.1-connection (2026-12-23)
+**Date**: January 2027
+**Status**: Production-ready compiler with OALR ABI v2, packaged Embedding SDK, Executable MIR / zero-LLVM ISO C11 AOT, `Eshkol-Core` zero-LLVM HIR, networked systems profile, GPU acceleration, consciousness engine, exact arithmetic, and a machine-checked mathematics programme
 
 > **Note**: This document describes the **actual implemented system** based on comprehensive code analysis. Features marked as "planned" or "future" are documented separately in roadmap documents.
 
@@ -80,14 +80,16 @@ Eshkol is a production-grade compiler implementing a Scheme-like language with:
 
 | Metric | Value |
 |--------|-------|
-| Total backend (`lib/backend/`) | 267,539 lines indexed |
-| LLVM backend | 39 codegen modules, 120,154 lines |
-| Bytecode VM | 73 core opcodes, 800 VM-table builtins, ~57,650 lines |
-| Main codegen | 47,338 lines ([`lib/backend/llvm_codegen.cpp`](../lib/backend/llvm_codegen.cpp)) |
-| Parser | 11,691 lines ([`lib/frontend/parser.cpp`](../lib/frontend/parser.cpp)) |
-| Memory manager | 4,259 lines ([`lib/core/runtime_arena_core.cpp`](../lib/core/runtime_arena_core.cpp) and its `runtime_*` siblings) |
+| Total backend (`lib/backend/`) | 287,845 lines indexed (194 files) |
+| LLVM backend | 61 `*codegen*.cpp` modules, 114,699 lines |
+| Zero-LLVM `Eshkol-Core` HIR (`lib/hir/`) | 42,792 lines across 17 files (`inc/eshkol/hir/`: 3,566 lines across 15 headers) |
+| Executable MIR (`lib/mir/`) | 4,888 lines across 5 files (ISO C11 AOT under `-DESHKOL_ENABLE_LLVM=OFF` + ESKB VM) |
+| Bytecode VM | 73 core opcodes, 1,097 VM-table builtins (`tests/coverage/language_surface.json`), ~57,650 lines |
+| Main codegen driver | 1,096 lines ([`lib/backend/llvm_codegen.cpp`](../lib/backend/llvm_codegen.cpp), modularized across 61 codegen units) |
+| Parser | 1,435 lines ([`lib/frontend/parser.cpp`](../lib/frontend/parser.cpp) + extracted `parser_*.inc` modules) |
+| Memory manager | 2,011 lines ([`lib/core/runtime_arena_core.cpp`](../lib/core/runtime_arena_core.cpp) and its `runtime_*` siblings; OALR ABI v2 32-byte default headers) |
 | Weight matrix transformer | ~7,400 lines, 127/127 inline + 124/124 traced, 3-way verified |
-| Test suite | 1,020 self-reported tests across 46 suites (0 failures; see [TEST_COVERAGE.md](TEST_COVERAGE.md)) |
+| Test suite | <!-- release-record:ctest -->CTest **1,936/1,936**<!-- /release-record -->, <!-- release-record:vm-parity -->VM parity differential **520/520**<!-- /release-record --> (see [TEST_COVERAGE.md](TEST_COVERAGE.md)) |
 
 ---
 
@@ -136,7 +138,7 @@ Eshkol is a production-grade compiler implementing a Scheme-like language with:
 2. **Zero-Cost Abstractions**: Type information erased at runtime when possible
 3. **Gradual Typing**: Optional type annotations, dynamic fallback
 4. **Memory Safety**: Arena-based allocation eliminates GC pauses
-5. **Performance**: LLVM optimization passes, native code generation
+5. **Performance**: LLVM optimisation passes, native code generation
 
 ---
 
@@ -162,13 +164,13 @@ in `vm_error.c`, and coverage hooks plus public ESKB/VM entry points are in
 `eshkol_vm.c`. The unity hub includes the extracted modules before
 `vm_run.c`, after the native and region-evacuation components they call.
 Handlers whose threaded and switch paths intentionally differ remain inline
-in `vm_run.c`, so this structural change does not alter behavior.
+in `vm_run.c`, so this structural change does not alter behaviour.
 
 ---
 
 ## Memory Architecture (OALR)
 
-**Implementation**: [`lib/core/runtime_arena_core.cpp`](../lib/core/runtime_arena_core.cpp) and its `runtime_arena_*` / `runtime_regions` / `runtime_*_alloc` siblings (4,681 lines across 8 source files), against the [`lib/core/arena_memory.h`](../lib/core/arena_memory.h) interface (1,355 lines)
+**Implementation**: [`lib/core/runtime_arena_core.cpp`](../lib/core/runtime_arena_core.cpp) (2,011 lines) and its `runtime_arena_*` / `runtime_regions` / `runtime_*_alloc` siblings, against the [`lib/core/arena_memory.h`](../lib/core/arena_memory.h) interface (1,388 lines)
 
 ### Core Principles
 
@@ -192,7 +194,7 @@ arena_t* __global_arena;
 __global_arena = arena_create_threadsafe(65536);
 ```
 
-**Key insight**: Eshkol uses a hybrid arena model — a global arena with scope tracking for the main thread, plus per-thread arenas (1 MB, lazily allocated via `thread_local`) for parallel workers. This avoids both fragmentation and contention.
+**Key insight**: Eshkol uses a hybrid arena model: a global arena with scope tracking for the main thread, plus per-thread arenas (1 MB, lazily allocated via `thread_local`) for parallel workers. This avoids both fragmentation and contention.
 
 ### Object Header System
 
@@ -292,7 +294,7 @@ Eshkol uses **three layers** of type information for different purposes:
 
 ### Layer 1: Runtime Types (Tagged Values)
 
-**Implementation**: [`inc/eshkol/eshkol.h`](../inc/eshkol/eshkol.h) (4,060 lines)
+**Implementation**: [`inc/eshkol/eshkol.h`](../inc/eshkol/eshkol.h) (4,135 lines)
 
 ```c
 typedef struct eshkol_tagged_value {
@@ -347,7 +349,7 @@ ESHKOL_VALUE_CLOSURE_PTR (38)
 
 ### Layer 2: Compile-Time Types (HoTT)
 
-**Implementation**: [`lib/types/hott_types.cpp`](../lib/types/hott_types.cpp) (1,388 lines), [`lib/types/type_checker.cpp`](../lib/types/type_checker.cpp) (7,784 lines)
+**Implementation**: [`lib/types/hott_types.cpp`](../lib/types/hott_types.cpp), [`lib/types/type_checker.cpp`](../lib/types/type_checker.cpp) (3,958 lines)
 
 **Universe Hierarchy**:
 ```scheme
@@ -381,17 +383,17 @@ typedef struct {
 } TypeId;
 ```
 
-**35+ Built-in Types** organized in supertype hierarchies:
+**35+ Built-in Types** organised in supertype hierarchies:
 - Numeric tower: `Number` → `Integer`/`Real`
 - Collections: `List<T>`, `Vector<T>`, `Tensor<T,Shape>`
 - Functions: Π-types (dependent function types)
 - Proofs: `Eq`, `<`, `Bounded` (erased at runtime)
 
-**Current Status**: Type checker produces **warnings only** and does not block compilation (gradual typing), with one deliberate exception: a value carrying `TYPE_FLAG_LINEAR` (`Qubit`, `Handle`, `Stream`) is enforced. Cloning one is a compile-time error in the default build on both engines and no artifact is written (v1.3.5-evolve, #471).
+**Current Status**: Type checker produces **warnings only** and does not block compilation (gradual typing), with one deliberate exception: a value carrying `TYPE_FLAG_LINEAR` (`Qubit`, `Handle`, `Stream`) is enforced. Cloning one is a compile-time error in the default build on both engines and no artefact is written (v1.3.5-evolve, #471).
 
 #### The Type Relation
 
-**Implementation**: [`inc/eshkol/types/type_relation.h`](../inc/eshkol/types/type_relation.h) (181 lines), [`lib/types/type_relation.cpp`](../lib/types/type_relation.cpp) (513 lines) (since v1.3.5; [ADR 0013](design/adr/0013-gradual-type-relation.md))
+**Implementation**: [`inc/eshkol/types/type_relation.h`](../inc/eshkol/types/type_relation.h), [`lib/types/type_relation.cpp`](../lib/types/type_relation.cpp) (523 lines) (since v1.3.5; [ADR 0013](design/adr/0013-gradual-type-relation.md))
 
 `TypeRelation` is the sole owner of every judgment that compares, combines or prints types. It is a lightweight view over one `TypeEnvironment`: it reads and extends the environment's interned signatures, pairs and sums, fills the environment's subtype cache, and keys nothing by expression or binding (per-expression facts belong to the semantic identity tables, not to this module). The lattice has `Value` at the top and `Never` at the bottom; between them sit the nominal graph, tracked pairs `Pair<A, B>` (a bare `Pair` is `Pair<Value, Value>`), sums `(+ A B ...)`, and function signatures `(-> A... R)` below the generic procedure types `Function` and `Closure`.
 
@@ -408,13 +410,13 @@ typedef struct {
 | `pairProjection(pair, side)` | The type `car` or `cdr` yields: a tracked component, a `List` tail, else `Value` |
 | `print(type)` | The one printing function: `(-> Number Int64)`, `Pair<A, B>`, `(+ A B)`, `Function` |
 
-`TypeEnvironment` keeps thin facades for its existing callers (`isSubtype`, `leastCommonSupertype`, `getTypeName`, `getFunctionTypeName`). Each one constructs a `TypeRelation` and delegates; none contains a rule of its own. The checker calls `TypeRelation` directly. `tests/types/type_relation_test.cpp` is the direct contract for the module (arrow variance, dynamic components, disjoint joins and meets, pair covariance, printing, both widening policies), compiled and run by `scripts/run_cpp_type_tests.sh`.
+`TypeEnvironment` keeps thin facades for existing callers (`isSubtype`, `leastCommonSupertype`, `getTypeName`, `getFunctionTypeName`). Each constructs a `TypeRelation` and delegates, with none containing its own rule. The checker calls `TypeRelation` directly. `tests/types/type_relation_test.cpp` is the direct contract for the module (arrow variance, dynamic components, disjoint joins and meets, pair covariance, printing, both widening policies), compiled and run by `scripts/run_cpp_type_tests.sh`.
 
 #### Checker Data Flow
 
 The checker ([`lib/types/type_checker.cpp`](../lib/types/type_checker.cpp)) is bidirectional (`synthesize` and `check`) and runs as continuation tasks, so its native stack use does not grow with expression nesting. Three properties define how types flow through a program (since v1.3.5):
 
-- **Every control form is synthesised.** Each evaluated subexpression of `cond`, `case`, `match`, `when`, `unless`, `do`, `guard`, `and`, `or`, `set!`, `begin` and body sequences, quasiquote escapes, `dynamic-wind`, `call/cc`, `values`, `call-with-values`, `let-values`, `raise`, `with-region`, the ownership forms, tensor literals, computed callees, and the function, point, direction and order operands of the differentiation operators reaches the checker, so an argument error inside any of them produces the same diagnostic as the same call at top level. Each branch body is checked in its own scope; a multi-branch form's type is the `join` of its branches plus the value the form yields when no branch runs (`#f` for `cond`, `case`, `when` and `unless`).
+- **Every control form is synthesised.** Each evaluated subexpression of `cond`, `case`, `match`, `when`, `unless`, `do`, `guard`, `and`, `or`, `set!`, `begin` and body sequences, quasiquote escapes, `dynamic-wind`, `call/cc`, `values`, `call-with-values`, `let-values`, `raise`, `with-region`, the ownership forms, tensor literals, computed callees, and the function, point, direction and order operands of the differentiation operators reaches the checker. An argument error inside any of them produces the same diagnostic as the same call at top level. Each branch body is checked in its own scope. A multi-branch form's type is the `join` of its branches plus the value the form yields when no branch runs (`#f` for `cond`, `case`, `when` and `unless`).
 - **Recursive slots are typed by fixpoint.** A named-let parameter takes the join of its seed and every argument passed at a call that resolves to that loop's own binding (`LoopFrame` records the arguments per parameter). The body is checked in speculative passes: diagnostics are held (`emitDiagnostic`), and when a pass widens a parameter, `rollbackSpeculation` undoes the pass's diagnostics, recorded errors, linearity count and linear-usage counters before the body is checked again. The pass that widens nothing is the real check, and `releaseSpeculation` prints what it held. Annotated and linear bindings are never widened, and a parameter only moves up its finite supertype chain, so the iteration terminates. The same frame serves the result type of every recursive procedure (named let, function define, `letrec` lambda), bounded at 8 passes (`kMaxRecursionPasses`), after which the result is `Value`. A `do` variable is the fixpoint join of its init and its step under the `AdoptTop` policy.
 - **One relation at every site.** Branch-producing forms use `join`; return annotations and procedure arguments use consistent subtyping; `the` uses `castable`; diagnostics print types through `TypeRelation::print`.
 
@@ -451,9 +453,9 @@ DimensionChecker::Result checkMatMulDimensions(
 
 ## Automatic Differentiation
 
-**Implementation**: [`lib/backend/autodiff_codegen.cpp`](../lib/backend/autodiff_codegen.cpp) (15,686 lines), with reverse-mode AD dispatch sites inside [`lib/backend/llvm_codegen.cpp`](../lib/backend/llvm_codegen.cpp)
+**Implementation**: [`lib/backend/autodiff_codegen.cpp`](../lib/backend/autodiff_codegen.cpp) (6,152 lines), with reverse-mode AD dispatch sites inside [`lib/backend/llvm_codegen.cpp`](../lib/backend/llvm_codegen.cpp) and its extracted AD modules
 
-Eshkol provides **three modes** of automatic differentiation, each optimized for different use cases:
+Eshkol provides **three modes** of automatic differentiation, each optimised for different use cases:
 
 ### Mode 1: Symbolic Differentiation
 
@@ -677,7 +679,7 @@ Binding a variable to a lambda records a static alias, `<name>_func` (inside a f
 1. **The binding keeps its value.** A binding that is the target of a `set!` anywhere in its scope, or a top-level name that is defined more than once, gets no alias (`bindStaticCallee`). The top-level reassignment and redefinition facts come from the compiler's lexical mutation analysis over the fully expanded unit and are computed before code generation (`collectRedefinedTopLevelNames`, the memoised reassignment query, and the per-body `flat_mutation_targets_` summaries in [`lib/backend/llvm_codegen.cpp`](../lib/backend/llvm_codegen.cpp)). The analysis uses the existing source binding names and storage locations, and it reads an `extern` declaration as signature metadata, not as a call expression.
 2. **The alias belongs to the binding the name denotes at the use site.** Each alias records the LLVM storage of the binding that created it (`recordStaticCallee`), and `staticCalleeHiddenByRuntimeBinding` accepts an alias only when that storage is the one the name currently denotes. A sibling `let`, a parameter or a loop variable of the same name therefore hides an older alias.
 
-A call through a mutable binding evaluates the binding's current value and dispatches through the closure ABI; an unmodified binding keeps direct-call resolution. `inheritStaticCalleeCapture` propagates an alias into a nested function only for a capture proven immutable.
+A call through a mutable binding evaluates the binding's current value and dispatches through the closure ABI. An unmodified binding keeps direct-call resolution. `inheritStaticCalleeCapture` propagates an alias into a nested function only for a capture proven immutable.
 
 ### Capture Resolution for Direct Calls
 
@@ -685,8 +687,8 @@ A call through a mutable binding evaluates the binding's current value and dispa
 
 A lambda with free variables lowers to an LLVM function that takes one pointer parameter per captured variable, appended after its user parameters. A site that calls such a function directly has to supply those pointers itself, and two rules keep that sound:
 
-1. **A captured value comes only from the function being emitted** (one of its own arguments or instructions) or from the module (a global, constant or function). `valueUsableInFunction` is the structural check every capture site applies. A value that belongs to an enclosing function is reached through the current function's own capture pointer; where no such pointer exists, code generation stops with a diagnostic that names the variable, the owning function, the function being emitted and the source location.
-2. **A callee reached through a name takes its captures from the closure object.** `emitClosureCaptureArguments` reads them from the closure's environment under the closure-call ABI — capture parameter *i* of the procedure body receives the address of capture slot *i*, for any number of captures — which is what the runtime closure call does. An inline lambda passed to `map` is compiled once to its closure and takes its capture slots from that closure in the same way when it has at most 64 captures; with more it is called through its closure value. An inline lambda used as a differentiand resolves its captures by name, under rule 1.
+1. **A captured value comes only from the function being emitted** (one of its own arguments or instructions) or from the module (a global, constant or function). `valueUsableInFunction` is the structural check every capture site applies. A value that belongs to an enclosing function is reached through the current function's own capture pointer. Where no such pointer exists, code generation stops with a diagnostic that names the variable, the owning function, the function being emitted and the source location.
+2. **A callee reached through a name takes its captures from the closure object.** `emitClosureCaptureArguments` reads them from the closure's environment under the closure-call ABI (capture parameter *i* of the procedure body receives the address of capture slot *i*, for any number of captures), which is what the runtime closure call does. An inline lambda passed to `map` is compiled once to its closure and takes its capture slots from that closure in the same way when it has at most 64 captures. With more it is called through its closure value. An inline lambda used as a differentiand resolves its captures by name under rule 1.
 
 `appendDifferentiandCaptures` is the single resolver for a differentiated closure's captures. `derivative`, `derivative-n`, `taylor`, every `gradient` path, `jacobian`, `hessian`, and through them `divergence`, `curl`, `laplacian` and `directional-derivative`, all use it. `MapCodegen` applies the same two rules for `map` and multi-list `map`, and `reduce` dispatches on the closure value.
 
@@ -709,7 +711,7 @@ The closure call itself has one shape for every capture count: it passes the use
 
 ### Return Type Categories
 
-**8 categories** for optimization:
+**8 categories** for optimisation:
 ```c
 CLOSURE_RETURN_UNKNOWN (0)
 CLOSURE_RETURN_SCALAR (1)
@@ -721,7 +723,7 @@ CLOSURE_RETURN_FUNCTION (6)
 CLOSURE_RETURN_VOID (7)
 ```
 
-Enables type-directed optimizations in higher-order functions.
+Enables type-directed optimisations in higher-order functions.
 
 ---
 
@@ -860,17 +862,17 @@ int64_t wrong = static_cast<int64_t>(value);  // → 3 (loses precision!)
 
 **Implementation**: `eshkol_ast_t` in [`inc/eshkol/eshkol.h`](../inc/eshkol/eshkol.h), [`lib/frontend/parser.cpp`](../lib/frontend/parser.cpp), [`inc/eshkol/frontend/node_identity.h`](../inc/eshkol/frontend/node_identity.h) (since v1.3.5)
 
-- **Every AST node is born with a location.** In C++, `eshkol_ast_t` carries default member initialisers: `line` and `column` are copied from a thread-local birth location (`eshkol_ast_birth_location`), and `source_file_id` and `node_id` start at 0. The parser, the macro expander and codegen each open an `EshkolAstBirthLocationScope` for the form they are processing, so a node synthesised while handling that form (internal-define `letrec*`, body sequences, named-let and `do` lowering, record-type expansion, nodes built by hand in codegen) inherits the location of the form it came from. A node's own stamp overrides its birth location, and outside any scope the location is 0/0, which means "no originating form". Raw arena storage is constructed through `eshkol_ast_construct_array`, so it follows the same rule. The initialisers, the scope class and the constructor helper sit inside `#ifdef __cplusplus`; the struct layout is identical in C and C++ and the type stays trivially copyable.
-- **The reader keeps line and column per input stream.** The cumulative position lives in `std::ios_base` storage on the stream (`xalloc` slots), bound to the reader only for the duration of one call (`StreamPositionBinding`). A nested read of a required module, which the AOT driver performs while it is still reading the parent, cannot disturb the parent's position; a fresh stream starts at line 1, and the position dies with the stream.
+- **Every AST node is born with a location.** In C++, `eshkol_ast_t` carries default member initialisers. `line` and `column` are copied from a thread-local birth location (`eshkol_ast_birth_location`), while `source_file_id` and `node_id` start at 0. The parser, the macro expander and codegen each open an `EshkolAstBirthLocationScope` for the form they are processing. A node synthesised while handling that form (internal-define `letrec*`, body sequences, named-let and `do` lowering, record-type expansion, nodes built by hand in codegen) inherits the location of the form it came from. A node's own stamp overrides its birth location. Outside any scope the location is 0/0, which means "no originating form". Raw arena storage is constructed through `eshkol_ast_construct_array`, so it follows the same rule. The initialisers, the scope class and the constructor helper sit inside `#ifdef __cplusplus`. The struct layout is identical in C and C++ and the type stays trivially copyable.
+- **The reader keeps line and column per input stream.** The cumulative position lives in `std::ios_base` storage on the stream (`xalloc` slots), bound to the reader only for the duration of one call (`StreamPositionBinding`). A nested read of a required module, which the AOT driver performs while it is still reading the parent, cannot disturb the parent's position. A fresh stream starts at line 1, and the position dies with the stream.
 - **One node-identity key.** The parser's `eshkol_ast_t::node_id`, the NodeId allocator (`eshkol_node_id_new`) and the semantic queries (`eshkol_binding_id_for_node`, `eshkol_typed_expr_info`) share the `eshkol_node_id_t` key type. The AST field is a 32-bit alias of it, which preserves the public field width and layout ([ADR 0014](design/adr/0014-release-invariant-contracts.md)). Payload (source spans, binding identity, typed-expression facts) lives in side tables keyed on this value, not in fields on the node.
 
-Deterministic locations are what make language-coverage records reproducible; `language_coverage_determinism_test` holds that property (see [TESTING.md](TESTING.md#language-coverage-instrumentation)).
+Deterministic locations are what make language-coverage records reproducible. `language_coverage_determinism_test` holds that property (see [TESTING.md](TESTING.md#language-coverage-instrumentation)).
 
 ### Driver Analyses Before Codegen
 
 **Implementation**: `OwnershipAnalyzer` and `EscapeAnalyzer` in [`exe/eshkol-run.cpp`](../exe/eshkol-run.cpp)
 
-Ownership analysis and escape analysis traverse the AST iteratively. Each analyzer keeps an explicit stack of work records (`WorkItem`): an `AST` record visits a node, and continuation records (`LET_BINDING`, `EXIT_SCOPE`, `UNBORROW` for ownership; `LET_BINDING`, `EXIT_SCOPE`, `LET_EXIT`, `LAMBDA_EXIT` for escape) run the step that follows a child's traversal. The records preserve the traversal order and the scope cleanup of a recursive walk, so diagnostics are unchanged, while native stack use is independent of source nesting. Together with the explicit continuation stacks in the parser, the type checker and codegen, this lets deeply nested source compile ahead of time within the default 8 MiB stack: the `parser_stack_compile` CTest compiles and runs 16,000 levels of nesting through the JIT and AOT with the stack limit set to 8 MiB, and `ownership_nested_diagnostics` holds the analyzers' diagnostics on nested input (since v1.3.5).
+Ownership analysis and escape analysis traverse the AST iteratively. Each analyser keeps an explicit stack of work records (`WorkItem`): an `AST` record visits a node, and continuation records (`LET_BINDING`, `EXIT_SCOPE`, `UNBORROW` for ownership; `LET_BINDING`, `EXIT_SCOPE`, `LET_EXIT`, `LAMBDA_EXIT` for escape) run the step that follows a child's traversal. The records preserve the traversal order and the scope cleanup of a recursive walk, so diagnostics are unchanged, while native stack use is independent of source nesting. Together with the explicit continuation stacks in the parser, the type checker and codegen, this lets deeply nested source compile ahead of time within the default 8 MiB stack: the `parser_stack_compile` CTest compiles and runs 16,000 levels of nesting through the JIT and AOT with the stack limit set to 8 MiB, and `ownership_nested_diagnostics` holds the analysers' diagnostics on nested input (since v1.3.5).
 
 ### AST ownership
 
@@ -882,7 +884,7 @@ compilation:
   Stage 1).
 - **String payloads**: identifiers, literal text, operation names, rest
   parameters, type-variable names, and every name that expansion, renaming,
-  the driver, the REPL or codegen synthesizes. These have one owner, a
+  the driver, the REPL or codegen synthesises. These have one owner, a
   process-rooted chunked arena
   ([`ast_strings.h`](../inc/eshkol/frontend/ast_strings.h),
   [ADR-0021](design/adr/0021-ast-string-owner.md)). Producers allocate from
@@ -913,7 +915,7 @@ compilation:
 
 ## Module System
 
-**Implementation**: [`exe/eshkol-run.cpp`](../exe/eshkol-run.cpp) (6,735 lines)
+**Implementation**: [`exe/eshkol-run.cpp`](../exe/eshkol-run.cpp) (1,578 lines)
 
 ### Architecture
 
@@ -984,7 +986,7 @@ __test_modules_mod_a__helper
 
 ## REPL/JIT System
 
-**Implementation**: [`lib/repl/repl_jit.cpp`](../lib/repl/repl_jit.cpp) (5,406 lines), [`exe/eshkol-repl.cpp`](../exe/eshkol-repl.cpp) (1,844 lines)
+**Implementation**: [`lib/repl/repl_jit.cpp`](../lib/repl/repl_jit.cpp) (2,823 lines), [`exe/eshkol-repl.cpp`](../exe/eshkol-repl.cpp) (1,865 lines)
 
 ### Architecture
 
@@ -1153,7 +1155,7 @@ All implemented in **pure Eshkol** using tensor operations and autodiff.
 
 ### Directory Structure
 
-The indented tree is an illustrative layout snapshot; its per-file size annotations are historical and may not match current sources.
+The indented tree is an illustrative layout snapshot. Its per-file size annotations are historical and may not match current sources.
 
 ```
 eshkol/
@@ -1327,7 +1329,7 @@ Where n = number of operations.
 - Complex autodiff (neural net): ~500ms
 - Full program with stdlib: ~2-5 seconds
 
-**Bottleneck**: LLVM optimization passes (can be reduced with -O0)
+**Bottleneck**: LLVM optimisation passes (can be reduced with -O0)
 
 ---
 
@@ -1459,20 +1461,22 @@ These features are **designed but not implemented**. See roadmap documents for d
 
 ### Primary Source Files (analyzed in detail)
 
-- [`inc/eshkol/eshkol.h`](../inc/eshkol/eshkol.h) - Main system header (4,060 lines)
-- [`lib/backend/llvm_codegen.cpp`](../lib/backend/llvm_codegen.cpp) - Core codegen (49,003 lines)
-- [`lib/core/runtime_arena_core.cpp`](../lib/core/runtime_arena_core.cpp) - Arena runtime core (1,975 lines; 4,681 across the same 8 arena, region, and allocation source files)
-- [`lib/frontend/parser.cpp`](../lib/frontend/parser.cpp) - S-expr parser (12,995 lines)
-- [`lib/types/type_checker.cpp`](../lib/types/type_checker.cpp) - Type inference (7,784 lines)
-- [`lib/repl/repl_jit.cpp`](../lib/repl/repl_jit.cpp) - JIT compiler (5,406 lines)
-- [`exe/eshkol-run.cpp`](../exe/eshkol-run.cpp) - Compiler executable (6,735 lines)
-- [`lib/types/type_relation.cpp`](../lib/types/type_relation.cpp) - Gradual type relation (513 lines)
+- [`inc/eshkol/eshkol.h`](../inc/eshkol/eshkol.h) - Main system header (4,135 lines)
+- [`lib/backend/llvm_codegen.cpp`](../lib/backend/llvm_codegen.cpp) - Core codegen driver (1,096 lines; 61 `*codegen*.cpp` modules totalling 114,699 lines)
+- [`lib/core/runtime_arena_core.cpp`](../lib/core/runtime_arena_core.cpp) - Arena runtime core (2,011 lines; OALR ABI v2 32-byte headers default since v1.4.1)
+- [`lib/frontend/parser.cpp`](../lib/frontend/parser.cpp) - S-expr parser driver (1,435 lines + extracted `parser_*.inc` modules)
+- [`lib/types/type_checker.cpp`](../lib/types/type_checker.cpp) - Type inference (3,958 lines)
+- [`lib/repl/repl_jit.cpp`](../lib/repl/repl_jit.cpp) - JIT compiler (2,823 lines)
+- [`exe/eshkol-run.cpp`](../exe/eshkol-run.cpp) - Compiler executable driver (1,578 lines)
+- [`lib/types/type_relation.cpp`](../lib/types/type_relation.cpp) - Gradual type relation (523 lines)
+- [`lib/hir/`](../lib/hir/) - Zero-LLVM `Eshkol-Core` HIR & Open Mathematical Type System (42,792 lines across 17 files)
+- [`lib/mir/`](../lib/mir/) - Executable MIR & zero-LLVM ISO C11 AOT / ESKB lowering (4,888 lines)
 
 ### Forward-looking design documents
 
-- [`future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md`](future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md) — neuro-symbolic stack beyond v1.2
-- [`future/MULTIMEDIA_SYSTEM_ARCHITECTURE.md`](future/MULTIMEDIA_SYSTEM_ARCHITECTURE.md) — multimedia / graphics / audio roadmap
-- (Quantum-stochastic and full HoTT integration documents were planned but are not in the public tree; the project memory tracks both as v2.0+ research items.)
+- [`future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md`](future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md): neuro-symbolic stack beyond v1.2
+- [`future/MULTIMEDIA_SYSTEM_ARCHITECTURE.md`](future/MULTIMEDIA_SYSTEM_ARCHITECTURE.md): multimedia / graphics / audio roadmap
+- (Quantum-stochastic and full HoTT integration documents were planned but are not in the public tree. The project memory tracks both as v2.0+ research items.)
 
 ### Related Documentation
 
@@ -1509,7 +1513,7 @@ Eshkol v1.1 provides an optional XLA compilation path for tensor-heavy workloads
 | [`xla_memory.cpp`](../lib/backend/xla/xla_memory.cpp) | XLA-specific memory allocation and lifetime |
 | [`xla_types.cpp`](../lib/backend/xla/xla_types.cpp) | Eshkol type ↔ XLA element type mapping |
 
-**ORC JIT integration**: StableHLO programs are compiled at runtime via LLVM ORC, enabling the REPL to execute XLA-accelerated tensor code without ahead-of-time compilation.
+**ORC JIT integration**: StableHLO programs are compiled at runtime via LLVM ORC. This allows the REPL to execute XLA-accelerated tensor code without ahead-of-time compilation.
 
 ---
 
@@ -1544,7 +1548,7 @@ Peak GFLOPS parameters calibrated on Apple M1:
 - `blas_peak_gflops = 1100` (measured via Apple Accelerate AMX, sustained ~1.2 TFLOPS for matmul up to 15000x15000)
 - `gpu_peak_gflops = 200` (SF64 emulation overhead on Metal)
 
-Dispatch proceeds SIMD → cBLAS → GPU; the GPU path is selected only when the cost model predicts it will outperform the CPU path for the given operation and size.
+Dispatch proceeds SIMD → cBLAS → GPU, and the GPU path is selected only when the cost model predicts it will outperform the CPU path for the given operation and size.
 
 ---
 
@@ -1603,7 +1607,7 @@ Three interconnected subsystems implement a compiled consciousness architecture:
 Work-stealing deque architecture for data-parallel operations:
 
 - Hardware-aware thread count (defaults to `std::thread::hardware_concurrency()`)
-- Task granularity control to amortize dispatch overhead
+- Task granularity control to amortise dispatch overhead
 - Per-thread arena isolation — no cross-thread arena contention
 
 **Primitives**:
@@ -1708,7 +1712,7 @@ v1.1 resolves several production issues in the interactive JIT:
 
 **Stdlib hot-loading**: Pre-compiled `stdlib.o` is loaded via `addObjectFile` (no recompilation). Symbol discovery uses `.bc` metadata extracted at build time, exposing 237 functions and 305 globals to the JIT symbol resolver.
 
-**ABI-correct optimization level**: `JITTargetMachineBuilder::setCodeGenOptLevel(CodeGenOptLevel::None)` matches the `-O0` level used to compile `stdlib.o`. On ARM64, mismatched optimization levels produce different stack layouts for the `{i8,i8,i16,i32,i64}` tagged value struct, causing the 3rd+ function argument to arrive as zero. This was the root cause of stdlib functions with 3+ arguments returning incorrect results in the REPL.
+**ABI-correct optimisation level**: `JITTargetMachineBuilder::setCodeGenOptLevel(CodeGenOptLevel::None)` matches the `-O0` level used to compile `stdlib.o`. On ARM64, mismatched optimisation levels produce different stack layouts for the `{i8,i8,i16,i32,i64}` tagged value struct, causing the 3rd+ function argument to arrive as zero. This was the root cause of stdlib functions with 3+ arguments returning incorrect results in the REPL.
 
 **Fault recovery**: Signal handlers for `SIGSEGV`, `SIGFPE`, and `SIGBUS` catch runtime faults in JIT-compiled code and return control to the REPL prompt rather than terminating the process.
 
@@ -1716,11 +1720,11 @@ v1.1 resolves several production issues in the interactive JIT:
 
 ### v1.1 Feature Integration
 
-**Consciousness Engine in the Runtime Layer.** The consciousness engine (logic inference, active inference, and global workspace) integrates into the runtime as a set of 22 builtin functions backed by three C++ modules: `logic.h/logic.cpp` (unification, substitution, knowledge base), `inference.h/inference.cpp` (factor graph belief propagation, free energy minimization), and `workspace.h/workspace.cpp` (module registration, softmax competition). These are not separate subsystems -- they use the same arena allocator and tagged value representation as the core runtime, with dedicated heap subtypes (SUBSTITUTION=12, FACT=13, KNOWLEDGE_BASE=15, FACTOR_GRAPH=16, WORKSPACE=17) and a logic variable type tag (ESHKOL_VALUE_LOGIC_VAR=10). The `?x` syntax for logic variables is parsed as `ESHKOL_LOGIC_VAR_OP`, remaining compatible with R7RS since `?` is a valid identifier start character. Workspace stepping (`ws-step!`) uses `codegenClosureCall` in LLVM IR to invoke module closures, while C runtime helpers handle tensor wrapping and softmax broadcast.
+**Consciousness Engine in the Runtime Layer.** The consciousness engine (logic inference, active inference, and global workspace) integrates into the runtime as a set of 22 builtin functions backed by three C++ modules: `logic.h/logic.cpp` (unification, substitution, knowledge base), `inference.h/inference.cpp` (factor graph belief propagation, free energy minimisation), and `workspace.h/workspace.cpp` (module registration, softmax competition). These are not separate subsystems. They use the same arena allocator and tagged value representation as the core runtime, with dedicated heap subtypes (SUBSTITUTION=12, FACT=13, KNOWLEDGE_BASE=15, FACTOR_GRAPH=16, WORKSPACE=17) and a logic variable type tag (ESHKOL_VALUE_LOGIC_VAR=10). The `?x` syntax for logic variables is parsed as `ESHKOL_LOGIC_VAR_OP`, remaining compatible with R7RS since `?` is a valid identifier start character. Workspace stepping (`ws-step!`) uses `codegenClosureCall` in LLVM IR to invoke module closures, while C runtime helpers handle tensor wrapping and softmax broadcast.
 
-**GPU Dispatch in the Compilation Pipeline.** GPU acceleration is transparent to the compilation pipeline. The LLVM codegen emits calls to XLA C runtime functions (e.g., `eshkol_xla_matmul`, `eshkol_xla_elementwise`) when tensor sizes exceed the XLA threshold (default 100K elements). These runtime functions internally probe GPU availability via `eshkol_gpu_should_use()` and wrap host pointers into Metal buffers using `newBufferWithBytesNoCopy` for zero-copy access on Apple Silicon's unified memory. The cost model in `blas_backend.cpp` selects between scalar, SIMD (NEON 4x4 micro-kernel / AVX 4x8 micro-kernel), cBLAS (Apple Accelerate AMX at ~1100 GFLOPS), and GPU (Metal sf64 compute shaders at ~200 GFLOPS) based on estimated execution time. GPU dispatch adds 200 microseconds of overhead per operation, so it is reserved for matrices exceeding ~1 billion output elements. The decision is entirely runtime -- the compiled binary contains all code paths, and environment variables (`ESHKOL_BLAS_PEAK_GFLOPS`, `ESHKOL_GPU_PEAK_GFLOPS`, `ESHKOL_GPU_MATMUL_THRESHOLD`) allow tuning without recompilation.
+**GPU Dispatch in the Compilation Pipeline.** GPU acceleration is transparent to the compilation pipeline. The LLVM codegen emits calls to XLA C runtime functions (e.g., `eshkol_xla_matmul`, `eshkol_xla_elementwise`) when tensor sizes exceed the XLA threshold (default 100K elements). These runtime functions internally probe GPU availability via `eshkol_gpu_should_use()` and wrap host pointers into Metal buffers using `newBufferWithBytesNoCopy` for zero-copy access on Apple Silicon's unified memory. The cost model in `blas_backend.cpp` selects between scalar, SIMD (NEON 4x4 micro-kernel / AVX 4x8 micro-kernel), cBLAS (Apple Accelerate AMX at ~1100 GFLOPS), and GPU (Metal sf64 compute shaders at ~200 GFLOPS) based on estimated execution time. GPU dispatch adds 200 microseconds of overhead per operation, so it is reserved for matrices exceeding ~1 billion output elements. The decision is entirely runtime. The compiled binary contains all code paths, and environment variables (`ESHKOL_BLAS_PEAK_GFLOPS`, `ESHKOL_GPU_PEAK_GFLOPS`, `ESHKOL_GPU_MATMUL_THRESHOLD`) allow tuning without recompilation.
 
-**Parallel Execution in the Memory Model.** Eshkol's arena-based memory model supports parallel execution through per-worker arena allocation and `LinkOnceODRLinkage` for parallel worker functions to prevent duplicate symbol conflicts at link time. The parallel primitives (`parallel-map`, `parallel-for`, etc.) partition work across OS threads, each operating on independent arena segments. Tensor operations that internally parallelize (e.g., GPU compute kernels, cBLAS) are safe because they operate on pre-allocated contiguous buffers -- the arena allocator is only invoked to allocate result tensors before the parallel kernel launches. The REPL JIT uses `-force_load` / `--whole-archive` on the static library and matches the compilation's `CodeGenOptLevel::None` to avoid ABI divergence in struct passing on ARM64, which is critical for correct tagged value transmission across the JIT boundary.
+**Parallel Execution in the Memory Model.** Eshkol's arena-based memory model supports parallel execution through per-worker arena allocation and `LinkOnceODRLinkage` for parallel worker functions to prevent duplicate symbol conflicts at link time. The parallel primitives (`parallel-map`, `parallel-for`, etc.) partition work across OS threads, each operating on independent arena segments. Tensor operations that internally parallelise (e.g., GPU compute kernels, cBLAS) are safe because they operate on pre-allocated contiguous buffers. The arena allocator is only invoked to allocate result tensors before the parallel kernel launches. The REPL JIT uses `-force_load` / `--whole-archive` on the static library and matches the compilation's `CodeGenOptLevel::None` to avoid ABI divergence in struct passing on ARM64, which is critical for correct tagged value transmission across the JIT boundary.
 
 **Exact Arithmetic in the Numeric Tower.** The numeric tower extends from fixnums through bignums, rationals, and complex to tensors, with all transitions handled by the tagged value system's 16-byte `{type:8, flags:8, reserved:16, data:64}` representation (the 32 bits between `reserved` and `data` are implicit alignment padding, not a field). Bignum operations dispatch through C runtime functions (`eshkol_bignum_binary_tagged`, `eshkol_bignum_compare_tagged`) that examine the type tag at index 0 and operate on GMP-backed arbitrary-precision integers stored as heap pointers. R7RS exactness semantics are preserved: mixed exact/inexact operations promote to inexact (e.g., bignum + double returns double), while `expt` with exact integer arguments and non-negative exponent uses repeated squaring (`eshkol_bignum_pow`) to return an exact bignum result. The rational type stores numerator/denominator bignums and dispatches through `eshkol_rational_compare_tagged_ptr` for comparisons. All numeric types are checked in `ArithmeticCodegen::compare()`, `abs()`, `min/max`, and `pow()` to prevent precision loss from fallthrough to double paths.
 
@@ -1757,10 +1761,7 @@ Three properties matter architecturally:
    v1.3.4-evolve, so readiness scaling is O(1) in the number of connections
    rather than a per-connection scan, and there is exactly one place where
    platform behaviour differs.
-2. **Handles are values with identity.** A socket, TLS session or HTTP server
-   is a tagged runtime handle, and failures surface as structured conditions
-   (`network-error?`, `tls-error?`) carrying code, operation and reason —
-   never a bare errno at the language surface.
+2. **Handles are values with identity.** A socket, TLS session or HTTP server is a tagged runtime handle, and failures surface as structured conditions (`network-error?`, `tls-error?`) carrying code, operation and reason, not a bare errno at the language surface.
 3. **Resource linearity is a compile-time property.** Under
    `--strict-resources` (ADR-0056) the compiler tracks these handles
    use-exactly-once, with scoped `call-with-…` forms as the borrow pattern.
@@ -1776,12 +1777,7 @@ previous state intact, and an abort leaves no partial file behind.
 
 ### Collectives and process confinement
 
-`lib/core/collectives.c` implements broadcast, all-reduce, all-gather,
-reduce-scatter and barrier over sockets with rank-ordered reduction, so the
-same ranks and the same inputs produce the same bits on every run. Subprocess
-launches are confined — Darwin Seatbelt, Linux seccomp with Landlock — and a
-platform offering no confinement mechanism refuses the launch rather than
-running unconfined.
+`lib/core/collectives.c` implements broadcast, all-reduce, all-gather, reduce-scatter and barrier over sockets with rank-ordered reduction, so the same ranks and the same inputs produce the same bits on every run. Subprocess launches are confined: Darwin Seatbelt, Linux seccomp with Landlock. A platform offering no confinement mechanism refuses the launch rather than running unconfined.
 
 ### Tail transfer across shared libraries
 
@@ -1813,9 +1809,7 @@ and 0 custom axioms, checked in Lean 4.12.0 in CI and replayed independently
 
 ### Not in v1.4.0-connection
 
-Consciousness Engine v2 (CE-12) and the Eshkol OS track (K1-K6) remain
-post-v1.4.0 work. Backend parity remains a documented subset — the VM parity
-manifest carries 997 rows, of which 322 are `gap` — never complete parity.
+Consciousness Engine v2 (CE-12) and the Eshkol OS track (K1-K6) remain post-v1.4.0 work. Backend parity remains a documented subset, never complete parity. The VM parity manifest carries 997 rows, of which 322 are `gap`.
 
 ---
 

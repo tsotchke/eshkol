@@ -1,7 +1,6 @@
 # Why Eshkol?
 
-A side-by-side comparison showing what Eshkol does that other languages
-can't — or make much harder.
+A side-by-side comparison shows what Eshkol does that other languages cannot do or make much harder.
 
 ---
 
@@ -80,7 +79,7 @@ f(5)  # 15 (works here, but not always in complex programs)
 No other language does this. Eshkol compiles programs to bytecode,
 encodes the canonical VM/AD ISA into a 6-layer transformer's weight matrices,
 and executes programs as matrix multiplications. The current repository
-artifact verifies 126/126 inline programs and 123/123 traced programs across
+artefact verifies 126/126 inline programs and 123/123 traced programs across
 three execution paths, with every canonical opcode weight-covered except the
 deliberate `OP_NATIVE_CALL` boundary.
 
@@ -119,14 +118,9 @@ This means:
 
 ## 6. Zero garbage collection
 
-Eshkol uses arena allocation with ownership-aware lexical regions (OALR).
-Memory is freed deterministically at scope exit — no GC pauses, no
-unpredictable latency spikes, no "GC took 200ms" in your ML training loop.
+Eshkol uses arena allocation with ownership-aware lexical regions (OALR). Memory is freed deterministically at scope exit, eliminating GC pauses, unpredictable latency spikes, and "GC took 200ms" in ML training loops.
 
-This is the **native engine** (`eshkol-run`), which is what you compile and ship
-with. The bytecode VM runs the same programs to the same answers but does not
-reclaim yet, so use `eshkol-run` for anything long-running — see
-[memory model](../reference/runtime/memory-model.md#which-engine-reclaims).
+This is the **native engine** (`eshkol-run`), which is what you compile and ship with. The bytecode VM runs the same programs to the same answers but does not reclaim yet, so use `eshkol-run` for anything long-running; see [memory model](../reference/runtime/memory-model.md#which-engine-reclaims).
 
 ---
 

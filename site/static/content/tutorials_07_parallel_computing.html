@@ -33,7 +33,7 @@
 ;; Product (careful with overflow — will promote to bignum)
 (define product (parallel-fold * 1 &#39;(1 2 3 4 5 6 7 8 9 10)))
 ;; =&gt; 3628800</code></pre>
-<p>The operator MUST be associative: <code>(op (op a b) c) = (op a (op b c))</code>. Addition, multiplication, min, max are all associative. Subtraction is NOT — <code>parallel-fold</code> with <code>-</code> will give wrong results.</p>
+<p>The operator MUST be associative: <code>(op (op a b) c) = (op a (op b c))</code>. Addition, multiplication, min, max are all associative. Subtraction is NOT, and <code>parallel-fold</code> with <code>-</code> will give wrong results.</p>
 <hr />
 <h2 id="part-3-futures">Part 3: Futures</h2>
 <p>Futures represent asynchronous computations:</p>
@@ -71,9 +71,9 @@
 <p>All three primitives use the same work-stealing thread pool:</p>
 <ul>
 <li><strong>Thread count</strong> = number of CPU cores (auto-detected)</li>
-<li><strong>Work stealing</strong> — idle threads steal tasks from busy threads’ queues</li>
-<li><strong>Arena memory</strong> — each thread has its own arena region, merged on join</li>
-<li><strong>No GC pressure</strong> — parallel computation is deterministic, zero GC</li>
+<li><strong>Work stealing</strong>: idle threads steal tasks from busy threads’ queues</li>
+<li><strong>Arena memory</strong>: each thread has its own arena region, merged on join</li>
+<li><strong>No GC pressure</strong>: parallel computation is deterministic, zero GC</li>
 </ul>
 <hr />
 <p><em>Next: Tutorial 8 — Control Flow (call/cc, continuations, exceptions)</em></p>

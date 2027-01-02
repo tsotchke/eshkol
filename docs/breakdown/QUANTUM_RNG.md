@@ -29,7 +29,7 @@ function names.
 
 ## Overview
 
-Eshkol provides a dual-layer random number generation system: a standard pseudorandom number generator (PRNG) based on `drand48`, and a quantum-inspired RNG (QRNG) that simulates quantum circuit behavior on classical hardware. Both layers are exposed through a unified Eshkol API in `lib/random/random.esk`.
+Eshkol provides a dual-layer random number generation system: a standard pseudorandom number generator (PRNG) based on `drand48`, and a quantum-inspired RNG (QRNG) that simulates quantum circuit behaviour on classical hardware. Both layers are exposed through a unified Eshkol API in `lib/random/random.esk`.
 
 The quantum-inspired RNG differs from standard PRNGs in several important ways:
 
@@ -38,7 +38,7 @@ The quantum-inspired RNG differs from standard PRNGs in several important ways:
 - **Multiple mixing stages.** Output passes through Hadamard-style mixing, Pauli-style rotations, and splitmix64 avalanche functions. Physical constants (fine structure, Planck, Rydberg) serve only as mixing multipliers, not as physics inputs.
 - **Best-effort non-repeating output.** Because the QRNG incorporates timing-based seed material, running the program twice will usually produce different sequences - but this is ordinary timing-jitter entropy, the same class of non-determinism a `srand(time(NULL))` PRNG has, not a cryptographic or physical randomness guarantee.
 
-For most applications, the standard PRNG functions are sufficient. Use the quantum-named functions when you want a differently-seeded stream; do not rely on them for cryptographic security or for any claim of real quantum randomness unless the build is configured with Moonlab (`-DESHKOL_QUANTUM_ENABLED=ON`) and `eshkol_qrng_source_label()` confirms `"moonlab-qrng"`.
+For most applications, the standard PRNG functions are sufficient. Use the quantum-named functions when you want a differently-seeded stream. Do not rely on them for cryptographic security or for any claim of real quantum randomness unless the build is configured with Moonlab (`-DESHKOL_QUANTUM_ENABLED=ON`) and `eshkol_qrng_source_label()` confirms `"moonlab-qrng"`.
 
 ---
 
@@ -325,7 +325,7 @@ Sets the PRNG seed. This affects all standard random functions (`random-float`, 
 (randomize!) -> void
 ```
 
-Initializes the PRNG with a time-based seed. Call this at program start for non-reproducible standard random sequences.
+Initialises the PRNG with a time-based seed. Call this at program start for non-reproducible standard random sequences.
 
 ### current-time-seed
 
@@ -364,7 +364,7 @@ double     qrng_get_entropy_estimate(qrng_ctx *ctx);
 
 ### Eshkol Runtime Wrapper
 
-The wrapper provides a global context that is initialized automatically on first use:
+The wrapper provides a global context that is initialised automatically on first use:
 
 ```c
 int      eshkol_qrng_init(void);
@@ -400,7 +400,7 @@ The quantum circuit simulator uses 8 qubits with the following internal state:
 Each step of the quantum circuit applies:
 
 1. Hadamard gates (superposition creation)
-2. Phase gates (parameterized by physical constants)
+2. Phase gates (parameterised by physical constants)
 3. Entanglement operations (CNOT-like mixing between qubit pairs)
 4. Measurement (state collapse to definite values)
 5. Output mixing (splitmix64 avalanche + Pauli gate rotations)
@@ -413,5 +413,5 @@ The mixing constants are derived from physical constants: the fine structure con
 
 - [Math Standard Library](MATH_STDLIB.md) -- Statistics, special functions, ODE solvers
 - [Vector Operations](VECTOR_OPERATIONS.md) -- Tensor creation and operations
-- [Machine Learning](MACHINE_LEARNING.md) -- Training pipelines that use random initialization
+- [Machine Learning](MACHINE_LEARNING.md) -- Training pipelines that use random initialisation
 - [API Reference](../API_REFERENCE.md) -- Complete function reference

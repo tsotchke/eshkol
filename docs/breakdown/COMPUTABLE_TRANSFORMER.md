@@ -7,18 +7,7 @@
 
 ## 1. The claim, in one paragraph
 
-A six-layer, 12-million-parameter transformer can be made bit-identical to a
-canonical 83-instruction bytecode interpreter — including its 19-opcode
-reverse-mode automatic-differentiation extension — by writing its weights
-out analytically from the instruction-set specification, rather than fitting
-them by gradient descent. The state vector $x\in\mathbb{R}^{256}$ is the VM
-state. One forward pass is one bytecode cycle: $x_{t+1} = F(x_t)$, where $F$
-is a stack of attention and feed-forward blocks with linear/sigmoid/square
-non-linearities. The backward pass through the *same* weights computes
-reverse-mode gradients on the in-state AD tape. No layer of $F$ contains a
-single trained parameter; every weight is the constructively determined
-solution to a linear (or piecewise-linear) system derived from the ISA's
-small-step semantics.
+A six-layer, 12-million-parameter transformer can be made bit-identical to a canonical 83-instruction bytecode interpreter, including its 19-opcode reverse-mode automatic-differentiation extension, by writing its weights out analytically from the instruction-set specification rather than fitting them by gradient descent. The state vector $x\in\mathbb{R}^{256}$ is the VM state. One forward pass is one bytecode cycle: $x_{t+1} = F(x_t)$, where $F$ is a stack of attention and feed-forward blocks with linear/sigmoid/square non-linearities. The backward pass through the *same* weights computes reverse-mode gradients on the in-state AD tape. No layer of $F$ contains a single trained parameter. Every weight is the constructively determined solution to a linear or piecewise-linear system derived from the ISA's small-step semantics.
 
 This is a *constructive proof of Turing-completeness modulo bounded heap*:
 within a fixed live-cell budget, the transformer evaluates any term of the
@@ -37,13 +26,7 @@ exhibits a concrete weight assignment and proves that the resulting
 forward pass evaluates a specified semantics. The novelties here, relative
 to the prior art, are:
 
-1. **The semantics is a *real* bytecode**, not a DSL chosen to make the
-   compilation easy. The base 64 opcodes come from the production Eshkol
-   compiler (`lib/backend/vm_core.c`) and are the same ones consumed by the
-   reference C interpreter (`lib/backend/vm_run.c`, computed-goto dispatch);
-   the full 84-opcode ISA this artifact targets adds a 19-opcode AD
-   extension plus `OP_SWAP`, both specific to the shared weight-matrix
-   `SdncOpCode` enum (`lib/backend/sdnc_isa.h`).
+1. **The semantics is a *real* bytecode**, not a DSL chosen to make the compilation easy. The base 64 opcodes come from the production Eshkol compiler (`lib/backend/vm_core.c`) and are the same ones consumed by the reference C interpreter (`lib/backend/vm_run.c`, computed-goto dispatch). The full 84-opcode ISA this artefact targets adds a 19-opcode AD extension plus `OP_SWAP`, both specific to the shared weight-matrix `SdncOpCode` enum (`lib/backend/sdnc_isa.h`).
 2. **Reverse-mode AD is in the ISA**. Nineteen opcodes
    (`OP_AD_VAR=64 … OP_AD_COS=82`) record nodes onto a 64-dimensional
    in-state tape, walk it backwards, and accumulate gradients via the same
@@ -55,17 +38,9 @@ to the prior art, are:
    weights, and matrix matmul). The proof is empirical at this point but
    is supported by an analytic gate-saturation argument
    (`lib/backend/weight_matrices.c §SCALE comment lines 59-84`).
-4. **One transformer block iterated against itself.** Layers 0-5 are fixed;
-   the dispatch loop runs `forward_with_weights` (forward mode) or
-   `backward_with_weights` (backward mode) repeatedly until `S_HALT=1`.
-   This puts the construction in the same family as the Looped
-   Transformers result of Giannou et al., but with the loop unrolled at
-   the bytecode level rather than buried in a learned position counter.
+4. **One transformer block iterated against itself.** Layers 0-5 are fixed. The dispatch loop runs `forward_with_weights` (forward mode) or `backward_with_weights` (backward mode) repeatedly until `S_HALT=1`. This places the construction in the same family as the Looped Transformers result of Giannou et al., but the loop is unrolled at the bytecode level rather than buried in a learned position counter.
 
-The intellectual lineage is documented in
-`docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md §10` and at the head
-of `lib/backend/weight_matrices.c`; this document focuses on the
-architecture itself.
+The intellectual lineage is documented in `docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md §10` and at the head of `lib/backend/weight_matrices.c`. This document focuses on the architecture itself.
 
 ## 3. The transformer
 
@@ -107,9 +82,7 @@ exported QLMW file, and the comment at the top of
 
 ### 3.2 The six-layer schedule
 
-`weight_matrices.c §10-19` documents the schedule; the explicit
-forward-pass driver is `forward_with_weights` at line 5347 and the
-backward pass at `backward_with_weights` line 5339.
+`weight_matrices.c §10-19` documents the schedule. The explicit forward-pass driver is `forward_with_weights` at line 5347 and the backward pass at `backward_with_weights` line 5339.
 
 | Layer | Activation                | Purpose                                                                                                   |
 |-------|---------------------------|-----------------------------------------------------------------------------------------------------------|
@@ -138,11 +111,7 @@ e_p = \big(p,\ -p^2/2,\ 0,\ \dots,\ 0,\ op_p,\ operand_p,\ 0,\dots\big)\in
 \mathbb{R}^{256}
 $$
 
-with the opcode and operand placed at fixed lanes (`S_OPCODE=16`,
-`S_OPERAND=17`). The query projection multiplies the state's `S_PC` by
-SCALE; the key projection passes positional features through unchanged.
-A two-dimensional head with embedding $(p, -p^2/2)$ and query
-$(\mathrm{SCALE}\cdot PC, \mathrm{SCALE})$ gives the inner product
+The opcode and operand sit at fixed lanes (`S_OPCODE=16`, `S_OPERAND=17`). The query projection multiplies the state's `S_PC` by SCALE. The key projection passes positional features through unchanged. A two-dimensional head with embedding $(p, -p^2/2)$ and query $(\mathrm{SCALE}\cdot PC, \mathrm{SCALE})$ computes the inner product
 
 $$
 \langle q,\, e_p\rangle = \mathrm{SCALE}\cdot p\cdot PC - \tfrac{\mathrm{SCALE}}{2}\cdot p^2
@@ -201,12 +170,7 @@ emits:
   (lines 1352-1371): if `S_AD_CURSOR == 0` pre-decrement,
   `S_AD_IS_BACKWARD` and `S_AD_MODE` are cleared in the same cycle.
 
-The cursor-completion check is what fix (4) in the bit-identity bug
-sequence resolved (commit `7301dc4`): the original indicator was
-`indicator(cursor, -1.0)`, which fires the cycle *after* the cursor
-has gone negative; the corrected `indicator(cursor, 0.0)` fires on the
-cycle that processes the last live node, matching the reference VM's
-`ad_backward_step` exactly.
+The cursor-completion check is what fix (4) in the bit-identity bug sequence resolved (commit `7301dc4`). The original indicator was `indicator(cursor, -1.0)`, which fires the cycle *after* the cursor has gone negative. The corrected `indicator(cursor, 0.0)` fires on the cycle that processes the last live node, matching the reference VM's `ad_backward_step` exactly.
 
 **Layer 3 — Dispatch.** `layer3_ffn` (line 1374) is one big block of
 gated indicator pairs, one per opcode-operand combination. The
@@ -221,14 +185,7 @@ static int add_gated_pair(InterpreterWeights* w, int L, int n,
                           int out_dim, float coeff);
 ```
 
-`op_id` is the opcode discriminator: the gate row places SCALE at the
-`S_OPCODE` column, $-\text{SCALE}$ at `S_HALT`, and a bias of
-$\text{SCALE}\cdot(-\text{op\_id}\pm 0.5)$. The two sign-conjugate
-neurons combine to form a difference-of-sigmoids approximation of
-$\mathbf{1}[opcode = \text{op\_id}]$ that saturates exactly in float32 as
-long as $\mathrm{SCALE}>40$ (sigmoid clamp at $|x|>20$). The up
-projection draws a linear combination of state dimensions into the gate
-value; the down projection writes the residual delta.
+`op_id` is the opcode discriminator. The gate row places SCALE at the `S_OPCODE` column, $-\text{SCALE}$ at `S_HALT`, and a bias of $\text{SCALE}\cdot(-\text{op\_id}\pm 0.5)$. The two sign-conjugate neurons combine to form a difference-of-sigmoids approximation of $\mathbf{1}[opcode = \text{op\_id}]$ that saturates exactly in float32 as long as $\mathrm{SCALE}>40$ (sigmoid clamp at $|x|>20$). The up projection draws a linear combination of state dimensions into the gate value. The down projection writes the residual delta.
 
 For the four-dimensional bounded arithmetic family
 (`OP_ADD` through `OP_GE`), each opcode is exactly *one* pair: gate on
@@ -240,22 +197,7 @@ directly. The remainder use the family extensions
 `add_gated_opcode_two_indices` (two integer states, e.g. bounded
 `AD_POW` indexed by base × exponent).
 
-**Layer 4 — Writeback.** Layer 3 mutates only the working stack
-registers (`S_TOS…S_R3`) and the comparison flags; the AD tape and the
-Zone E arena need a separate write step because their target slot is a
-function of `S_AD_TAPE_LEN` or `S_ARENA_NEXT`, not of the opcode. Layer
-4 implements both: for each tape slot $i\in[0,8)$ and each of the eight
-tape fields, two sign-conjugate neurons fire when
-`S_AD_TAPE_LEN == i` *and* `S_AD_IS_FORWARD == 1`. The dual-input AND is
-the central trick (`weight_matrices.c §4880-4951`): the gate
-contribution from `S_AD_IS_FORWARD` is $10\cdot\text{SCALE}$, not
-$\text{SCALE}$, so that high values of `S_AD_TAPE_LEN` (up to 7)
-cannot reopen the gate when `S_AD_IS_FORWARD = 0`. Fixes (2) and (3)
-in the bit-identity sequence (commit `7301dc4`) corrected exactly this:
-the original code omitted `S_AD_IS_FORWARD` from the gate, so the
-forward tape-write fired during backward whenever `TL == slot`,
-scribbling `AD_CUR_VALUE` into `tape[1]` every backward cycle for
-single-`AD_VAR` programs.
+**Layer 4 — Writeback.** Layer 3 mutates only the working stack registers (`S_TOS…S_R3`) and the comparison flags. The AD tape and the Zone E arena require a separate write step because their target slot is a function of `S_AD_TAPE_LEN` or `S_ARENA_NEXT`, not of the opcode. Layer 4 implements both. For each tape slot $i\in[0,8)$ and each of the eight tape fields, two sign-conjugate neurons fire when `S_AD_TAPE_LEN == i` *and* `S_AD_IS_FORWARD == 1`. The dual-input AND is the central trick (`weight_matrices.c §4880-4951`). The gate contribution from `S_AD_IS_FORWARD` is $10\cdot\text{SCALE}$, not $\text{SCALE}$, so that high values of `S_AD_TAPE_LEN` (up to 7) cannot reopen the gate when `S_AD_IS_FORWARD = 0`. Fixes (2) and (3) in the bit-identity sequence (commit `7301dc4`) corrected exactly this. The original code omitted `S_AD_IS_FORWARD` from the gate, so the forward tape-write fired during backward whenever `TL == slot`, scribbling `AD_CUR_VALUE` into `tape[1]` every backward cycle for single-`AD_VAR` programs.
 
 **Layer 5 — Gradient writeback.** Backward-only. Runs in two passes
 because the gradient rule (which determines `S_AD_LEFT_GRAD_NEW` and
@@ -285,19 +227,9 @@ Layout from the enum declaration in `weight_matrices.c §136-264`:
 | 128–207      | E    | Bounded arena bank: 16 cells × 5 fields                                                                           |
 | 208–255      | E'   | Arena operation transients (write/read scratch, vector write window, list write window)                          |
 
-The "two state vectors" framing — that `x` is *both* a VM state and a
-transformer residual stream — is more than a notational trick.
-Persistent dimensions (Zones A, A_t, B, C, E) must survive one
-forward pass; transient dimensions (A', D, E') must be zeroed at each
-cycle. The zeroing is mechanised by Layer 3's universal reset pass at
-lines 1390-1394: each transient dimension $d$ has its current value
-$x[d]$ subtracted off in the residual update, so the post-cycle state
-has those dimensions at zero. This is the same "clear with residual"
-pattern that classical Tracr uses (Lindner et al. 2023 §3.2), but
-applied to a much larger transient slice (Eshkol's per-cycle scratch
-spans 96 of 256 dimensions).
+The "two state vectors" framing, in which `x` is *both* a VM state and a transformer residual stream, is more than a notational trick. Persistent dimensions (Zones A, A_t, B, C, E) must survive one forward pass. Transient dimensions (A', D, E') must be zeroed at each cycle. Layer 3's universal reset pass at lines 1390-1394 mechanises the zeroing. Each transient dimension $d$ has its current value $x[d]$ subtracted off in the residual update. The post-cycle state has those dimensions at zero. This is the same "clear with residual" pattern that classical Tracr uses (Lindner et al. 2023 §3.2), applied here to a much larger transient slice (Eshkol's per-cycle scratch spans 96 of 256 dimensions).
 
-The Zone E arena, added when the artifact moved from $d_{\text{model}}=128$
+The Zone E arena, added when the artefact moved from $d_{\text{model}}=128$
 to $d_{\text{model}}=256$, is the construction that makes `cons`, `car`,
 `cdr`, vector and string reads, and bounded closures into matrix
 operations. Each of 16 cells stores `[kind, car_value, cdr_value,
@@ -311,19 +243,7 @@ the subject of
 
 ## 5. The 84-opcode ISA
 
-The canonical numbering — used by the production C compiler, the
-reference interpreter, the weight constructor, and the qLLM loader — is
-the enum at `lib/backend/vm_core.c §5-92` (`OP_NOP=0` through
-`OP_VOID=63`, `OP_COUNT=64` for the base set). The weight-matrix layer's
-own 84-opcode ISA (base 0-63, a 19-opcode AD extension 64-82, plus
-`OP_SWAP=83` appended after the AD band) is now the single shared
-`SdncOpCode` enum in `lib/backend/sdnc_isa.h §74-108` (`OP_AD_VAR=64`
-through `OP_AD_COS=82`, `OP_SWAP=83`, `OP_COUNT=84`), included by both
-`weight_matrices.c` (producer) and `qllm_interpreter.c` (consumer) so the
-two halves of the serialization boundary cannot drift out of sync again
-(`OP_SWAP` previously existed only in the producer's private copy while
-the consumer's `OP_COUNT` stopped at 83, decoding a valid SWAP as
-out-of-range).
+The canonical numbering used by the production C compiler, the reference interpreter, the weight constructor, and the qLLM loader is the enum at `lib/backend/vm_core.c §5-92` (`OP_NOP=0` through `OP_VOID=63`, `OP_COUNT=64` for the base set). The weight-matrix layer's own 84-opcode ISA (base 0-63, a 19-opcode AD extension 64-82, plus `OP_SWAP=83` appended after the AD band) is now the single shared `SdncOpCode` enum in `lib/backend/sdnc_isa.h §74-108` (`OP_AD_VAR=64` through `OP_AD_COS=82`, `OP_SWAP=83`, `OP_COUNT=84`), included by both `weight_matrices.c` (producer) and `qllm_interpreter.c` (consumer) so the two halves of the serialisation boundary cannot drift out of sync again (`OP_SWAP` previously existed only in the producer's private copy while the consumer's `OP_COUNT` stopped at 83, decoding a valid SWAP as out-of-range).
 
 The opcode families and the count per family:
 
@@ -355,16 +275,7 @@ The opcode families and the count per family:
 | Swap (post-AD)    | 83             | 1     | `SWAP` (exchanges TOS<->SOS; base stack op, not AD)    |
 | **Total**         | **0–83**       | **84** | (= 64 base + 19 AD + 1 swap)                         |
 
-Of these 84, the current artifact weight-encodes 83.
-`opcode-coverage.json` from `artifacts/paper/outputs/` lists exactly
-opcodes $\{0,1,\ldots,36,38,39,\ldots,83\}$ as weight-implemented and
-zero opcodes as native-delegated; the missing index is 37,
-`OP_NATIVE_CALL`. This is the deliberate external boundary for host
-runtime services (the Eshkol VM uses native-call IDs in the 300+ range
-for cons, display, tensor ops, the consciousness engine, geometric
-manifolds, and AD subsystem entry points; see the VM dispatcher in
-`lib/backend/vm_native.c`. The standalone compiler named in older revisions
-has been retired.
+Of these 84, the current artefact weight-encodes 83. `opcode-coverage.json` from `artifacts/paper/outputs/` lists exactly opcodes $\{0,1,\ldots,36,38,39,\ldots,83\}$ as weight-implemented and zero opcodes as native-delegated. The missing index is 37, `OP_NATIVE_CALL`. This is the deliberate external boundary for host runtime services. The Eshkol VM uses native-call IDs in the 300+ range for cons, display, tensor ops, the consciousness engine, geometric manifolds, and AD subsystem entry points. See the VM dispatcher in `lib/backend/vm_native.c`. The standalone compiler named in older revisions has been retired.
 
 ## 6. Two tiers of execution
 
@@ -378,7 +289,7 @@ full reverse-mode walk are computed by matrix multiplication alone.
 "Bounded" means: live-cell count ≤ 16, vector/string inline length ≤ 4,
 tape length ≤ 8, MEM register count = 4, escape-continuation arena cells
 = 4, integer divisor ≤ 16, modulus ∈ {3,4}, AD trig input ∈ [-4, 4],
-AD power base ≤ 8, exponent ≤ 4. The artifact's verifier suite is
+AD power base ≤ 8, exponent ≤ 4. The artefact's verifier suite is
 constructed within these bounds and exercises every weight-implemented
 opcode.
 
@@ -396,14 +307,7 @@ operand. The Eshkol runtime maps these IDs to host C functions:
 | 800–803  | Model I/O: tensor/checkpoint save-load                      |
 | 804–843  | Geometric / Riemannian manifold operations                  |
 
-These are *not* counted as failures of the constructive-equivalence
-claim. The claim is for the canonical VM/AD semantics, not the host
-runtime: `OP_NATIVE_CALL` carries an *opaque integer*, and the
-transformer correctly threads that integer through PC, operand
-fields, and the native-dispatch postprocess that runs in C. From the
-transformer's perspective `OP_NATIVE_CALL` is a non-mutating opcode
-whose effect on the bounded state vector is determined entirely by
-the host runtime — the same way a real CPU treats a syscall.
+These are *not* counted as failures of the constructive-equivalence claim. The claim is for the canonical VM/AD semantics, not the host runtime: `OP_NATIVE_CALL` carries an *opaque integer*, and the transformer correctly threads that integer through PC, operand fields, and the native-dispatch postprocess that runs in C. From the transformer's perspective `OP_NATIVE_CALL` is a non-mutating opcode whose effect on the bounded state vector is determined entirely by the host runtime, the same way a real CPU treats a syscall.
 
 ## 7. Three-way verification
 
@@ -427,12 +331,7 @@ runners execute every program:
    `InterpreterWeights` struct. Calls `apply_ffn_layer` and the
    Layer-0 attention block.
 
-For each test program, `test()` (line 5487) executes all three runners
-from a freshly reset state and compares the printed output to a hand-
-coded expectation. The pass count after a clean run is **127 inline
-tests, 0 failed** (from `scripts/paper/run_paper_suite.sh` log: see
-`build-paper.suite_trace.log`; re-verified at the v1.3.6 release SHA
-60f345def on 2026-10-09 via the shared build's `tools/weight_matrices`).
+For each test program, `test()` (line 5487) executes all three runners from a freshly reset state and compares the printed output to a hand-coded expectation. The pass count after a clean run is **127 inline tests, 0 failed** (from the `scripts/paper/run_paper_suite.sh` log; see `build-paper.suite_trace.log`). This count was re-verified at the v1.3.6 release SHA 60f345def on 2026-10-09 via the shared build's `tools/weight_matrices`.
 
 For per-step state agreement, the same binary writes JSONL trace files
 via `--trace-vm` and `--trace-transformer` flags. `compare_traces.py`
@@ -450,9 +349,7 @@ for each weight-implemented step, and reports two metrics:
 }
 ```
 
-The 124-program traced suite is a subset of the 127 inline tests; the
-three excluded are inline-only diagnostics that do not produce a
-traceable program sequence.
+The 124-program traced suite is a subset of the 127 inline tests. The three excluded are inline-only diagnostics that do not produce a traceable program sequence.
 
 ## 8. QLMW binary format
 
@@ -483,33 +380,17 @@ weights into a runtime tensor engine for Metal/CUDA-accelerated
 execution; see `qllm_interpreter.c §207` for the header parse) and by
 `qllm_backward.c` for training-mode use (QLMW v4 extends the file with
 optimiser state; see `qllm_backward.c §591-593`). Version 3 is the
-inference-only weight-export format used by the paper artifact.
+inference-only weight-export format used by the paper artefact.
 `sdnc_weights_load_qlmw` (`lib/core/sdnc_finetune.c`) reads version 3 into the
 runtime weight struct; `core.sdnc`'s `sdnc-load-weights!` and `sdnc-repair!`
 use it to fine-tune the constructed interpreter's gate thresholds with an exact
 forward pass ([ADR-0032](../design/adr/0032-exact-forward-control-fine-tuning.md)).
 
-ESKB (`lib/backend/eskb_format.h`) is the *bytecode* binary container,
-not the weight container — magic `0x45534B42` ("ESKB"), version 2
-(version 3 for modules with 255 or more fixed parameters in one function),
-section-based with CRC32 integrity check. ESKB feeds the bytecode
-*compiler* path (`eshkol-run -B program.eskb`) and is independent of
-the QLMW weight artifact. The two formats coexist because the
-transformer needs both: ESKB to load the program tokens into Layer 0's
-attention buffer, QLMW to know what the layers compute.
+ESKB (`lib/backend/eskb_format.h`) is the *bytecode* binary container, not the weight container. Magic `0x45534B42` ("ESKB"), version 2 (version 3 for modules with 255 or more fixed parameters in one function), section-based with CRC32 integrity check. ESKB feeds the bytecode *compiler* path (`eshkol-run -B program.eskb`) and is independent of the QLMW weight artefact. The two formats coexist because the transformer needs both: ESKB to load the program tokens into Layer 0's attention buffer, QLMW to know what the layers compute.
 
 ## 9. Why a constructive proof matters
 
-There is a long-running tension in machine learning between
-*existence* and *construction*. The universal approximation theorem
-(Cybenko 1989, Hornik 1991) is an existence proof — for any continuous
-function, there exists a wide-enough network that approximates it.
-Turing-completeness of recurrent networks (Siegelmann & Sontag 1995)
-and of transformers (Pérez et al. 2021, Wei et al. 2022) are existence
-proofs — for any computable function, there exist weights that compute
-it. None of these constructions are usable: the weights are either
-free variables in a proof, asymptotic in a width parameter, or known
-only up to a fitting procedure.
+There is a long-running tension in machine learning between *existence* and *construction*. The universal approximation theorem (Cybenko 1989, Hornik 1991) is an existence proof. For any continuous function, there exists a wide-enough network that approximates it. Turing-completeness of recurrent networks (Siegelmann & Sontag 1995) and of transformers (Pérez et al. 2021, Wei et al. 2022) are existence proofs. For any computable function, there exist weights that compute it. None of these constructions are usable. The weights are either free variables in a proof, asymptotic in a width parameter, or known only up to a fitting procedure.
 
 A constructive equivalence is qualitatively different. It says: *here
 is a network, here is a program, here is the trace; you can run it.*
@@ -523,12 +404,7 @@ The closest precedents are:
   primitives map onto attention heads. Programs in RASP are
   guaranteed-compilable into transformer layers, but the compiler
   produces an architecture, not a frozen weight tensor.
-- **Tracr** (Lindner et al. 2023): the RASP-to-weights compiler.
-  Programs in a domain-specific subset of RASP become explicit
-  transformer weights — bit-identical in float32. Tracr is the direct
-  technical ancestor of the SDNC: it proved that there exists a
-  pipeline from program semantics to concrete weights with no
-  intervening optimiser.
+- **Tracr** (Lindner et al. 2023): the RASP-to-weights compiler. Programs in a domain-specific subset of RASP become explicit transformer weights, bit-identical in float32. Tracr is the direct technical ancestor of the SDNC. It proved that there exists a pipeline from program semantics to concrete weights with no intervening optimiser.
 - **Looped Transformers** (Giannou et al. 2023): a 13-layer
   fixed-weight transformer that, run in a loop, emulates a small
   instruction-set computer including memory load/store. This is the
@@ -544,13 +420,7 @@ papers consulted for each design decision.
 
 ## 10. Bibliography (cached locally)
 
-Each entry below corresponds to a paper consulted for a specific
-architectural decision. The bibliography file
-`research/vm-transformer-bib.bib` and the cached PDF store under
-`research/papers/content/objects/<sha>/` are referenced from
-`docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md §10`; both are
-gitignored (≈47 MB of cached PDF) but are reconstructible by re-fetching
-via the listed DOIs.
+Each entry below corresponds to a paper consulted for a specific architectural decision. The bibliography file `research/vm-transformer-bib.bib` and the cached PDF store under `research/papers/content/objects/<sha>/` are referenced from `docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md §10`. Both are gitignored (≈47 MB of cached PDF) but remain reconstructible by re-fetching via the listed DOIs.
 
 Note - unverified: the `research/` tree was not located in the current
 working copy (the directory does not exist at the repository root).
@@ -577,9 +447,7 @@ The papers most directly cited by the construction:
   in `weight_matrices.c`.
 - Dehghani et al., *Universal Transformer*, 2018. The shared-block
   iteration that lets Layer 5 run twice per backward cycle.
-- Weiss, Goldberg & Yahav, *Thinking Like Transformers* (RASP), 2021.
-  `select` + `aggregate` map directly to attention heads; the type
-  predicates and arena read attention are RASP aggregates.
+- Weiss, Goldberg & Yahav, *Thinking Like Transformers* (RASP), 2021. `select` + `aggregate` map directly to attention heads. The type predicates and arena read attention are RASP aggregates.
 - Lindner et al., *Tracr: Compiled Transformers as a Laboratory for
   Interpretability*, 2023. The direct ancestor compilation pipeline.
 - Giannou et al., *Looped Transformers as Programmable Computers*,
@@ -589,37 +457,25 @@ The papers most directly cited by the construction:
 
 ## 11. What this architecture does *not* claim
 
-- It does **not** claim Turing-completeness for arbitrary unbounded
-  programs. The arena bank caps live-cell count at 16; the AD tape
-  caps at 8 nodes; the bytecode buffer caps at MAX_PROG instructions
-  in the simulator and at the static buffer in the matrix forward
-  path. Programs that exceed these bounds fall back to the production
-  Eshkol VM, which has no bound but is not the SDNC.
-- It does **not** claim that the transformer accelerates execution.
-  The matrix forward pass is roughly $10^3\times$ slower than the C
-  switch dispatcher per opcode cycle; the point is constructive
-  equivalence, not throughput.
+- It does **not** claim Turing-completeness for arbitrary unbounded programs. The arena bank caps live-cell count at 16, the AD tape caps at 8 nodes, and the bytecode buffer caps at MAX_PROG instructions in the simulator and at the static buffer in the matrix forward path. Programs that exceed these bounds fall back to the production Eshkol VM, which has no bound but is not the SDNC.
+- It does **not** claim that the transformer accelerates execution. The matrix forward pass is roughly $10^3\times$ slower than the C switch dispatcher per opcode cycle. The point is constructive equivalence, not throughput.
 - It does **not** claim that `OP_NATIVE_CALL` is itself encoded as
   weights. Host runtime calls remain runtime calls.
-- It does **not** claim bit-identical agreement on hosts with
-  non-IEEE float32, non-FTZ denormal handling, or compilers that
-  reorder floating point. The artifact's CI matrix is x86_64 Linux
-  with glibc and macOS arm64 with libSystem; both pass the SHA-256
-  pinning.
+- It does **not** claim bit-identical agreement on hosts with non-IEEE float32, non-FTZ denormal handling, or compilers that reorder floating point. The artefact's CI matrix is x86_64 Linux with glibc and macOS arm64 with libSystem. Both pass the SHA-256 pinning.
 
 ## 12. Cross-references
 
-- `docs/SDNC.md` — the readable entrypoint to the paper artifact;
+- `docs/SDNC.md`: the readable entrypoint to the paper artefact;
   what the SDNC is, how to reproduce it, and the bit-identity bug
   history.
-- `docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md` — the
+- `docs/breakdown/VM_MEMORY_OPS_AS_WEIGHT_MATRICES.md`: the
   per-opcode-class encoding spec; what each of the 83 weight-encoded
   opcodes computes inside the gated FFN.
-- `docs/breakdown/BYTECODE_VM.md` — the ISA reference, with each
+- `docs/breakdown/BYTECODE_VM.md`: the ISA reference, with each
   opcode's small-step semantics.
-- `docs/breakdown/AUTODIFF.md` — the reverse-mode AD design that the
+- `docs/breakdown/AUTODIFF.md`: the reverse-mode AD design that the
   19 AD opcodes implement.
-- `docs/tutorials/03_WEIGHT_MATRIX_TRANSFORMER.md` — a shorter,
+- `docs/tutorials/03_WEIGHT_MATRIX_TRANSFORMER.md`: a shorter,
   user-facing version of this document.
 
 ## 13. Source files

@@ -164,7 +164,7 @@ typedef struct ad_node {
 
 ### AD Node Types
 
-The operation type is a small integer drawn from a contiguous opcode range. The canonical numbering lives in `lib/backend/autodiff_codegen.cpp` and `inc/eshkol/backend/autodiff_codegen.h`; the table below covers the elementary opcodes (0–11) and indicates the ranges occupied by activation functions and tensor primitives. New ML opcodes are appended as the framework adds operations, so this table can lag — refer to the source for the authoritative enum.
+The operation type is a small integer drawn from a contiguous opcode range. The canonical numbering lives in `lib/backend/autodiff_codegen.cpp` and `inc/eshkol/backend/autodiff_codegen.h`. The table below covers the elementary opcodes (0–11) and indicates the ranges occupied by activation functions and tensor primitives. New ML opcodes are appended as the framework adds operations, so this table can lag behind the source, which holds the authoritative enum.
 
 ```c
 typedef enum {
@@ -535,7 +535,7 @@ Where n = number of operations in the function.
 
 ## Integration with Tensors
 
-Autodiff works seamlessly with tensor operations. The [`vref`](../../lib/backend/tensor_codegen.cpp) operation creates AD nodes when in AD mode:
+Autodiff works with tensor operations. The [`vref`](../../lib/backend/tensor_codegen.cpp) operation creates AD nodes when in AD mode:
 
 ```scheme
 ;; Gradient of tensor sum
@@ -580,24 +580,9 @@ checked directly against each other by `ctest -R tensor_backward_dual_impl_gradc
   product per row, so the rule is O(seq^2) not O(seq^3))
 - `d_Q = d_scores @ K`, `d_K = d_scores^T @ Q`
 
-`eshkol_backward_attention` (`lib/backend/tensor_backward.cpp`) is the
-raw-buffer kernel for the native `AD_NODE_ATTENTION` path, BLAS-accelerated
-when `ESHKOL_BLAS_ENABLED`. `tensor_attention_backward`
-(`lib/bridge/tensor_backward.cpp`) is the independently written node-based rule
-for the qLLM-bridge `AD_NODE_TENSOR_ATTENTION` path; it applies the same
-adjoint per `(batch, head)` column slice of the `[batch, seq, dim]` operands.
+`eshkol_backward_attention` (`lib/backend/tensor_backward.cpp`) is the raw-buffer kernel for the native `AD_NODE_ATTENTION` path, BLAS-accelerated when `ESHKOL_BLAS_ENABLED`. `tensor_attention_backward` (`lib/bridge/tensor_backward.cpp`) is the independently written node-based rule for the qLLM-bridge `AD_NODE_TENSOR_ATTENTION` path. It applies the same adjoint per `(batch, head)` column slice of the `[batch, seq, dim]` operands.
 
-**Causal masking** is carried by the attention weights the forward retains, not
-by a mask test in the backward. `ad_tensor_attention`
-(`lib/bridge/qllm_bridge.cpp`) writes the dense `[batch, num_heads, seq, seq]`
-weight matrix into `node->saved_tensors[0]` with masked entries left at exactly
-zero, and records `[num_heads, head_dim, causal, scale_bits]` in the node's
-`params`. Every term of the adjoint carries a factor `attn[i][j]`, so masked
-positions contribute exactly zero while the summations still run over the full
-range — which keeps the accumulation order identical between the causal and
-non-causal cases and identical to the native kernel's, as the bit-for-bit
-gradient-determinism rule requires. The backward cross-checks the recorded
-`causal` flag against the retained weights and refuses if they disagree.
+**Causal masking** is carried by the attention weights the forward retains, not by a mask test in the backward. `ad_tensor_attention` (`lib/bridge/qllm_bridge.cpp`) writes the dense `[batch, num_heads, seq, seq]` weight matrix into `node->saved_tensors[0]` with masked entries left at exactly zero, and records `[num_heads, head_dim, causal, scale_bits]` in the node's `params`. Every term of the adjoint carries a factor `attn[i][j]`, so masked positions contribute exactly zero while the summations still run over the full range. This keeps the accumulation order identical between the causal and non-causal cases and identical to the native kernel's, as the bit-for-bit gradient-determinism rule requires. The backward cross-checks the recorded `causal` flag against the retained weights and refuses if they disagree.
 
 Multi-head backprop through the projection weights `(W_Q, W_K, W_V, W_O)` is a
 separate rule, `eshkol_backward_multihead_attention`, on the native path.
@@ -608,24 +593,12 @@ The forward `y[i,:] = W[idx[i],:]` is a gather, so its adjoint is
 `dW[idx[i],:] += dy[i,:]`. Two properties of that adjoint are load-bearing and
 are asserted by `ctest -R tensor_embedding_backward_gradcheck`:
 
-- **Duplicate indices accumulate.** A weight row looked up *k* times receives
-  the sum of all *k* upstream rows. Assigning instead of accumulating is the
-  classic scatter-add pitfall and it under-counts every repeated token — the common
-  case in real text — while leaving the gradient the right shape and order of
-  magnitude.
+- **Duplicate indices accumulate.** A weight row looked up *k* times receives the sum of all *k* upstream rows. Assigning instead of accumulating is the classic scatter-add pitfall. It under-counts every repeated token (the common case in real text) while leaving the gradient the right shape and order of magnitude.
 - **Unselected rows are exactly zero.** The adjoint of a gather is genuinely
   sparse; a rule that spreads the upstream gradient across other rows is wrong,
   not approximate.
 
-The lookup indices reach the rule through the AD node itself: `input1` is the
-weight node `[vocab_size, d_model]`, `input2` is the index node whose
-`tensor_value` holds the `num_indices` f64 lookup indices, and `params` carries
-`[num_indices, d_model, vocab_size]`. Because the index operand is
-integer-valued the map is piecewise constant in it, so `input2` receives no
-gradient — its `tensor_gradient` is deliberately left untouched rather than
-seeded with a zero that would read as "differentiated, came out zero". A missing
-index operand, a fractional index, or an index outside `[0, vocab_size)` each
-raise rather than scatter into the wrong row.
+The lookup indices reach the rule through the AD node itself. `input1` is the weight node `[vocab_size, d_model]`, `input2` is the index node whose `tensor_value` holds the `num_indices` f64 lookup indices, and `params` carries `[num_indices, d_model, vocab_size]`. Because the index operand is integer-valued, the map is piecewise constant in it, so `input2` receives no gradient. Its `tensor_gradient` is deliberately left untouched rather than seeded with a zero that would read as "differentiated, came out zero". A missing index operand, a fractional index, or an index outside `[0, vocab_size)` each raise rather than scatter into the wrong row.
 
 Historical note: before ESH-0230 this rule had no way to see the indices. It
 originally scattered everything into row 0 (a wrong gradient behind a one-shot
@@ -640,14 +613,7 @@ solution of the stationarity condition
 F(mu; X, w) = sum_i w_i log_mu(x_i) = 0
 ```
 
-so there are two different things one could differentiate: the mathematical
-object `mu*(X, w)` defined by that condition, or the fixed-point iteration that
-approximates it. **They are not the same function.** The unrolled derivative
-carries the iteration's transient, and depends on the starting point and the
-iteration count — neither of which is a property of the Fréchet mean. The
-derivative of the mathematical object is the implicit one, so
-`tensor_frechet_mean_backward` (`lib/bridge/tensor_backward.cpp`) differentiates
-the condition:
+There are two different things one could differentiate here: the mathematical object `mu*(X, w)` defined by that condition, or the fixed-point iteration that approximates it. **They are not the same function.** The unrolled derivative carries the iteration's transient and depends on the starting point and the iteration count, neither of which is a property of the Fréchet mean. The derivative of the mathematical object is the implicit one, so `tensor_frechet_mean_backward` (`lib/bridge/tensor_backward.cpp`) differentiates the condition:
 
 ```
 A dmu + sum_j (dF/dx_j) dx_j + sum_j (dF/dw_j) dw_j = 0,   A = dF/dmu
@@ -662,20 +628,9 @@ dL/dx_j = -w_j (d log_mu(x_j)/d x_j)^T z
 dL/dw_j = -<log_mu(x_j), z>
 ```
 
-The two Jacobian blocks come from differentiating
-`log_mu(x) = k(mu) * phi(|u|) * u` with `u = (-mu) (+)_c x` through Möbius
-addition; both blocks are produced from one shared set of intermediates so a sign
-error cannot survive in one while the other checks out.
+The two Jacobian blocks come from differentiating `log_mu(x) = k(mu) * phi(|u|) * u` with `u = (-mu) (+)_c x` through Möbius addition. Both blocks are produced from one shared set of intermediates so a sign error cannot survive in one while the other checks out.
 
-**The residual gate is not optional.** Every line above assumes `F(mu*) = 0`. At
-a point that has not converged the implicit function theorem does not apply, and
-the formulas still return a smooth, plausible, wrong vector — the worst failure
-class available, because nothing downstream can distinguish it from a gradient.
-The rule therefore recomputes the stationarity residual from the retained `mu*`,
-points and weights, and refuses when it is not at the fixed point. Recomputing
-rather than trusting a residual stored by the forward is deliberate: a stored
-residual can be stale with respect to the operands actually on the node. The bar
-is
+**The residual gate is not optional.** Every line above assumes `F(mu*) = 0`. At a point that has not converged the implicit function theorem does not apply, and the formulas still return a smooth, plausible, wrong vector. This is the worst failure class available because nothing downstream can distinguish it from a gradient. The rule therefore recomputes the stationarity residual from the retained `mu*`, points and weights, and refuses when it is not at the fixed point. Recomputing rather than trusting a residual stored by the forward is deliberate, since a stored residual can be stale with respect to the operands actually on the node. The bar is
 
 ```
 lambda_mu |F| <= tol * sum_i w_i * (1 + lambda_mu * max_i |log_mu(x_i)|),
@@ -686,54 +641,11 @@ relative to the terms being cancelled, with an absolute floor, because a purely
 relative bar divides by rounding noise in the most exact case available (every
 point coincident with the mean, so every log is zero).
 
-**Both sides of that bar are measured in Riemannian units, and that is not
-cosmetic.** The logs are stored in ambient ball coordinates; the tangent space at
-`mu` carries the conformal metric `lambda_mu^2 <.,.>`, so the invariant length of
-a tangent vector `v` is `lambda_mu |v|`. The factor cancels out of the relative
-term but *not* out of the floor — and the floor is the whole reason the bar is not
-purely relative. Scaled in ambient coordinates, `lambda_mu` diverges at the ball
-boundary, every `|log|` collapses toward zero, the floor swamps the relative term,
-and the bar degenerates to `|F|_ambient <= tol * sum_i w_i`, which a mean wrong by
-a whole unit of hyperbolic distance satisfies comfortably. Measured, not feared:
-with the ambient scale the forward accepted means wrong by `8.8e-8` (points
-`1e-9` inside the boundary) and `7.6e-6` (points one ulp inside) as converged, and
-the backward would then have differentiated them. In Riemannian units the `1` is
-one unit of hyperbolic distance, so the floor still protects the coincident-point
-case while the relative term stays live near the boundary. The forward
-(`vm_frechet_mean_compute`, `lib/backend/vm_geometric.c`) applies the identical
-scale at the identical default tolerance: the forward's gate is what makes the
-backward's gate satisfiable, so the two must not drift apart.
+**Both sides of that bar are measured in Riemannian units, and that is not cosmetic.** The logs are stored in ambient ball coordinates. The tangent space at `mu` carries the conformal metric `lambda_mu^2 <.,.>`, so the invariant length of a tangent vector `v` is `lambda_mu |v|`. The factor cancels out of the relative term but *not* out of the floor, and the floor is the whole reason the bar is not purely relative. Scaled in ambient coordinates, `lambda_mu` diverges at the ball boundary, every `|log|` collapses toward zero, the floor swamps the relative term, and the bar degenerates to `|F|_ambient <= tol * sum_i w_i`, which a mean wrong by a whole unit of hyperbolic distance satisfies comfortably. Measured, not feared: with the ambient scale the forward accepted means wrong by `8.8e-8` (points `1e-9` inside the boundary) and `7.6e-6` (points one ulp inside) as converged, and the backward would then have differentiated them. In Riemannian units the `1` is one unit of hyperbolic distance, so the floor still protects the coincident-point case while the relative term stays live near the boundary. The forward (`vm_frechet_mean_compute`, `lib/backend/vm_geometric.c`) applies the identical scale at the identical default tolerance: the forward's gate is what makes the backward's gate satisfiable, so the two must not drift apart.
 
-Because the derivative is only available at a converged fixed point, the
-`frechet-mean` forward is computed in **f64**, in both the portable and the
-linked-library build. An fp32 mean carries `|mu - mu*| ~ 1e-7` and so a
-stationarity residual around `1e-7` relative — two orders above the `1e-9` gate
-— which would make the exact derivative unavailable by construction. The forward
-also gates its own convergence and raises a catchable Scheme error rather than
-returning a near-answer that would be laundered into a wrong gradient
-(`tests/vm/frechet_mean_surface_regression.esk`).
+Because the derivative is only available at a converged fixed point, the `frechet-mean` forward is computed in **f64**, in both the portable and the linked-library build. An fp32 mean carries `|mu - mu*| ~ 1e-7` and so a stationarity residual around `1e-7` relative, which sits two orders above the `1e-9` gate and would make the exact derivative unavailable by construction. The forward also gates its own convergence and raises a catchable Scheme error rather than returning a near-answer that would be laundered into a wrong gradient (`tests/vm/frechet_mean_surface_regression.esk`).
 
-**Where f64 runs out, the forward refuses.** Ambient ball coordinates cannot
-resolve hyperbolic position near the boundary: `u = (-mu) (+)_c x` is formed by
-cancellation, so a `mu` and an `x` more than roughly 19 units of hyperbolic
-distance apart drive `|u|` to `1` in f64 even though both are strictly interior
-points, and `artanh` then has no value. The log map used to clamp to `1 - 1e-15`
-and hand back a fabricated magnitude of ~17.6, which the iteration converged on
-and reported as success; it now reports that no finite log exists and the caller
-raises. Two further honesty gates go with it: the iterate must stay strictly
-inside the ball (on the boundary `k = (1 - c|mu|^2)/sqrt(c)` is zero, so every log
-evaluates to zero and a zero residual would not mean stationarity), and
-acceptance requires **two consecutive** sub-tolerance iterates rather than one.
-The last is not defensive padding — the residual has an evaluation noise floor of
-its own near the boundary, and on points `1e-9` inside it the residual oscillated
-between `2.4e-7` and `4.9e-6` for 131 iterations before producing a single
-`9.86e-10` draw by rounding luck, which a one-sample test accepted; the accepted
-mean was wrong by `3.0e-8`. A run whose residual stops improving is now declared
-stagnant and refused, and the reported mean is the best iterate seen rather than
-the last. Net effect, measured on points at `+/-x0` with weights `2:1`, whose mean
-has the closed form `tanh(artanh(x0)/3)`: accepted out to `x0 = 1 - 1e-6` with
-relative error `8e-16` to `2.3e-12`, and refused from `x0 = 1 - 1e-7` inward,
-where it previously returned wrong answers of up to `7.4e-5`.
+**Where f64 runs out, the forward refuses.** Ambient ball coordinates cannot resolve hyperbolic position near the boundary. `u = (-mu) (+)_c x` is formed by cancellation, so a `mu` and an `x` more than roughly 19 units of hyperbolic distance apart drive `|u|` to `1` in f64 even though both are strictly interior points, and `artanh` then has no value. The log map used to clamp to `1 - 1e-15` and hand back a fabricated magnitude of ~17.6, which the iteration converged on and reported as success. It now reports that no finite log exists and the caller raises. Two further honesty gates go with it. The iterate must stay strictly inside the ball (on the boundary `k = (1 - c|mu|^2)/sqrt(c)` is zero, so every log evaluates to zero and a zero residual would not mean stationarity), and acceptance requires **two consecutive** sub-tolerance iterates rather than one. The last is not defensive padding. The residual has an evaluation noise floor of its own near the boundary, and on points `1e-9` inside it the residual oscillated between `2.4e-7` and `4.9e-6` for 131 iterations before producing a single `9.86e-10` draw by rounding luck, which a one-sample test accepted. The accepted mean was wrong by `3.0e-8`. A run whose residual stops improving is now declared stagnant and refused, and the reported mean is the best iterate seen rather than the last. Net effect, measured on points at `+/-x0` with weights `2:1`, whose mean has the closed form `tanh(artanh(x0)/3)`: accepted out to `x0 = 1 - 1e-6` with relative error `8e-16` to `2.3e-12`, and refused from `x0 = 1 - 1e-7` inward, where it previously returned wrong answers of up to `7.4e-5`.
 
 Verified by `ctest -R frechet_mean_backward_gradcheck`: the implicit gradient
 against central finite differences of an independently written forward converged
@@ -756,25 +668,11 @@ The backward pass traverses the tape in reverse order (last node first), using `
 
 ### 2. Numeric Type Interactions with AD
 
-**Exact integers, bignums, and rationals:** Exact numeric points use tagged
-coefficient carriers rather than being forced through `double`. Native Taylor
-towers keep exact coefficients in `eshkol_tagged_value_t` arrays. When a Taylor
-result crosses a reverse tape, `ad_node_t::exact_value` and
-`ad_node_t::exact_gradient` are authoritative sidecars; all public gradient and
-Jacobian readback sites use the tagged loader. The VM mirrors this with
-`VmDual::exact_coeff`, `exact_tangent_coeff`, `eprimal`, and `etangent`.
-Addition, subtraction, multiplication, division, and integer powers preserve
-these exact carriers. Operations that have no exact representation, including
-the transcendental functions, deliberately demote to the inexact coefficient
-path.
+**Exact integers, bignums, and rationals:** Exact numeric points use tagged coefficient carriers rather than being forced through `double`. Native Taylor towers keep exact coefficients in `eshkol_tagged_value_t` arrays. When a Taylor result crosses a reverse tape, `ad_node_t::exact_value` and `ad_node_t::exact_gradient` are authoritative sidecars. All public gradient and Jacobian readback sites use the tagged loader. The VM mirrors this with `VmDual::exact_coeff`, `exact_tangent_coeff`, `eprimal`, and `etangent`. Addition, subtraction, multiplication, division, and integer powers preserve these exact carriers. Operations that have no exact representation, including the transcendental functions, deliberately demote to the inexact coefficient path.
 
-**Complex numbers and AD:** a derivative with respect to a real parameter passes through complex values on both engines ([ADR-0025](../design/adr/0025-complex-values-carry-derivatives.md)). A complex number is a pair of real numbers, and under differentiation each component is an ordinary numeric-tower value. On the native engine a complex value whose component carries a derivative stores the plain `{real, imag}` pair first and the two components after it as tagged values (`eshkol_complex_carrier_t`, marked by `ESHKOL_COMPLEX_CARRIER_FLAG`), so a reader that does not know about carriers still reads the value; every complex operation on it (`+ - * /`, `real-part`, `imag-part`, `magnitude`, `angle`, `conjugate`, `make-polar`, `exp`, `log`, `sqrt`, `sin`, `cos`, `tan`) is its component formula evaluated by the generic real arithmetic, so a jet, a tape node and a Taylor tower all flow through with the rules they already have. On the VM, whose forward carrier is a first-order dual, `VmComplex` carries the matching tangent pair and each complex operation propagates it by its own rule (holomorphic functions by `f'(z) dz`). Where no derivative exists — `magnitude` and `angle` at `0+0i`, `log` and `sqrt` at the origin — a derivative raises instead of answering 0. Differentiating with respect to a complex evaluation point (a Wirtinger or complex derivative) is not part of `derivative`, which is defined over the reals; both engines refuse a complex point with a message.
+**Complex numbers and AD:** A derivative with respect to a real parameter passes through complex values on both engines ([ADR-0025](../design/adr/0025-complex-values-carry-derivatives.md)). A complex number is a pair of real numbers, and under differentiation each component is an ordinary numeric-tower value. On the native engine, a complex value whose component carries a derivative stores the plain `{real, imag}` pair first and the two components after it as tagged values (`eshkol_complex_carrier_t`, marked by `ESHKOL_COMPLEX_CARRIER_FLAG`), so a reader that does not know about carriers still reads the value. Every complex operation on it (`+ - * /`, `real-part`, `imag-part`, `magnitude`, `angle`, `conjugate`, `make-polar`, `exp`, `log`, `sqrt`, `sin`, `cos`, `tan`) is its component formula evaluated by the generic real arithmetic, so a jet, a tape node and a Taylor tower all flow through with the rules they already have. On the VM, whose forward carrier is a first-order dual, `VmComplex` carries the matching tangent pair and each complex operation propagates it by its own rule (holomorphic functions by `f'(z) dz`). Where no derivative exists (`magnitude` and `angle` at `0+0i`, `log` and `sqrt` at the origin), a derivative raises instead of answering 0. Differentiating with respect to a complex evaluation point (a Wirtinger or complex derivative) is not part of `derivative`, which is defined over the reals. Both engines refuse a complex point with a message.
 
-**Exactness boundary:** Exactness is contagious only while every participating
-operand and operation is exact-preserving. Mixing an inexact operand into a
-calculation selects the inexact result carrier, and a transcendental always
-does so. This boundary is shared by native and VM arithmetic; it is not decided
-independently at each projection site.
+**Exactness boundary:** Exactness is contagious only while every participating operand and operation is exact-preserving. Mixing an inexact operand into a calculation selects the inexact result carrier, and a transcendental always does so. This boundary is shared by native and VM arithmetic, and it is not decided independently at each projection site.
 
 ### 3. Parallel Tape Management
 
@@ -793,7 +691,7 @@ thread_local void* __outer_ad_node_stack[ESHKOL_ARENA_MAX_TAPE_DEPTH] = {nullptr
 thread_local uint64_t __outer_ad_node_depth = 0;
 ```
 
-However, the global AD tape pointer (`__current_ad_tape`) and the global AD mode flag (`__ad_mode_active`), also in `runtime_autodiff.cpp`, are **not** thread-local -- they are plain global variables:
+However, the global AD tape pointer (`__current_ad_tape`) and the global AD mode flag (`__ad_mode_active`), also in `runtime_autodiff.cpp`, are **not** thread-local. They are plain global variables:
 
 ```c
 ad_tape_t* __current_ad_tape = nullptr;
@@ -811,7 +709,7 @@ In v1.1, the backward pass uses the same three-tier dispatch as the forward pass
 The specific flow for a backward pass:
 1. **Forward**: `tensor_matmul` detects matrix size and dispatches to the appropriate backend (SIMD, cBLAS, or Metal GPU). The result is always in CPU memory (GPU results are copied back).
 2. **Tape recording**: The forward pass records an `ad_node_t` with type `AD_NODE_MATMUL`, saving both input tensors in `saved_tensors` (CPU pointers).
-3. **Backward**: `eshkol_tensor_backward_dispatch` calls `eshkol_backward_matmul`, which computes gradient matmuls via `tensor_matmul` — re-entering the cost-model dispatch. Large gradient matmuls therefore use cBLAS or GPU acceleration, not scalar loops.
+3. **Backward**: `eshkol_tensor_backward_dispatch` calls `eshkol_backward_matmul`, which computes gradient matmuls via `tensor_matmul` and re-enters the cost-model dispatch. Large gradient matmuls therefore use cBLAS or GPU acceleration, not scalar loops.
 
 The saved tensors (`saved_A`, `saved_B` for matmul) are CPU-resident pointers, so GPU backward dispatch involves the same copy-to-GPU / compute / copy-back flow as the forward pass.
 

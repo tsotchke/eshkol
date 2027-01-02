@@ -5,7 +5,7 @@
 **Source:** `lib/backend/tensor_codegen.cpp` (2,012-line dispatcher) plus the thirteen `tensor_*_codegen.cpp` per-domain modules (23,389 lines combined) introduced by the v1.2 split
 **Implementation level:** Compiler-level builtins via LLVM IR codegen
 **Tensor representation:** Homogeneous `double` arrays stored as `int64` bitpatterns (8 bytes per element)
-**Acceleration:** SIMD vectorization (ARM NEON / x86 SSE/AVX), Apple Accelerate (cBLAS/AMX), Metal GPU
+**Acceleration:** SIMD vectorisation (ARM NEON / x86 SSE/AVX), Apple Accelerate (cBLAS/AMX), Metal GPU
 
 ---
 
@@ -28,14 +28,7 @@
 
 ## 1. Introduction
 
-Eshkol provides a comprehensive machine learning framework consisting of 75+ compiler-level
-builtins spanning neural network layers, optimizers, loss functions, linear algebra
-decompositions, and data loading infrastructure. Unlike library-based ML frameworks where
-operations are interpreted or dispatched through a runtime, every ML primitive in Eshkol is
-lowered directly to LLVM IR during compilation. This eliminates interpreter overhead, enables
-aggressive LLVM optimization passes (constant folding, loop unrolling, vectorization), and
-produces native machine code that operates on the same tensor representation used by the rest
-of the language.
+Eshkol provides a machine learning framework consisting of 75+ compiler-level builtins spanning neural network layers, optimizers, loss functions, linear algebra decompositions, and data loading infrastructure. Unlike library-based ML frameworks where operations are interpreted or dispatched through a runtime, every ML primitive in Eshkol is lowered directly to LLVM IR during compilation. This eliminates interpreter overhead, enables aggressive LLVM optimisation passes (constant folding, loop unrolling, vectorisation), and produces native machine code that operates on the same tensor representation used by the rest of the language.
 
 As of v1.4.0-connection the framework also includes relaxation-based gradient
 estimation for discrete programs: `core.sblc.relax` (ADR-0017 item 5) provides
@@ -130,7 +123,7 @@ with basic block creation in closure calls.
 
 ## 3. Loss Functions
 
-14 loss functions covering regression, classification, metric learning, and specialized
+14 loss functions covering regression, classification, metric learning, and specialised
 applications. Each returns a scalar tensor (1-element) representing the aggregated loss.
 
 ### Key Implementations
@@ -138,12 +131,7 @@ applications. Each returns a scalar tensor (1-element) representing the aggregat
 **MSE Loss** (`tensor_codegen.cpp`): `L = (1/N) * sum((y_hat - y)^2)`.
 Gradient: `2(y_hat - y)/N`. Sensitive to outliers, strong gradients far from optimum.
 
-**Cross-Entropy Loss** (`tensor_loss_codegen.cpp`):
-`L = mean_rows(-sum(target * log(softmax(logits))))`.
-Targets may be exact-shape one-hot/probability rows or integral class-index
-tensors with the final class dimension removed. Probability rows must be
-finite, non-negative, and normalized; indices must be in range. Invalid target
-shape or values are rejected.
+**Cross-Entropy Loss** (`tensor_loss_codegen.cpp`): `L = mean_rows(-sum(target * log(softmax(logits))))`. Targets may be exact-shape one-hot/probability rows or integral class-index tensors with the final class dimension removed. Probability rows must be finite, non-negative, and normalised, with indices in range. Invalid target shape or values are rejected.
 
 **BCE Loss** (`tensor_codegen.cpp`):
 `L = -(1/N) * sum(y*log(p+eps) + (1-y)*log(1-p+eps))`. For binary classification with
@@ -253,7 +241,7 @@ cause premature learning rate decay.
 
 ## 5. Weight Initializers
 
-Five initialization strategies based on fan-in/fan-out analysis. All mutate in-place.
+Five initialisation strategies based on fan-in/fan-out analysis. All mutate in-place.
 
 ### Formulas
 
@@ -317,7 +305,7 @@ Smooth warmdown, commonly combined with linear warmup.
 
 ## 7. CNN Operations
 
-Three convolution operations, two pooling operations, and two normalization layers.
+Three convolution operations, two pooling operations, and two normalisation layers.
 
 ### Convolutions
 
@@ -346,11 +334,11 @@ Mean within each window. Smoother downsampling.
 ### Normalization
 
 **Batch Norm** (`tensor_codegen.cpp`): `(batch-norm input gamma beta epsilon [axis])`.
-`y = gamma * (x - mean) / sqrt(var + eps) + beta`. Normalizes across batch dimension.
-5-argument form delegates to runtime for axis-aware normalization.
+`y = gamma * (x - mean) / sqrt(var + eps) + beta`. Normalises across batch dimension.
+5-argument form delegates to runtime for axis-aware normalisation.
 
 **Layer Norm** (`tensor_codegen.cpp`): `(layer-norm input gamma beta epsilon [axis])`.
-Same formula but normalizes across the feature dimension (per-sample). Standard for
+Same formula but normalises across the feature dimension (per-sample). Standard for
 transformers. Independent of batch size.
 
 ---
@@ -398,7 +386,7 @@ Returns `[max-len, d-model]` tensor added to input embeddings.
 **Signature:** `(rotary-embedding x seq-positions dim)` -- `tensor_codegen.cpp`
 
 Su et al. (2021). Encodes position through rotation of feature pairs. Standard in
-modern LLMs (LLaMA, Mistral) for superior length generalization.
+modern LLMs (LLaMA, Mistral) for superior length generalisation.
 
 ### Masking
 
@@ -418,10 +406,7 @@ Position-wise FFN: `W2 * relu(W1 * x + b1) + b2`. Fused two-layer linear transfo
 
 **Signature:** `(embedding indices weights)` -- `tensor_codegen.cpp`
 
-Lookup table: maps integer indices to dense vectors. Weight matrix must be 2D
-`[vocab-size, embed-dim]`; runtime guards validate the rank and every index
-(`0 <= i < vocab-size`), raising a catchable condition rather than reading
-outside the weight buffer.
+Lookup table maps integer indices to dense vectors. The weight matrix must be 2D `[vocab-size, embed-dim]`, and the runtime guards validate the rank and every index (`0 <= i < vocab-size`), raising a catchable condition rather than reading outside the weight buffer.
 
 The index operand is classified by its runtime value, so a tensor, a `#(...)`
 literal, any Scheme vector (however constructed) and a numeric list are all
@@ -470,24 +455,22 @@ Returns pair of tensors. Ratio specifies training fraction (e.g., 0.8 for 80/20 
 
 ## 10. Linear Algebra
 
-Seven matrix decomposition and solver operations for numerical linear algebra. These
-compile to LLVM IR loops over tensor element arrays — no LAPACK dependency required
-(though cBLAS dispatch is used for matmul via the cost model).
+Seven matrix decomposition and solver operations for numerical linear algebra. These compile to LLVM IR loops over tensor element arrays with no LAPACK dependency required, though cBLAS dispatch is used for matmul via the cost model.
 
 ### Decompositions
 
 **LU Decomposition** (`tensor_codegen.cpp`): `(tensor-lu A)`.
-Factorizes `A = P * L * U` via partial pivoting. Returns a list `(L U P)` where P is
+Factorises `A = P * L * U` via partial pivoting. Returns a list `(L U P)` where P is
 a permutation vector. O(n^3) for n x n matrix. Foundation for determinant and solve.
 
 **Cholesky Decomposition** (`tensor_codegen.cpp`): `(tensor-cholesky A)`.
-Factorizes symmetric positive-definite `A = L * L^T`. Returns lower-triangular L.
+Factorises symmetric positive-definite `A = L * L^T`. Returns lower-triangular L.
 Half the cost of LU. Raises error if A is not positive-definite (diagonal element
-becomes non-positive during factorization).
+becomes non-positive during factorisation).
 
 **QR Decomposition** (`tensor_codegen.cpp`): `(tensor-qr A)`.
-Factorizes `A = Q * R` via modified Gram-Schmidt. Returns list `(Q R)`.
-Used for least-squares and eigenvalue algorithms.
+Factorises `A = Q * R` via modified Gram-Schmidt and returns list `(Q R)`, used for
+least-squares and eigenvalue algorithms.
 
 **SVD** (`tensor_codegen.cpp`): `(tensor-svd A)`.
 Singular Value Decomposition `A = U * S * V^T`. Returns list `(U S V)` where S is
@@ -541,7 +524,7 @@ Supports up to rank-16 operands (matching the XLA backend limit).
 
 ## 12. Training Loop Example
 
-End-to-end two-layer network: initialization, forward pass, loss, gradient clipping,
+End-to-end two-layer network: initialisation, forward pass, loss, gradient clipping,
 Adam update, and cosine-annealed learning rate with warmup.
 
 ```scheme

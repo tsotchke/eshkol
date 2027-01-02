@@ -1,10 +1,10 @@
 <h1 id="bytecode-vm-architecture">Bytecode VM Architecture</h1>
 <h2 id="overview">Overview</h2>
-<p>Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 73-opcode instruction set (<code>OP_COUNT = 73</code> in <code>lib/backend/vm_core.c</code>): 64 base opcodes (0–63) plus nine extended opcodes (64–72) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise, the popped tail call, and coverage binding reads (<code>OP_LANGUAGE_COVERAGE_READ = 72</code>). The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artifact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:</p>
+<p>Eshkol has a dual backend: the primary LLVM compiler generates native machine code, and a secondary bytecode VM interprets programs through a 73-opcode instruction set (<code>OP_COUNT = 73</code> in <code>lib/backend/vm_core.c</code>): 64 base opcodes (0–63) plus nine extended opcodes (64–72) for execution-coverage evidence, the top-level store boundary, the long closure encoding, the secondary raise, the popped tail call, and coverage binding reads (<code>OP_LANGUAGE_COVERAGE_READ = 72</code>). The SDNC verifier extends the 64 base opcodes with 19 bounded reverse-mode AD opcodes, giving the paper artefact its 83-opcode canonical VM/AD ISA. The VM serves three purposes:</p>
 <ol type="1">
-<li><strong>WebAssembly execution</strong> — the browser REPL at eshkol.ai</li>
-<li><strong>Weight matrix compilation</strong> — programs compile to transformer neural network weights (see <a href="/docs#page=breakdown_computable_transformer" data-url="/content/breakdown_computable_transformer.html">Computable Transformer</a>)</li>
-<li><strong>Portable bytecode</strong> — ESKB binary format for cross-platform distribution</li>
+<li><strong>WebAssembly execution</strong>: the browser REPL at eshkol.ai</li>
+<li><strong>Weight matrix compilation</strong>: programs compile to transformer neural network weights (see <a href="/docs#page=breakdown_computable_transformer" data-url="/content/breakdown_computable_transformer.html">Computable Transformer</a>)</li>
+<li><strong>Portable bytecode</strong>: ESKB binary format for cross-platform distribution</li>
 </ol>
 <h2 id="architecture">Architecture</h2>
 <p>The VM is a unity-build C system: <code>eshkol_vm.c</code> includes all modules via <code>#include</code>:</p>
@@ -33,7 +33,7 @@
     ├─ vm_string.c, vm_io.c, vm_hashtable.c, vm_bytevector.c
     ├─ vm_multivalue.c, vm_error.c, vm_parameter.c
     └─ vm_prelude_cache.h — pre-compiled VM prelude and canonical stdlib bootstrap</code></pre>
-<p><code>vm_run.c</code> holds the dispatch loop itself — the fetch/decode step and the two dispatch mechanisms (computed-goto threading on GCC/Clang, a <code>switch</code> loop everywhere else). The interpreter helpers and shared opcode bodies live in the five responsibility modules beside it; each shared opcode body is written once and called from both dispatch mechanisms. Arithmetic, local-variable, string-accessor, call, call/cc, and other handlers whose two paths intentionally differ remain inline in <code>vm_run.c</code>; the decomposition does not change those semantics.</p>
+<p>The file <code>vm_run.c</code> contains the dispatch loop, comprising the fetch and decode step alongside the two dispatch mechanisms, which are computed-goto threading on GCC and Clang plus a <code>switch</code> loop elsewhere. Interpreter helpers and shared opcode bodies reside in the five responsibility modules adjacent to it, where each shared opcode body is written once and called from both dispatch mechanisms. Arithmetic, local-variable, string-accessor, call, call/cc, and other handlers whose two paths intentionally differ remain inline in <code>vm_run.c</code>, and the decomposition does not change those semantics.</p>
 <p>The surrounding responsibilities have stable owners as well: builtin trampolines and native dispatch are in <code>vm_native.c</code>, error objects and their helpers are in <code>vm_error.c</code>, coverage hooks and public ESKB entry points are in <code>eshkol_vm.c</code>, and VM instance creation/destruction is in <code>vm_lifecycle.c</code>.</p>
 <h2 id="core-instruction-set-72-opcodes">Core Instruction Set (72 Opcodes)</h2>
 <table>
@@ -242,7 +242,7 @@
 </tr>
 </tbody>
 </table>
-<p>The SDNC weight-matrix artifact adds canonical opcodes 64-82 for bounded reverse-mode AD tape construction, backward propagation, and gradient reads. Those 19 AD opcodes are documented in <a href="/docs#page=sdnc" data-url="/content/sdnc.html">SDNC</a> and implemented in <code>lib/backend/weight_matrices.c</code>.</p>
+<p>In its separate standalone ISA built on top of the 64 base opcodes, the SDNC weight-matrix artefact assigns opcodes 64-82 to bounded reverse-mode AD tape construction, backward propagation, and gradient reads (distinct from the host VM’s runtime extended opcodes 64-72 above). Those 19 AD opcodes are documented in <a href="/docs#page=sdnc" data-url="/content/sdnc.html">SDNC</a> and implemented in <code>lib/backend/weight_matrices.c</code>.</p>
 <h2 id="automatic-differentiation">Automatic Differentiation</h2>
 <p>The arithmetic opcodes (ADD, SUB, MUL, DIV) and math functions (sin, cos, exp, log, sqrt, pow) detect <code>VAL_DUAL</code> operands and dispatch to dual number arithmetic:</p>
 <ul>
@@ -276,8 +276,8 @@ BUILD_DIR=build scripts/build-wasm-repl.sh</code></pre>
 <li><code>core.list.query</code></li>
 <li><code>core.list.transform</code></li>
 </ul>
-<p>They use the normal VM module compiler, including import aliases, exports, privacy, and per-compilation cache tracking. Product WASM has no filesystem or general source loader. A module outside this five-module set fails compilation before the program runs; it is not treated as a successful no-op. The generated header records source hashes and can be checked with <code>python3 scripts/generate_wasm_embedded_modules.py --output build/generated/vm_embedded_modules.h --check</code>.</p>
-<p>The WASM execute-and-diff lane admits fixtures from <code>tests/vm_parity/corpus/</code> by default. A fixture that requires a host file, descriptor, or another unavailable host capability must have an explicit <code>EXCLUDED</code> row in <code>tests/wasm_diff/EXCLUSIONS.tsv</code> with its individual reason. The row emits an <code>EXCLUDED</code> trace event; it is not a blanket corpus skip. Stdlib-only fixtures remain in the supported corpus and must match desktop.</p>
+<p>They use the normal VM module compiler, including import aliases, exports, privacy, and per-compilation cache tracking. Product WASM has no filesystem or general source loader. A module outside this five-module set fails compilation before the program runs, and it is not treated as a successful no-op. The generated header records source hashes and can be checked with <code>python3 scripts/generate_wasm_embedded_modules.py --output build/generated/vm_embedded_modules.h --check</code>.</p>
+<p>The WASM execute-and-diff lane admits fixtures from <code>tests/vm_parity/corpus/</code> by default. A fixture that requires a host file, descriptor, or another unavailable host capability must have an explicit <code>EXCLUDED</code> row in <code>tests/wasm_diff/EXCLUSIONS.tsv</code> with its individual reason. The row emits an <code>EXCLUDED</code> trace event. It is not a blanket corpus skip. Stdlib-only fixtures remain in the supported corpus and must match desktop.</p>
 <h2 id="vm-parity-manifest">VM Parity Manifest</h2>
 <p>Native-vs-VM coverage is tracked construct by construct in the VM parity manifest. As of v1.4.0-connection the manifest has 1,007 rows: <strong>1,007 <code>vm-supported</code>, 0 <code>native-only-justified</code>, and 0 <code>gap</code></strong> (zero-waiver parity, with 512/512 differential checks passing). The manifest enforces that any construct outside the supported set fails loudly rather than silently diverging.</p>
 <h2 id="eskb-binary-format">ESKB Binary Format</h2>

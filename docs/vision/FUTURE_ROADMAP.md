@@ -19,7 +19,7 @@ Eshkol v1.0-foundation delivers a production-ready compiler that tightly integra
 ### Completed Achievements
 
 **Core Compiler:**
-- LLVM-based modular backend (21 specialized codegen modules)
+- LLVM-based modular backend (21 specialised codegen modules)
 - Recursive descent parser with HoTT type expressions
 - Bidirectional type checker with gradual typing
 - Ownership and escape analysis
@@ -53,7 +53,7 @@ Eshkol v1.0-foundation delivers a production-ready compiler that tightly integra
 - 60+ list operations (map, filter, fold, etc.)
 - 30+ string utilities
 - Functional programming (compose, curry, flip)
-- JSON parsing and serialization
+- JSON parsing and serialisation
 - CSV processing
 - Base64 encoding/decoding
 - Math library (linear algebra: det, inv, solve; numerical integration; root finding; statistics)
@@ -98,7 +98,7 @@ Eshkol v1.0-foundation delivers a production-ready compiler that tightly integra
 | **v2.0-starlight** | **Q4 2028** | **Research** | **Quantum computing, formal verification (Lean-certified validated-AD Taylor models), fully verified compilation chain** |
 
 > **Note:** items previously slotted under "v1.3" in this vision view — effect/refinement
-> types, PGO + whole-program optimization, distributed training, automatic C-header
+> types, PGO + whole-program optimisation, distributed training, automatic C-header
 > bindings — were never part of what v1.3.0-evolve actually shipped. Effect/refinement
 > types now track to **v1.9-types**; PGO and whole-program opt are ongoing backend work;
 > C-header binding generation is a stdlib/tooling item. The canonical
@@ -108,7 +108,7 @@ Eshkol v1.0-foundation delivers a production-ready compiler that tightly integra
 
 **Status:** **COMPLETE (Production Release)**
 
-Building on the v1.0 foundation, this release focuses on **computational acceleration** through XLA integration, automatic vectorization, and multi-core parallelism.
+Building on the v1.0 foundation, this release focuses on **computational acceleration** through XLA integration, automatic vectorisation, and multi-core parallelism.
 
 ### XLA Backend Integration
 
@@ -121,14 +121,14 @@ Building on the v1.0 foundation, this release focuses on **computational acceler
 **Benefits:**
 - 10-100x speedup for tensor-heavy workloads
 - Unified code path for CPU and GPU
-- Automatic optimization of computation graphs
+- Automatic optimisation of computation graphs
 
 ### SIMD Vectorization
 
-**Automatic Parallelization:**
+**Automatic Parallelisation:**
 - SSE/AVX/NEON instruction generation
-- Loop vectorization for tensor operations
-- Memory alignment optimization
+- Loop vectorisation for tensor operations
+- Memory alignment optimisation
 - Platform-specific tuning (x86_64, ARM64)
 
 **Target Operations:**
@@ -161,7 +161,7 @@ Building on the v1.0 foundation, this release focuses on **computational acceler
 - Complex numbers with autodiff support
 - Arbitrary precision arithmetic
 - Differential equation solvers (ODE, PDE)
-- Optimization algorithms (L-BFGS, conjugate gradient)
+- Optimisation algorithms (L-BFGS, conjugate gradient)
 
 **Signal Processing:**
 - FFT/IFFT operations
@@ -190,10 +190,10 @@ The release combined a production-grade numeric tower with the GPU dispatch infr
 
 ### GPU acceleration (shipped)
 
-- **Metal backend (macOS, Apple Silicon)** — full SF64 / DF64 / F32 / FP24 / FP53 precision tiers with software-float64 emulation when the GPU lacks native fp64.
-- **CUDA backend (Linux + Windows with NVIDIA)** — cuBLAS dispatch, dynamic feature detection.
-- **XLA backend (StableHLO via MLIR; LLVM-direct fallback)** — cost-model dispatch on tensor size.
-- **Cost-model dispatcher** — SIMD → cBLAS → GPU based on element count and runtime-calibrated FLOPS estimates.
+- **Metal backend (macOS, Apple Silicon)**: full SF64 / DF64 / F32 / FP24 / FP53 precision tiers with software-float64 emulation when the GPU lacks native fp64.
+- **CUDA backend (Linux + Windows with NVIDIA)**: cuBLAS dispatch, dynamic feature detection.
+- **XLA backend (StableHLO via MLIR; LLVM-direct fallback)**: cost-model dispatch on tensor size.
+- **Cost-model dispatcher**: SIMD → cBLAS → GPU based on element count and runtime-calibrated FLOPS estimates.
 
 ### Agent FFI (shipped)
 
@@ -219,10 +219,10 @@ The release combined a production-grade numeric tower with the GPU dispatch infr
 
 ### Items considered for v1.2 but deferred to v1.3+
 
-- **Vulkan compute shaders** — Metal + CUDA cover the v1.2 platform matrix; Vulkan deferred.
-- **Multi-node distributed training (MPI / gRPC / NCCL)** — out of scope; deferred to v1.3.
-- **ONNX / Core ML / TF Lite export** — Eshkol's native `.eshkol-model` ships; cross-framework exports deferred.
-- **Multi-GPU dispatch** — single-GPU works; multi-GPU deferred.
+- **Vulkan compute shaders**: Metal + CUDA cover the v1.2 platform matrix; Vulkan deferred.
+- **Multi-node distributed training (MPI / gRPC / NCCL)**: out of scope; deferred to v1.3.
+- **ONNX / Core ML / TF Lite export**: Eshkol's native `.eshkol-model` ships; cross-framework exports deferred.
+- **Multi-GPU dispatch**: single-GPU works; multi-GPU deferred.
 
 ## v1.5-intelligence: Neuro-Symbolic Integration (after v1.4.5-accelerate)
 
@@ -273,7 +273,7 @@ Long-term research directions extending Eshkol's capabilities into emerging comp
 - Hybrid classical-quantum algorithms
 
 **Quantum-Classical Interface:**
-- Automatic optimization across boundary
+- Automatic optimisation across boundary
 - State preparation from classical data
 - Measurement result processing
 
@@ -283,14 +283,14 @@ Long-term research directions extending Eshkol's capabilities into emerging comp
 - Linear types for resource management
 - Refinement types for stronger correctness guarantees
 
-**Whole-Program Optimization:**
-- Cross-module inlining and specialization
+**Whole-Program Optimisation:**
+- Cross-module inlining and specialisation
 - Dead code elimination across boundaries
-- Profile-guided optimization
+- Profile-guided optimisation
 
-**Advanced Optimizations:**
-- Polyhedral optimization for nested loops
-- Automatic parallelization
+**Advanced Optimisations:**
+- Polyhedral optimisation for nested loops
+- Automatic parallelisation
 - Cache-aware transformations
 
 ### Expanded Research Directions
@@ -322,10 +322,10 @@ Beyond the planned features, we are actively researching several areas that may 
 - Dependent type theory
 
 ### Compiler Technology
-- Whole-program optimization techniques
+- Whole-program optimisation techniques
 - Just-in-time compilation strategies
 - Heterogeneous computing compilation
-- Automatic parallelization
+- Automatic parallelisation
 
 ### Memory Management
 - Region-based memory management
@@ -341,13 +341,13 @@ Beyond the planned features, we are actively researching several areas that may 
 
 ### Scientific Computing
 - Domain-specific languages for scientific domains
-- High-performance computing optimizations
+- High-performance computing optimisations
 - Numerical stability and precision
 - Reproducible scientific computing
 
 ## Community Development
 
-The success of Eshkol depends not only on technical excellence but also on building a vibrant and inclusive community. Our plans for community development include:
+The success of Eshkol depends on technical excellence and on building a vibrant and inclusive community. Our plans for community development include:
 
 ### Governance
 - Establishing a transparent governance model
@@ -369,7 +369,7 @@ The success of Eshkol depends not only on technical excellence but also on build
 
 ### Open Source Ecosystem
 - Supporting community-developed packages
-- Recognizing and rewarding contributors
+- Recognising and rewarding contributors
 - Funding critical infrastructure development
 - Ensuring long-term sustainability
 
@@ -385,13 +385,13 @@ We welcome contributions from researchers, engineers, and enthusiasts who share 
 
 ### Research
 - Exploring new language features
-- Investigating performance optimizations
+- Investigating performance optimisations
 - Applying Eshkol to new domains
 - Publishing papers and articles
 
 ### Community
 - Answering questions and providing support
-- Organizing events and meetups
+- Organising events and meetups
 - Mentoring new contributors
 - Spreading the word about Eshkol
 
@@ -450,7 +450,7 @@ We welcome contributions from researchers, engineers, and enthusiasts who share 
 ## Technical Research Directions
 
 **Active Research:**
-- Polyhedral optimization for nested loops
+- Polyhedral optimisation for nested loops
 - Automatic differentiation of recursive algorithms
 - Linear type systems for resource management
 - Effect systems for side effect tracking
@@ -470,4 +470,4 @@ The roadmap positions Eshkol to **dominate** gradient-based computing through:
 - **Medium-term**: the v1.4.5-accelerate device runtime (PJRT/StableHLO, multi-GPU) rivaling PyTorch/JAX on accelerators
 - **Long-term**: v1.5.0-intelligence neuro-symbolic integration and v2.0-starlight quantum computing establishing new paradigms
 
-We invite researchers, engineers, and organizations to join this evolution - whether through code contributions, research collaborations, or production deployments. Eshkol represents the future of computational science where mathematical elegance and uncompromising performance converge.
+We invite researchers, engineers, and organisations to join this evolution - whether through code contributions, research collaborations, or production deployments. Eshkol represents the future of computational science where mathematical elegance and uncompromising performance converge.

@@ -42,7 +42,7 @@ $ eshkol-run program.esk -w -o program.wasm</code></pre>
 (define h1 (web-create-element &quot;h1&quot;))
 (web-set-text-content h1 &quot;Hello from Eshkol!&quot;)
 (web-append-child 0 h1)  ;; 0 = document.body handle</code></pre>
-<p>The eshkol.ai website uses this API to build the entire UI — navigation, code blocks, the REPL, documentation viewer, download tables — all in Eshkol.</p>
+<p>The eshkol.ai website uses this API to build the entire UI, which includes navigation, code blocks, the REPL, documentation viewer, and download tables, all in Eshkol.</p>
 <hr />
 <h2 id="event-handling">Event Handling</h2>
 <!-- doc-example: skip platform-specific: calls the browser DOM imports, which exist only in a WASM build running in a page -->

@@ -1,8 +1,6 @@
 # Tutorial 5: Signal Processing
 
-Eshkol includes a complete signal processing library — FFT, window
-functions, and digital filter design — all integrated with the autodiff
-system so you can differentiate through signal processing chains.
+Eshkol includes a complete signal processing library (FFT, window functions, and digital filter design), all integrated with the autodiff system so you can differentiate through signal processing chains.
 
 ---
 

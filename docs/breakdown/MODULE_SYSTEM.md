@@ -8,13 +8,13 @@
 
 ## 1. Overview
 
-Eshkol's module system is a compile-time, file-based dependency resolution mechanism. Modules are ordinary `.esk` source files that declare exported bindings via `provide` forms and consume other modules via `require` forms. There is no runtime module registry; the compiler resolves, loads, and prepends all transitive dependencies into a single compilation unit before code generation begins.
+Eshkol's module system is a compile-time, file-based dependency resolution mechanism. Modules are ordinary `.esk` source files that declare exported bindings via `provide` forms and consume other modules via `require` forms. There is no runtime module registry. The compiler resolves, loads, and prepends all transitive dependencies into a single compilation unit before code generation begins.
 
 This design has three significant consequences:
 
 1. **No dynamic linking of user modules.** All user code is statically compiled into a single binary unless the `--shared-lib` flag is used.
 2. **Topological ordering is enforced by the compiler.** Sub-modules are always prepended before the requiring module, guaranteeing that all definitions are available at the point of use.
-3. **The standard library (`stdlib.o`) is a special case.** It is pre-compiled to an object file and linked externally; the compiler emits only `extern` declarations for its symbols rather than re-compiling the source.
+3. **The standard library (`stdlib.o`) is a special case.** It is pre-compiled to an object file and linked externally. The compiler emits only `extern` declarations for its symbols rather than re-compiling the source.
 
 ---
 
@@ -73,10 +73,10 @@ The compiler searches for a module file in the following order, stopping at the 
 
 1. The directory of the file doing the `require` (the program's own sources).
 2. The project root — the process's working directory.
-3. Each directory listed in the `ESHKOL_PATH` environment variable (colon-separated on POSIX, semicolon-separated on Windows); `-I DIR` flags are appended to it. This is the explicit override, so it precedes the installed tree.
+3. Each directory listed in the `ESHKOL_PATH` environment variable, colon-separated on POSIX and semicolon-separated on Windows. `-I DIR` flags are appended to that list. This is the explicit override, so it precedes the installed tree.
 4. The installed module tree (`g_lib_dir`).
 
-`g_lib_dir` is determined at startup from the **real** path of the `eshkol-run` executable — symlinks resolved, so a `bin/eshkol-run` symlink into an install keg resolves inside that keg — by taking the first of `<exe>/lib`, `<exe>/../lib`, `<exe>/../share/eshkol/lib`, the working directory's equivalents, then `<prefix>/share/eshkol/lib` for the system prefixes, that actually contains `stdlib.esk`. That identity check is what stops a downstream project's unrelated `lib/` (or a release package's archive-only `lib/`) from being mistaken for the module tree, and the executable-relative roots are what make the compiler relocatable without environment configuration. The same precedence ladder resolves the native artifacts — see [environment variables](../reference/runtime/environment-variables.md#resolution-precedence).
+`g_lib_dir` is determined at startup from the **real** path of the `eshkol-run` executable (symlinks resolved, so a `bin/eshkol-run` symlink into an install keg resolves inside that keg) by taking the first of `<exe>/lib`, `<exe>/../lib`, `<exe>/../share/eshkol/lib`, the working directory's equivalents, then `<prefix>/share/eshkol/lib` for the system prefixes, that actually contains `stdlib.esk`. That identity check is what stops a downstream project's unrelated `lib/` (or a release package's archive-only `lib/`) from being mistaken for the module tree, and the executable-relative roots are what make the compiler relocatable without environment configuration. The same precedence ladder resolves the native artefacts. See [environment variables](../reference/runtime/environment-variables.md#resolution-precedence).
 
 ### 3.3 Example Resolution
 
@@ -106,7 +106,7 @@ The function `load_file_asts` (line 1182) performs the following check before lo
 
 1. Resolve the file path to its canonical form (via `std::filesystem::canonical` or equivalent).
 2. Check whether the canonical path already exists in `imported_files`.
-3. If it does, return immediately — this file has already been loaded or is currently being loaded (the latter case catches true cycles).
+3. If it does, return immediately. This file has already been loaded or is currently being loaded, and the latter case catches true cycles.
 4. If it does not, insert the canonical path into `imported_files`, then parse the file.
 
 Because the canonical path is inserted **before** recursive processing of that file's own `require` forms, any cycle back to this file will find it already in `imported_files` and terminate cleanly.
@@ -117,7 +117,7 @@ Using canonical paths rather than raw string paths prevents false negatives from
 
 ### 4.3 `collect_all_submodules` Must Not Pollute `imported_files`
 
-There is a discovery-only function, `collect_all_submodules` (line 1543), that recursively walks the stdlib source tree to enumerate all sub-modules. Crucially, this function parses source files only to find nested `require` statements — it does **not** call `load_file_asts`, and therefore does **not** insert paths into `imported_files`.
+There is a discovery-only function, `collect_all_submodules` (line 1543), that recursively walks the stdlib source tree to enumerate all sub-modules. This function parses source files only to find nested `require` statements. It does **not** call `load_file_asts`, and therefore does **not** insert paths into `imported_files`.
 
 If it did insert paths, those stdlib modules would appear already-imported when a user program later requires them, causing their definitions to be silently omitted from the compilation unit.
 
@@ -449,9 +449,9 @@ This guarantees that every definition appears in `result` before any use of it, 
 
 ## 12. See Also
 
-- `docs/breakdown/README.md` — Project-wide architecture overview
-- `docs/reference/language/modules.md` — Language-level `require`/`provide` syntax
-- `docs/ESHKOL_V1_ARCHITECTURE.md` — Compiler pipeline overview
-- `lib/backend/llvm_codegen.cpp` — Symbol linkage and code generation
-- `lib/backend/binding_codegen.cpp` — Global variable definition and linkage
-- `exe/eshkol-run.cpp` — Driver: CLI parsing, module loading, compilation orchestration
+- `docs/breakdown/README.md`: Project-wide architecture overview
+- `docs/reference/language/modules.md`: Language-level `require`/`provide` syntax
+- `docs/ESHKOL_V1_ARCHITECTURE.md`: Compiler pipeline overview
+- `lib/backend/llvm_codegen.cpp`: Symbol linkage and code generation
+- `lib/backend/binding_codegen.cpp`: Global variable definition and linkage
+- `exe/eshkol-run.cpp`: Driver (CLI parsing, module loading, compilation orchestration)

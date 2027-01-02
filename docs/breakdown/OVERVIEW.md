@@ -16,13 +16,13 @@
 
 ## Core Philosophy and Design Principles
 
-Eshkol is a **compiled programming language** targeting scientific computing, machine learning, and cognitive architectures. It reconciles three traditionally incompatible goals: Lisp's homoiconicity and functional purity, systems programming's deterministic memory management, and numerical computing's automatic differentiation requirements. The shipped lines build on each other: v1.1-accelerate added GPU acceleration, parallel primitives, a consciousness engine, exact arithmetic, signal processing, first-class continuations, and the ML builtin framework; v1.2-scale added persistence, the stable C FFI, and per-thread arenas; the v1.3-evolve series hardened exactness and the release infrastructure; and the current release, v1.4.0-connection (2026-12-04), adds the systems profile — linear networking with TLS, HTTP/1.1, WebSocket and Server-Sent Events, write-ahead-log atomic persistence, collective parallel operations, subprocess sandboxing, exact-rational tensors, and WebGPU browser VM dispatch — for a surface of 1,702 total language constructs and 1,144 builtins.
+Eshkol is a **compiled programming language** for scientific computing, machine learning, and cognitive architectures. It reconciles three goals that are traditionally incompatible. These are Lisp's homoiconicity and functional purity, systems programming's deterministic memory management, and numerical computing's automatic differentiation requirements. The shipped lines build on each other. v1.1-accelerate added GPU acceleration, parallel primitives, a consciousness engine, exact arithmetic, signal processing, first-class continuations, and the ML builtin framework. v1.2-scale added persistence, the stable C FFI, and per-thread arenas. The v1.3-evolve series hardened exactness and the release infrastructure. v1.4.0-connection (shipped 2026-12-16) added the networked systems profile, linear resources, exact-rational tensors, and WebGPU browser VM dispatch. v1.4.1-connection (2026-12-23, prepared for publication) makes OALR Object Memory ABI v2 the default. It ships the packaged Embedding SDK (`Eshkol::ffi`). It adds Executable MIR / zero-LLVM ISO C11 AOT compilation (`ADR-0067`). It embeds offline introspective CLI/REPL docs. This gives a canonical surface of 1,840 declared constructs and 1,144 builtins (`1,097` VM-table builtins).
 
 ### Architectural Constraints
 
 The language design emerged from hard constraints:
 
-**Memory determinism without garbage collection.** Scientific computing and real-time systems cannot tolerate GC pauses. Rather than adopting Rust's ownership system (which conflicts with Lisp's data-as-code philosophy), Eshkol implements OALR — a region-based system where heap objects carry 8-byte headers encoding subtype and lifecycle metadata. All allocations flow through a global arena with 8KB block granularity, providing O(1) amortized allocation with batch deallocation. The consolidation of 8 pointer types into 2 supertype categories (HEAP_PTR, CALLABLE) with subtype headers freed type tag space for the 7 new heap subtypes introduced in v1.1 (substitution, fact, knowledge base, factor graph, workspace, promise, continuation).
+**Memory determinism without garbage collection.** Scientific computing and real-time systems cannot tolerate GC pauses. Rather than adopting Rust's ownership system (which conflicts with Lisp's data-as-code philosophy), Eshkol implements OALR, a region-based system where heap objects carry 32-byte, 16-byte-aligned Object Memory ABI v2 headers encoding subtype, layout descriptors, and lifecycle metadata (default since v1.4.1; legacy 8-byte v1 headers remain selectable via `-DESHKOL_MEMORY_ABI_V2=OFF`). All allocations flow through arena blocks with O(1) amortised allocation and batch deallocation. The consolidation of 8 pointer types into 2 supertype categories (HEAP_PTR, CALLABLE) with subtype headers freed type tag space for the heap subtypes introduced in v1.1 and later releases.
 
 **Automatic differentiation as a first-class language feature.** Most AD systems bolt onto existing languages via operator overloading (C++) or metaprogramming (Python). Eshkol integrates AD into the type system and compiler:
 - **Symbolic mode**: AST rewriting at compile-time using 12 differentiation rules
@@ -31,21 +31,21 @@ The language design emerged from hard constraints:
 
 The `vref` operator is AD-aware: when extracting from tensors during gradient computation, it creates AD nodes; otherwise it's a simple pointer dereference. This context-sensitivity is achieved through runtime type inspection of closure arguments.
 
-**Gradual typing without compromising performance.** The HoTT-inspired type checker performs inference via constraint generation and unification, but type mismatches emit warnings rather than errors. This preserves Scheme's exploratory programming model while enabling aggressive optimization when types are statically known. The 16-byte tagged values store an 8-bit type field; when the type is known at compile time, the compiler generates untagged LLVM IR, eliminating tagging overhead entirely.
+**Gradual typing without compromising performance.** The HoTT-inspired type checker performs inference via constraint generation and unification, but type mismatches emit warnings rather than errors. This preserves Scheme's exploratory programming model while enabling aggressive optimisation when types are statically known. The 16-byte tagged values store an 8-bit type field. When the type is known at compile time, the compiler generates untagged LLVM IR, eliminating tagging overhead entirely.
 
-**Cognitive computing as a compiler primitive.** v1.1 introduces a consciousness engine combining three theoretical frameworks — Robinson's unification (1965), Friston's Free Energy Principle (2010), and Baars' Global Workspace Theory (1988) — as 22 compiler-level builtins. This enables agent-based reasoning systems where logic programming, probabilistic inference, and attention-based module competition are first-class language operations, not library add-ons.
+**Cognitive computing as a compiler primitive.** v1.1 introduces a consciousness engine combining Robinson's unification (1965), Friston's Free Energy Principle (2010), and Baars' Global Workspace Theory (1988) as 22 compiler-level builtins. This enables agent-based reasoning systems where logic programming, probabilistic inference, and attention-based module competition are first-class language operations, not library add-ons.
 
 ### Design Principles
 
-1. **Homoiconicity as a compiler optimization target** — Lambda S-expressions are preserved in 40-byte closure structures, enabling runtime introspection and compilation. The lambda registry maps function pointers to their source representations. With `eval` support, programs can construct, transform, and execute code at runtime.
+1. **Homoiconicity as a compiler optimisation target**: Lambda S-expressions are preserved in 40-byte closure structures. These structures enable runtime introspection and compilation. The lambda registry maps function pointers to their source representations. With `eval` support, programs can construct, transform, and execute code at runtime.
 
-2. **Tagged values as the universal representation** — Every value is a 16-byte `{type:u8, flags:u8, reserved:u16, padding:u32, data:u64}` structure. Immediate values (integers, floats, booleans) store data inline; pointers store 64-bit addresses to objects with prepended headers. This uniformity simplifies the compiler but requires careful attention to alignment and cache behavior.
+2. **Tagged values as the universal representation**: Every value is a 16-byte `{type:u8, flags:u8, reserved:u16, padding:u32, data:u64}` structure. Immediate values such as integers, floats, and booleans store data inline. Pointers store 64-bit addresses to objects with prepended headers. This uniformity simplifies the compiler but requires careful attention to alignment and cache behaviour.
 
-3. **Type consolidation via object headers** — The pointer consolidation eliminates specific pointer types (CONS_PTR, STRING_PTR, etc.) in favor of polymorphic HEAP_PTR and CALLABLE types. The 8-byte header at offset -8 from the data pointer stores the specific subtype (25 declared heap-subtype slots through slot 25 as of v1.4.0; slot 14 remains reserved for RULE). This trades one pointer dereference for extensible type space.
+3. **Type consolidation via object headers**: The consolidation removes specific pointer types (CONS_PTR, STRING_PTR, etc.) in favour of polymorphic HEAP_PTR and CALLABLE types. The 8-byte header at offset -8 from the data pointer stores the specific subtype. There are 25 declared heap-subtype slots through slot 25 as of v1.4.0. Slot 14 remains reserved for RULE. This trades one pointer dereference for extensible type space.
 
-4. **Modular code generation through callbacks** — The LLVM backend delegates to roughly thirty specialized modules via `std::function` callbacks. This inverts the typical dependency graph (modules call into main codegen rather than vice versa), enabling parallel development and incremental testing.
+4. **Modular code generation through callbacks**: The LLVM backend delegates to roughly thirty specialised modules via `std::function` callbacks. This inverts the typical dependency graph, where modules call into main codegen rather than vice versa, and enables parallel development and incremental testing.
 
-5. **Compilation to LLVM IR, not C** — The implementation targets LLVM IR directly, providing access to LLVM's optimization infrastructure (function inlining, loop vectorization, dead code elimination) and its comprehensive backend support for x86-64, ARM64, WebAssembly, and other architectures.
+5. **Compilation to LLVM IR, not C**: The implementation targets LLVM IR directly. This lets it use LLVM's optimisation infrastructure, such as function inlining, loop vectorisation, and dead code elimination. LLVM also gives it backend support for x86-64, ARM64, WebAssembly, and other architectures.
 
 ---
 
@@ -57,7 +57,7 @@ The compiler executes a 5-phase pipeline:
 
 **Phase 1: Macro Expansion** (1,820 lines in [macro_expander.cpp](../../lib/frontend/macro_expander.cpp))
 
-Hygienic macro expansion via `syntax-rules` pattern matching. The system supports ellipsis (`...`) for repetition, nested patterns, and scope-safe renaming. Several R7RS derived forms — `case-lambda`, `parameterize`, `cond-expand`, `define-record-type` — are transformed during this phase or the subsequent parse phase.
+Hygienic macro expansion via `syntax-rules` pattern matching. The system supports ellipsis (`...`) for repetition, nested patterns, and scope-safe renaming. Several R7RS derived forms (such as `case-lambda`, `parameterize`, `cond-expand`, `define-record-type`) are transformed during this phase or the subsequent parse phase.
 
 ```scheme
 ;; Input: (when (> x 0) (display x))
@@ -90,9 +90,9 @@ Hindley-Milner-style inference with universe hierarchy extensions. The algorithm
 
 Unlike traditional type checkers, Eshkol's is **non-blocking**: type errors don't prevent compilation. This enables rapid prototyping but requires runtime type guards for safety (via tagged values).
 
-**Phase 4: LLVM IR Generation** (49,006 lines in [llvm_codegen.cpp](../../lib/backend/llvm_codegen.cpp) plus 38 further `*_codegen.cpp` modules under `lib/`; `inc/` holds 62,683 lines of indexed headers alongside the backend and core libraries)
+**Phase 4: LLVM IR & Executable MIR Generation** (1,096 lines in [llvm_codegen.cpp](../../lib/backend/llvm_codegen.cpp) coordinating 61 `*codegen*.cpp` modules totalling 114,699 lines, alongside zero-LLVM `Eshkol-Core` HIR in `lib/hir/` (42,792 lines) and Executable MIR in `lib/mir/` (4,888 lines); `inc/` holds 75,279 lines of indexed headers)
 
-Translates ASTs to LLVM IR. The modular architecture distributes code generation across specialized modules:
+Translates ASTs to LLVM IR. The modular architecture distributes code generation across specialised modules:
 
 | Module | Lines | Responsibility |
 |:---|---:|:---|
@@ -129,14 +129,14 @@ Key code generation challenges:
 - **AD mode switching**: Generate different IR paths depending on whether AD is active
 - **PHI node avoidance**: Loops calling `codegenClosureCall` use alloca+store/load instead of PHI nodes (closure calls create 15+ basic blocks, breaking PHI semantics)
 
-**Phase 5: LLVM Optimization + Native Codegen**
+**Phase 5: LLVM Optimisation + Native Codegen**
 
-Eshkol applies LLVM's standard optimization pipeline:
+Eshkol applies LLVM's standard optimisation pipeline:
 - Instruction combining and reassociation
 - LICM (Loop-Invariant Code Motion)
 - GVN (Global Value Numbering)
 - Function inlining (threshold: 275 instructions)
-- Loop unrolling and auto-vectorization
+- Loop unrolling and auto-vectorisation
 - Target-specific code generation (x86-64, ARM64, WebAssembly)
 
 ### Runtime Architecture
@@ -162,7 +162,7 @@ struct {
 
 **Closure Environment Encoding** (40-byte closure structures):
 
-Closures capture variables by storing **pointers** (not values) to the captured bindings, enabling mutable captures:
+Closures capture variables by storing **pointers** (not values) to the captured bindings, which allows for mutable captures:
 
 ```scheme
 (let ((counter 0))
@@ -177,7 +177,7 @@ Three C runtime libraries implementing unification with substitutions, factor gr
 
 **Computational Tape (for reverse-mode AD)**:
 
-A dynamic array of AD nodes allocated during forward pass, topologically sorted for backward pass. The tape stack depth of 32 enables computing derivatives-of-derivatives for meta-learning and Hessian calculations.
+A dynamic array of AD nodes is allocated during the forward pass and topologically sorted for the backward pass. The tape stack depth of 32 enables computing derivatives-of-derivatives for meta-learning and Hessian calculations.
 
 ---
 
@@ -196,9 +196,9 @@ OALR (Ownership-Aware Lexical Regions) reconciles functional programming's desir
 
 The type system operates on three levels:
 
-**Runtime level:** 16-byte tagged values with an 8-bit type field. Types 0-7 store data directly (int64, double, bool, char, symbol, nil, complex); types 8-9 are consolidated pointers requiring header inspection for subtype. 25 declared heap-subtype slots (through slot 25) and 5 callable subtypes as of v1.4.0; slot 14 remains reserved for RULE.
+**Runtime level:** 16-byte tagged values with an 8-bit type field. Types 0-7 store data directly (int64, double, bool, char, symbol, nil, complex). Types 8-9 are consolidated pointers requiring header inspection for subtype. There are 25 declared heap-subtype slots (through slot 25) and 5 callable subtypes as of v1.4.0. Slot 14 remains reserved for RULE.
 
-**HoTT level:** Type expressions representing primitives, compounds (list, vector, tensor, arrow), polymorphic types (forall quantification), and a universe hierarchy (U_0 for values, U_1 for types, U_2 for type operators). Type checking generates constraints and solves via unification; failure produces warnings, not errors.
+**HoTT level:** Type expressions cover primitives, compounds (list, vector, tensor, arrow), polymorphic types with forall quantification, and a universe hierarchy (U_0 for values, U_1 for types, U_2 for type operators). The type checker generates constraints and solves them through unification. A failure produces warnings rather than errors.
 
 **Dependent level:** Tensor dimensions and array bounds are tracked as compile-time values when statically known. The dependent type checker validates dimension compatibility for tensor operations.
 
@@ -210,7 +210,7 @@ Three modes integrated into the compiler:
 
 **Forward mode** uses dual numbers encoding `x + x'ε` where `ε² = 0`. Efficient for functions R → R^n (one input, many outputs).
 
-**Reverse mode** separates forward pass (compute values) from backward pass (compute gradients). The tape records all operations as AD nodes. Efficient for functions R^n → R (many inputs, one output) — the dominant pattern in machine learning. The 32-level tape stack supports second-order optimization methods (Hessians, natural gradient descent, K-FAC).
+**Reverse mode** separates the forward pass (compute values) from the backward pass (compute gradients). The tape records all operations as AD nodes. It is efficient for functions R^n → R (many inputs, one output), which is the dominant pattern in machine learning. The 32-level tape stack supports second-order optimisation methods (Hessians, natural gradient descent, K-FAC).
 
 ### Closure Implementation
 
@@ -220,7 +220,7 @@ Three modes integrated into the compiler:
 
 **Scheme vectors** (`HEAP_SUBTYPE_VECTOR`): heterogeneous, 16 bytes per element, any type. Operations: `vector`, `vector-ref`, `vector-set!`, `vector-length`, `vector-for-each`, `vector-map`.
 
-**Tensors** (`HEAP_SUBTYPE_TENSOR`): homogeneous doubles stored as int64 bit patterns (8 bytes each). Multidimensional with shape metadata. 30+ operations including `tensor-dot`, `tensor-add`, `tensor-transpose`, `reshape`, `conv2d`, `matmul`. AD-aware: `vref` creates computational graph nodes during gradient computation.
+**Tensors** (`HEAP_SUBTYPE_TENSOR`): homogeneous doubles stored as int64 bit patterns (8 bytes each). These are multidimensional with shape metadata. The system supports 30+ operations including `tensor-dot`, `tensor-add`, `tensor-transpose`, `reshape`, `conv2d`, `matmul`. It is AD-aware. `vref` creates computational graph nodes during gradient computation.
 
 ---
 
@@ -230,7 +230,7 @@ v1.1-accelerate adds eight major feature systems to the v1.0-foundation core:
 
 ### Machine Learning Framework (75+ Builtins)
 
-A complete ML framework implemented as compiler-level builtins. The dispatch entry point is [tensor_codegen.cpp](../../lib/backend/tensor_codegen.cpp) (2,111 lines after the v1.2 split); the per-domain implementations live in thirteen sibling modules (23,487 lines combined across `tensor_*_codegen.cpp` and `tensorcore_codegen.cpp` at 231 lines) with SIMD acceleration and automatic GPU dispatch:
+A complete ML framework implemented as compiler-level builtins. The dispatch entry point is [tensor_codegen.cpp](../../lib/backend/tensor_codegen.cpp) (2,111 lines); per-domain implementations live in thirteen sibling `tensor_*_codegen.cpp` modules (including `tensorcore_codegen.cpp`, 231 lines) with SIMD acceleration and automatic GPU dispatch:
 
 - **Activations** (16): relu, relu6, sigmoid, tanh, gelu, swish, mish, softmax, log-softmax, softplus, softsign, leaky-relu, prelu, elu, selu, celu
 - **Loss functions** (14): mse-loss, mae-loss, cross-entropy-loss, bce-loss, huber-loss, kl-div-loss, hinge-loss, smooth-l1-loss, focal-loss, triplet-loss, contrastive-loss, label-smoothing-loss, cosine-embedding-loss
@@ -241,7 +241,7 @@ A complete ML framework implemented as compiler-level builtins. The dispatch ent
 - **Transformer operations** (8): scaled-dot-attention, multi-head-attention, positional-encoding, rotary-embedding, causal-mask, padding-mask, feed-forward, embedding
 - **Data loading** (6): make-dataloader, dataloader-next, dataloader-reset!, dataloader-length, dataloader-has-next?, train-test-split
 
-All ML builtins integrate with reverse-mode AD — calling `gradient` on any composition of these functions produces exact gradients.
+All ML builtins integrate with reverse-mode AD. Calling `gradient` on any composition of these functions produces exact gradients.
 
 ### Consciousness Engine (22 Builtins)
 
@@ -265,7 +265,7 @@ Adaptive dispatch system with cost model calibration:
 | cBLAS (Apple Accelerate AMX) | 1,100 GFLOPS | 5 us | 17 to ~1B elements |
 | Metal GPU (SF64 software float64) | 200 GFLOPS | 200 us | >1B elements |
 
-**SF64 (Software Float64):** Metal GPUs lack native float64. The exact tier implements binary64 operations on integer words in [metal_softfloat.h](../../lib/backend/gpu/metal_softfloat.h) and [gpu_memory.mm](../../lib/backend/gpu/gpu_memory.mm). The browser WebGPU backend uses the same representation in WGSL; see [GPU acceleration](GPU_ACCELERATION.md).
+**SF64 (Software Float64):** Metal GPUs lack native float64. The exact tier implements binary64 operations on integer words in [metal_softfloat.h](../../lib/backend/gpu/metal_softfloat.h) and [gpu_memory.mm](../../lib/backend/gpu/gpu_memory.mm). The browser WebGPU backend uses the same representation in WGSL as described in [GPU acceleration](GPU_ACCELERATION.md).
 
 **Cost model dispatch** ([blas_backend.cpp](../../lib/backend/blas_backend.cpp)): Automatically selects the optimal backend based on tensor size and compute intensity. Configurable via environment variables (`ESHKOL_GPU_PRECISION`, `ESHKOL_BLAS_PEAK_GFLOPS`, `ESHKOL_GPU_PEAK_GFLOPS`).
 
@@ -273,12 +273,12 @@ Adaptive dispatch system with cost model calibration:
 
 Work-stealing thread pool with parallel higher-order functions:
 
-- `parallel-map` — applies function across vector elements in parallel
-- `parallel-fold` — associative reduction with automatic work distribution
-- `parallel-filter` — parallel predicate-based selection
-- `parallel-for-each` — parallel side-effecting iteration
+- `parallel-map`: applies function across vector elements in parallel
+- `parallel-fold`: associative reduction with automatic work distribution
+- `parallel-filter`: parallel predicate-based selection
+- `parallel-for-each`: parallel side-effecting iteration
 
-Implementation: [parallel_codegen.cpp](../../lib/backend/parallel_codegen.cpp) (1,296 lines), [parallel_llvm_codegen.cpp](../../lib/backend/parallel_llvm_codegen.cpp) (2,324 lines), [thread_pool.cpp](../../lib/backend/thread_pool.cpp) (1,602 lines). Worker functions use `LinkOnceODRLinkage` for safe parallel compilation.
+Implementation: [parallel_codegen.cpp](../../lib/backend/parallel_codegen.cpp) (1,305 lines), [parallel_llvm_codegen.cpp](../../lib/backend/parallel_llvm_codegen.cpp) (2,324 lines), [thread_pool.cpp](../../lib/backend/thread_pool.cpp) (1,602 lines). Worker functions use `LinkOnceODRLinkage` for safe parallel compilation.
 
 ### Signal Processing
 
@@ -306,11 +306,11 @@ Exactness tracking via `ESHKOL_VALUE_EXACT_FLAG` in the tagged value flags byte.
 
 ### First-Class Continuations
 
-- `call/cc` / `call-with-current-continuation` — multi-shot re-entrant continuations; escape-only captures keep the zero-overhead setjmp/longjmp path
-- `dynamic-wind` — before/after thunks with proper unwinding on non-local exit
-- `guard`/`raise` — R7RS exception handling with cond-style clauses
-- `with-exception-handler` — low-level exception handler installation
-- `delay`/`force`/`make-promise`/`delay-force` — full R7RS promise system with memoization
+- `call/cc` / `call-with-current-continuation`: multi-shot re-entrant continuations; escape-only captures keep the zero-overhead setjmp/longjmp path
+- `dynamic-wind`: before/after thunks with proper unwinding on non-local exit
+- `guard`/`raise`: R7RS exception handling with cond-style clauses
+- `with-exception-handler`: low-level exception handler installation
+- `delay`/`force`/`make-promise`/`delay-force`: full R7RS promise system with memoisation
 
 ### Web Platform (WASM)
 
@@ -344,21 +344,19 @@ Three R7RS environment constructors: `interaction-environment`, `scheme-report-e
 
 ## v1.2.0-scale Feature Summary
 
-v1.2.0-scale builds on v1.1-accelerate by closing the *deployment* loop —
-trained models persist, Python interop is first-class, and the build
-pipeline produces clean binaries across the full 16-lane CI matrix.
+v1.2.0-scale builds on v1.1-accelerate by closing the *deployment* loop (trained models persist, Python interop is first-class, and the build pipeline produces clean binaries across the full 16-lane CI matrix).
 
 ### Model and Knowledge-Base Persistence
 
-Tensors and knowledge bases serialize to disk as compact ESKB-extended
+Tensors and knowledge bases serialise to disk as compact ESKB-extended
 binary files, round-tripping cleanly across processes and platforms:
 
-- **`(model-save path alist)` / `(model-load path)`** — named tensor
+- **`(model-save path alist)` / `(model-load path)`**: named tensor
   checkpoint format with little-endian header, per-tensor metadata
   (shape, dtype, name), contiguous double data. Inspired by safetensors.
-- **`(tensor-save path tensor)` / `(tensor-load path)`** — single
+- **`(tensor-save path tensor)` / `(tensor-load path)`**: single
   tensor.
-- **`(kb-save path kb)` / `(kb-load path)`** — knowledge base with
+- **`(kb-save path kb)` / `(kb-load path)`**: knowledge base with
   fact and rule serialisation (pointer-safe, superseding v1.1's raw
   HEAP_PTR format that dangled across save/load).
 
@@ -377,12 +375,7 @@ formalises the v1.1 ad-hoc per-task allocation that powered
 
 ### Self-Differentiating Neural Computer Artifact
 
-`artifacts/paper/` ships the reproducibility package for the Tsotchke
-*Self-Differentiating Neural Computer* paper: a 6-layer transformer
-with 2.8M analytically-constructed weights that bit-identically
-simulates an 83-instruction bytecode VM with native reverse-mode AD.
-71/71 test programs agree at every step on every field. See
-[SDNC.md](../SDNC.md).
+`artifacts/paper/` ships the reproducibility package for the Tsotchke *Self-Differentiating Neural Computer* paper. This package contains a 6-layer transformer with 2.8M analytically-constructed weights that bit-identically simulates an 83-instruction bytecode VM with native reverse-mode AD. 71/71 test programs agree at every step on every field. See [SDNC.md](../SDNC.md).
 
 ### v1.2 Toolchain and Stdlib
 
@@ -408,13 +401,9 @@ SQL injection, and unvalidated URLs. See
 
 ---
 
-## v1.4.0-connection Feature Summary
+## v1.4.0-connection & v1.4.1-connection Feature Summary
 
-The current release (2026-12-04) is the *systems profile*:
-it connects Eshkol programs to the network, to persistent storage, and to each
-other. The v1.3-evolve series that preceded it closed the exactness programme
-(exact nested AD, region evacuation contracts, the Ozaki exact GPU tier) and
-hardened the release infrastructure.
+`v1.4.0-connection` (shipped 2026-12-16) delivered the *systems profile* connecting Eshkol programs to the network, persistent storage, and each other, and `v1.4.1-connection` (2026-12-23, prepared for publication) layers OALR ABI v2 default, the packaged Embedding SDK (`Eshkol::ffi`), Executable MIR / zero-LLVM C11 AOT (`ADR-0067`), `Eshkol-Core` HIR (`ADR-0066`), and offline introspective CLI/REPL documentation on top. The v1.3-evolve series that preceded them closed the exactness programme (exact nested AD, region evacuation contracts, the Ozaki exact GPU tier) and hardened the release infrastructure.
 
 ### Connection and Systems
 
@@ -459,7 +448,7 @@ hardened the release infrastructure.
 
 ### Surface Counts
 
-- **1,702 total language constructs** and **1,144 builtins**
+- **1,840 declared language constructs** and **1,144 builtins** (`1,097` VM-table builtins)
 - **1,007-row VM parity manifest**: 1,007 vm-supported, 0 native-only-justified,
   0 gap
 
@@ -469,11 +458,11 @@ hardened the release infrastructure.
 
 ### Ideal Use Cases
 
-**Numerical optimization and scientific simulation:** The combination of automatic differentiation, efficient tensor operations, and deterministic memory makes Eshkol suitable for iterative algorithms (gradient descent, Newton's method, MCMC sampling) where garbage collection pauses would disrupt convergence.
+**Numerical optimisation and scientific simulation:** The combination of automatic differentiation, efficient tensor operations, and deterministic memory makes Eshkol suitable for iterative algorithms such as gradient descent, Newton's method, and MCMC sampling, where garbage collection pauses would disrupt convergence.
 
-**Neural network training and inference:** 75+ ML builtins with reverse-mode AD provide a complete training framework. Compiler-level integration eliminates Python interpreter overhead. The SIMD → cBLAS → GPU dispatch chain optimizes tensor operations across hardware.
+**Neural network training and inference:** The 75+ ML builtins with reverse-mode AD provide a complete training framework. Integration at the compiler level removes the overhead of the Python interpreter. The SIMD → cBLAS → GPU dispatch chain optimises tensor operations across hardware.
 
-**Cognitive architectures and agent systems:** The consciousness engine's 22 builtins enable logic-based reasoning (unification, knowledge bases), probabilistic inference (factor graphs, belief propagation, free energy minimization), and attention-based module competition (global workspace). These are first-class language operations, not library calls.
+**Cognitive architectures and agent systems:** The 22 builtins of the consciousness engine enable logic-based reasoning (unification, knowledge bases), probabilistic inference (factor graphs, belief propagation, free energy minimisation), and attention-based module competition (global workspace). These constitute first-class language operations rather than library calls.
 
 **Real-time signal processing:** FFT, window functions, and digital filters operate on tensors with zero GC pauses. Combined with parallel primitives for multi-channel processing.
 
@@ -514,7 +503,7 @@ Julia targets numerical computing with JIT compilation and multiple dispatch. Es
 
 **ML framework:** Julia relies on Flux.jl (library-level). Eshkol has 75+ compiler-level ML builtins with SIMD acceleration and automatic GPU dispatch.
 
-**Type system:** Julia's dynamic types with JIT specialization vs. Eshkol's gradual types with AOT compilation. Julia optimizes for interactive performance; Eshkol optimizes for production deployment.
+**Type system:** Julia's dynamic types with JIT specialisation contrast with Eshkol's gradual types with AOT compilation. Julia optimises for interactive performance. Eshkol optimises for production deployment.
 
 **Syntax:** Julia's mathematical notation `A * B` vs. Eshkol's S-expressions `(tensor-dot A B)`. Syntax preference is subjective, but S-expressions enable true homoiconicity and `eval`.
 
@@ -530,7 +519,7 @@ Python with JAX/PyTorch provides automatic differentiation via program transform
 
 **Memory model:** Python's GC can trigger at any time. JAX's device arrays are manually managed but host-side allocations are GC'd. Eshkol provides full control over allocations.
 
-**Composability:** JAX transforms work on pure functions only; side effects break tracing. Eshkol's AD handles mutable state via pointers in closure environments.
+**Composability:** JAX transforms work on pure functions only, which means that side effects break tracing. Eshkol's AD handles mutable state via pointers in closure environments.
 
 **Ecosystem:** Python/JAX/PyTorch has vastly more libraries and community support.
 
@@ -540,11 +529,11 @@ Eshkol is Scheme with different trade-offs:
 
 **R7RS compliance:** Eshkol implements ~95% of R7RS-small (232 of 244 procedures). Full numeric tower, continuations, exceptions, promises, eval, records, bytevectors, and macros.
 
-**Compilation:** Racket compiles to bytecode or uses a JIT. Guile interprets or JITs. Chez Scheme compiles to native code. Eshkol compiles to native via LLVM with access to LLVM's full optimization suite.
+**Compilation:** Racket compiles to bytecode or uses a JIT. Guile interprets or JITs. Chez Scheme compiles to native code. Eshkol compiles to native via LLVM with access to LLVM's full optimisation suite.
 
-**Continuations:** Racket/Chez provide full multi-shot continuations. Eshkol provides them too — stack copying on native, operand-stack snapshotting on the bytecode VM — while keeping escape-only captures on the zero-overhead setjmp/longjmp path, so coroutines, generators and backtracking are supported.
+**Continuations:** Racket/Chez provide full multi-shot continuations. Eshkol provides them too (stack copying on native, operand-stack snapshotting on the bytecode VM) while keeping escape-only captures on the zero-overhead setjmp/longjmp path, so coroutines, generators and backtracking are supported.
 
-**Memory:** Both Racket and Guile use precise garbage collectors. Eshkol uses arenas. For programs with predictable lifetimes (scientific simulations), arenas are faster. For programs with complex object graphs (symbolic algebra), GC may be easier.
+**Memory:** Both Racket and Guile use precise garbage collectors. Eshkol uses arenas. For programs with predictable lifetimes, such as scientific simulations, arenas are faster. For programs with complex object graphs, such as symbolic algebra, GC may be easier.
 
 **Unique to Eshkol:** Three-mode automatic differentiation, 75+ ML builtins, consciousness engine, GPU acceleration, tensor operations, parallel primitives, signal processing, WASM compilation.
 
@@ -564,7 +553,7 @@ Both pursue memory safety without garbage collection:
 
 ## Production Readiness
 
-Eshkol v1.4.0-connection represents a **mature, production-ready implementation** for scientific computing, machine learning, networked systems, and cognitive architecture deployment. The implementation-scale figures below were measured on the v1.2.1-scale tree and have since grown (`lib/backend/` alone is 267,539 lines indexed and `inc/` is 62,683 lines indexed at v1.4.0-connection); the current surface counts 1,702 total language constructs and 1,144 builtins.
+Eshkol v1.4.1-connection represents a **mature, production-ready implementation** for scientific computing, machine learning, networked systems, and cognitive architecture deployment. The implementation-scale figures below were measured on the v1.2.1-scale tree and have since grown. `lib/backend/` alone is 287,845 lines indexed and `inc/` is 75,279 lines indexed. The canonical language surface counts 1,840 declared constructs and 1,144 builtins (`1,097` VM-table builtins).
 
 ### Implementation Scale
 
@@ -585,14 +574,14 @@ Eshkol v1.4.0-connection represents a **mature, production-ready implementation*
 
 ### Test Coverage
 
-- **38 test directories** organized by feature: autodiff, bignum, closures, collections, complex, control_flow, error_handling, features, gpu, integration, io, json, lists, logic, macros, memory, migration, ml, modules, neural, numeric, parallel, parser, rational, repl, signal, stdlib, string, system, tco, types, typesystem, web, xla, benchmark, codegen
+- **38 test directories** organised by feature: autodiff, bignum, closures, collections, complex, control_flow, error_handling, features, gpu, integration, io, json, lists, logic, macros, memory, migration, ml, modules, neural, numeric, parallel, parser, rational, repl, signal, stdlib, string, system, tco, types, typesystem, web, xla, benchmark, codegen
 - **528 self-reported tests** across 37 automated test suites via shell scripts (plus the 87-test v1.2 edge-case gate) at the v1.2.1 measurement; the suite has grown with each release since
 - **~113,400 lines** of test code at the v1.2.1 measurement
 - **v1.4.0-connection formal layer**: 395 top-level machine-checked Lean 4.12.0 theorems across 12 standalone proof files (0 `sorry`, 0 custom axioms), 86 verified examples, and a 1,007-row VM parity manifest (1,007 vm-supported, 0 native-only-justified, 0 gap)
 
 ### Tooling
 
-- **REPL JIT** ([repl_jit.cpp](../../lib/repl/repl_jit.cpp), 5,406 lines): LLVM OrcJIT with stdlib preloading, 237 precompiled functions, 305 globals
+- **REPL JIT** ([repl_jit.cpp](../../lib/repl/repl_jit.cpp), 2,823 lines): LLVM OrcJIT with stdlib preloading, 237 precompiled functions, 305 globals
 - **LSP server** ([eshkol_lsp.cpp](../../tools/lsp/eshkol_lsp.cpp), 1,112 lines): Completions, hover, go-to-definition, diagnostics, formatting
 - **VSCode extension** ([tools/vscode-eshkol/](../../tools/vscode-eshkol/)): Syntax highlighting, LSP integration, build tasks
 - **Package manager** ([eshkol_pkg.cpp](../../tools/pkg/eshkol_pkg.cpp), 941 lines): eshkol-pkg init/build/run/add/clean, TOML manifests, git-based registry
@@ -602,11 +591,11 @@ Eshkol v1.4.0-connection represents a **mature, production-ready implementation*
 
 ### Competitive Technical Advantages
 
-**For gradient-based optimization and machine learning:** Three-mode AD with 32-level nested gradient support. 1,144 builtins including compiler-level ML operations covering the complete training pipeline (init → forward → loss → backward → clip → optimize → schedule). SIMD → cBLAS → GPU automatic dispatch.
+**For gradient-based optimisation and machine learning:** Three-mode AD with arbitrary-depth nested differentiation (`ADR-0027`, `ADR-0057`). 1,144 builtins including compiler-level ML operations covering the complete training pipeline (init → forward → loss → backward → clip → optimize → schedule). SIMD → cBLAS → GPU automatic dispatch.
 
 **For cognitive and agent-based systems:** 22 consciousness engine builtins implementing logic programming, active inference, and global workspace theory. No other compiled language provides these as first-class operations.
 
-**For real-time scientific applications:** Arena allocation provides microsecond-scale latency predictability impossible with garbage collectors. Applications requiring bounded worst-case execution time (robotics control loops, real-time signal processing, edge AI inference) can deploy Eshkol code where Python/Julia/JVM languages fail determinism requirements.
+**For real-time scientific applications:** Arena allocation gives microsecond latency predictability that garbage collectors cannot match. Applications needing bounded worst-case execution time, such as robotics control loops, real-time signal processing, and edge AI inference, can run Eshkol code where Python, Julia, and JVM languages fail determinism requirements.
 
 **For production deployment:** Ahead-of-time compilation to native binaries eliminates Python interpreter overhead (~10-100x for control flow), JIT warmup time, and runtime dependencies.
 
@@ -614,20 +603,20 @@ Eshkol v1.4.0-connection represents a **mature, production-ready implementation*
 
 ## See Also
 
-- [Getting Started](GETTING_STARTED.md) — Installation, first programs
-- [Scheme Compatibility](SCHEME_COMPATIBILITY.md) — R7RS compliance deep dive
-- [Compiler Architecture](COMPILER_ARCHITECTURE.md) — LLVM backend, compilation phases
-- [Type System](TYPE_SYSTEM.md) — Tagged values, HoTT types, gradual typing
-- [Memory Management](MEMORY_MANAGEMENT.md) — OALR system, object headers
-- [Automatic Differentiation](AUTODIFF.md) — Three AD modes, tape architecture
-- [Machine Learning](MACHINE_LEARNING.md) — 75+ ML builtins deep dive
-- [Consciousness Engine](CONSCIOUSNESS_ENGINE.md) — Logic, active inference, global workspace
-- [GPU Acceleration](GPU_ACCELERATION.md) — Metal, SF64, cost model
-- [Parallel Computing](PARALLEL_COMPUTING.md) — Work-stealing, parallel primitives
-- [Signal Processing](SIGNAL_PROCESSING.md) — FFT, filters, windows
-- [Exact Arithmetic](EXACT_ARITHMETIC.md) — Numeric tower, bignum, rational
-- [Continuations](CONTINUATIONS.md) — call/cc, dynamic-wind, guard/raise
-- [Web Platform](WEB_PLATFORM.md) — WASM, DOM API, Canvas
-- [Module System](MODULE_SYSTEM.md) — require/provide, precompiled stdlib
-- [REPL JIT](REPL_JIT.md) — Interactive development
-- [API Reference](../API_REFERENCE.md) — Complete function reference
+- [Getting Started](GETTING_STARTED.md): Installation, first programs
+- [Scheme Compatibility](SCHEME_COMPATIBILITY.md): R7RS compliance deep dive
+- [Compiler Architecture](COMPILER_ARCHITECTURE.md): LLVM backend, compilation phases
+- [Type System](TYPE_SYSTEM.md): Tagged values, HoTT types, gradual typing
+- [Memory Management](MEMORY_MANAGEMENT.md): OALR system, object headers
+- [Automatic Differentiation](AUTODIFF.md): Three AD modes, tape architecture
+- [Machine Learning](MACHINE_LEARNING.md): 75+ ML builtins deep dive
+- [Consciousness Engine](CONSCIOUSNESS_ENGINE.md): Logic, active inference, global workspace
+- [GPU Acceleration](GPU_ACCELERATION.md): Metal, SF64, cost model
+- [Parallel Computing](PARALLEL_COMPUTING.md): Work-stealing, parallel primitives
+- [Signal Processing](SIGNAL_PROCESSING.md): FFT, filters, windows
+- [Exact Arithmetic](EXACT_ARITHMETIC.md): Numeric tower, bignum, rational
+- [Continuations](CONTINUATIONS.md): call/cc, dynamic-wind, guard/raise
+- [Web Platform](WEB_PLATFORM.md): WASM, DOM API, Canvas
+- [Module System](MODULE_SYSTEM.md): require/provide, precompiled stdlib
+- [REPL JIT](REPL_JIT.md): Interactive development
+- [API Reference](../API_REFERENCE.md): Complete function reference

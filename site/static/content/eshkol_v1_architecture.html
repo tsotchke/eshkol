@@ -1,5 +1,5 @@
 <h1 id="eshkol-system-architecture-reference">Eshkol System Architecture Reference</h1>
-<p><strong>Version</strong>: v1.4.0-connection <strong>Release</strong>: v1.4.0-connection (2026-12-04) <strong>Date</strong>: November 2026 <strong>Status</strong>: Production-ready compiler with a networked systems profile, GPU acceleration, consciousness engine, exact arithmetic, and a machine-checked mathematics programme</p>
+<p><strong>Version</strong>: v1.4.1-connection <strong>Release</strong>: v1.4.1-connection (2026-12-23) <strong>Date</strong>: January 2027 <strong>Status</strong>: Production-ready compiler with OALR ABI v2, packaged Embedding SDK, Executable MIR / zero-LLVM ISO C11 AOT, <code>Eshkol-Core</code> zero-LLVM HIR, networked systems profile, GPU acceleration, consciousness engine, exact arithmetic, and a machine-checked mathematics programme</p>
 <blockquote>
 <p><strong>Note</strong>: This document describes the <strong>actual implemented system</strong> based on comprehensive code analysis. Features marked as “planned” or “future” are documented separately in roadmap documents.</p>
 </blockquote>
@@ -57,27 +57,35 @@
 <tbody>
 <tr>
 <td>Total backend (<code>lib/backend/</code>)</td>
-<td>267,539 lines indexed</td>
+<td>287,845 lines indexed (194 files)</td>
 </tr>
 <tr>
 <td>LLVM backend</td>
-<td>39 codegen modules, 120,154 lines</td>
+<td>61 <code>*codegen*.cpp</code> modules, 114,699 lines</td>
+</tr>
+<tr>
+<td>Zero-LLVM <code>Eshkol-Core</code> HIR (<code>lib/hir/</code>)</td>
+<td>42,792 lines across 17 files (<code>inc/eshkol/hir/</code>: 3,566 lines across 15 headers)</td>
+</tr>
+<tr>
+<td>Executable MIR (<code>lib/mir/</code>)</td>
+<td>4,888 lines across 5 files (ISO C11 AOT under <code>-DESHKOL_ENABLE_LLVM=OFF</code> + ESKB VM)</td>
 </tr>
 <tr>
 <td>Bytecode VM</td>
-<td>73 core opcodes, 800 VM-table builtins, ~57,650 lines</td>
+<td>73 core opcodes, 1,097 VM-table builtins (<code>tests/coverage/language_surface.json</code>), ~57,650 lines</td>
 </tr>
 <tr>
-<td>Main codegen</td>
-<td>47,338 lines (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/llvm_codegen.cpp</code></a>)</td>
+<td>Main codegen driver</td>
+<td>1,096 lines (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/llvm_codegen.cpp</code></a>, modularized across 61 codegen units)</td>
 </tr>
 <tr>
 <td>Parser</td>
-<td>11,691 lines (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer"><code>lib/frontend/parser.cpp</code></a>)</td>
+<td>1,435 lines (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer"><code>lib/frontend/parser.cpp</code></a> + extracted <code>parser_*.inc</code> modules)</td>
 </tr>
 <tr>
 <td>Memory manager</td>
-<td>4,259 lines (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/runtime_arena_core.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/runtime_arena_core.cpp</code></a> and its <code>runtime_*</code> siblings)</td>
+<td>2,011 lines (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/runtime_arena_core.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/runtime_arena_core.cpp</code></a> and its <code>runtime_*</code> siblings; OALR ABI v2 32-byte default headers)</td>
 </tr>
 <tr>
 <td>Weight matrix transformer</td>
@@ -85,7 +93,7 @@
 </tr>
 <tr>
 <td>Test suite</td>
-<td>1,020 self-reported tests across 46 suites (0 failures; see <a href="https://github.com/tsotchke/eshkol/blob/master/docs/TEST_COVERAGE.md" target="_blank" rel="noopener noreferrer">TEST_COVERAGE.md</a>)</td>
+<td><!-- release-record:ctest -->CTest <strong>1,936/1,936</strong><!-- /release-record -->, <!-- release-record:vm-parity -->VM parity differential <strong>520/520</strong><!-- /release-record --> (see <a href="https://github.com/tsotchke/eshkol/blob/master/docs/TEST_COVERAGE.md" target="_blank" rel="noopener noreferrer">TEST_COVERAGE.md</a>)</td>
 </tr>
 </tbody>
 </table>
@@ -130,7 +138,7 @@
 <li><strong>Zero-Cost Abstractions</strong>: Type information erased at runtime when possible</li>
 <li><strong>Gradual Typing</strong>: Optional type annotations, dynamic fallback</li>
 <li><strong>Memory Safety</strong>: Arena-based allocation eliminates GC pauses</li>
-<li><strong>Performance</strong>: LLVM optimization passes, native code generation</li>
+<li><strong>Performance</strong>: LLVM optimisation passes, native code generation</li>
 </ol>
 <hr />
 <h2 id="bytecode-vm-architecture">Bytecode VM Architecture</h2>
@@ -181,10 +189,10 @@
 </tr>
 </tbody>
 </table>
-<p>The neighboring modules retain their existing ownership boundaries: builtin trampolines and native dispatch are in <code>vm_native.c</code>, error-object support is in <code>vm_error.c</code>, and coverage hooks plus public ESKB/VM entry points are in <code>eshkol_vm.c</code>. The unity hub includes the extracted modules before <code>vm_run.c</code>, after the native and region-evacuation components they call. Handlers whose threaded and switch paths intentionally differ remain inline in <code>vm_run.c</code>, so this structural change does not alter behavior.</p>
+<p>The neighboring modules retain their existing ownership boundaries: builtin trampolines and native dispatch are in <code>vm_native.c</code>, error-object support is in <code>vm_error.c</code>, and coverage hooks plus public ESKB/VM entry points are in <code>eshkol_vm.c</code>. The unity hub includes the extracted modules before <code>vm_run.c</code>, after the native and region-evacuation components they call. Handlers whose threaded and switch paths intentionally differ remain inline in <code>vm_run.c</code>, so this structural change does not alter behaviour.</p>
 <hr />
 <h2 id="memory-architecture-oalr">Memory Architecture (OALR)</h2>
-<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/runtime_arena_core.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/runtime_arena_core.cpp</code></a> and its <code>runtime_arena_*</code> / <code>runtime_regions</code> / <code>runtime_*_alloc</code> siblings (4,681 lines across 8 source files), against the <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/arena_memory.h" target="_blank" rel="noopener noreferrer"><code>lib/core/arena_memory.h</code></a> interface (1,355 lines)</p>
+<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/runtime_arena_core.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/runtime_arena_core.cpp</code></a> (2,011 lines) and its <code>runtime_arena_*</code> / <code>runtime_regions</code> / <code>runtime_*_alloc</code> siblings, against the <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/arena_memory.h" target="_blank" rel="noopener noreferrer"><code>lib/core/arena_memory.h</code></a> interface (1,388 lines)</p>
 <h3 id="core-principles">Core Principles</h3>
 <p>Eshkol uses <strong>Ownership-Aware Lexical Regions</strong> (OALR) instead of garbage collection:</p>
 <ul>
@@ -200,7 +208,7 @@ arena_t* __global_arena;
 // Default configuration: the global arena&#39;s first block is 64 KB; each
 // further block doubles the previous one, up to 64 MiB per block.
 __global_arena = arena_create_threadsafe(65536);</code></pre>
-<p><strong>Key insight</strong>: Eshkol uses a hybrid arena model — a global arena with scope tracking for the main thread, plus per-thread arenas (1 MB, lazily allocated via <code>thread_local</code>) for parallel workers. This avoids both fragmentation and contention.</p>
+<p><strong>Key insight</strong>: Eshkol uses a hybrid arena model: a global arena with scope tracking for the main thread, plus per-thread arenas (1 MB, lazily allocated via <code>thread_local</code>) for parallel workers. This avoids both fragmentation and contention.</p>
 <h3 id="object-header-system">Object Header System</h3>
 <p><strong>ALL heap objects</strong> have an 8-byte header prepended:</p>
 <pre class="c"><code>typedef struct eshkol_object_header {
@@ -262,7 +270,7 @@ ad_node_t* arena_allocate_ad_node_with_header(arena_t* arena);</code></pre>
 <h2 id="type-system-triple-layer">Type System (Triple-Layer)</h2>
 <p>Eshkol uses <strong>three layers</strong> of type information for different purposes:</p>
 <h3 id="layer-1-runtime-types-tagged-values">Layer 1: Runtime Types (Tagged Values)</h3>
-<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/eshkol.h" target="_blank" rel="noopener noreferrer"><code>inc/eshkol/eshkol.h</code></a> (4,060 lines)</p>
+<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/eshkol.h" target="_blank" rel="noopener noreferrer"><code>inc/eshkol/eshkol.h</code></a> (4,135 lines)</p>
 <pre class="c"><code>typedef struct eshkol_tagged_value {
     uint8_t type;        // eshkol_value_type_t (0-255)
     uint8_t flags;       // Exactness, indirection flags
@@ -301,7 +309,7 @@ ESHKOL_VALUE_CLOSURE_PTR (38)
 // ... (deprecated, use consolidated types in new code)</code></pre>
 <p><strong>Critical</strong>: New code MUST use consolidated types (8-9) with subtypes. Legacy types exist only for the display system.</p>
 <h3 id="layer-2-compile-time-types-hott">Layer 2: Compile-Time Types (HoTT)</h3>
-<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/hott_types.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/hott_types.cpp</code></a> (1,388 lines), <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_checker.cpp</code></a> (7,784 lines)</p>
+<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/hott_types.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/hott_types.cpp</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_checker.cpp</code></a> (3,958 lines)</p>
 <p><strong>Universe Hierarchy</strong>:</p>
 <pre class="scheme"><code>𝒰₂ (Propositions)
   ├── Eq, &lt;, Bounded, Subtype (proof types, erased at runtime)
@@ -328,10 +336,10 @@ ESHKOL_VALUE_CLOSURE_PTR (38)
     uint8_t  level;        // Universe level (0-255)
     uint8_t  flags;        // TYPE_FLAG_EXACT, TYPE_FLAG_LINEAR, etc.
 } TypeId;</code></pre>
-<p><strong>35+ Built-in Types</strong> organized in supertype hierarchies: - Numeric tower: <code>Number</code> → <code>Integer</code>/<code>Real</code> - Collections: <code>List&lt;T&gt;</code>, <code>Vector&lt;T&gt;</code>, <code>Tensor&lt;T,Shape&gt;</code> - Functions: Π-types (dependent function types) - Proofs: <code>Eq</code>, <code>&lt;</code>, <code>Bounded</code> (erased at runtime)</p>
-<p><strong>Current Status</strong>: Type checker produces <strong>warnings only</strong> and does not block compilation (gradual typing), with one deliberate exception: a value carrying <code>TYPE_FLAG_LINEAR</code> (<code>Qubit</code>, <code>Handle</code>, <code>Stream</code>) is enforced. Cloning one is a compile-time error in the default build on both engines and no artifact is written (v1.3.5-evolve, #471).</p>
+<p><strong>35+ Built-in Types</strong> organised in supertype hierarchies: - Numeric tower: <code>Number</code> → <code>Integer</code>/<code>Real</code> - Collections: <code>List&lt;T&gt;</code>, <code>Vector&lt;T&gt;</code>, <code>Tensor&lt;T,Shape&gt;</code> - Functions: Π-types (dependent function types) - Proofs: <code>Eq</code>, <code>&lt;</code>, <code>Bounded</code> (erased at runtime)</p>
+<p><strong>Current Status</strong>: Type checker produces <strong>warnings only</strong> and does not block compilation (gradual typing), with one deliberate exception: a value carrying <code>TYPE_FLAG_LINEAR</code> (<code>Qubit</code>, <code>Handle</code>, <code>Stream</code>) is enforced. Cloning one is a compile-time error in the default build on both engines and no artefact is written (v1.3.5-evolve, #471).</p>
 <h4 id="the-type-relation">The Type Relation</h4>
-<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/types/type_relation.h" target="_blank" rel="noopener noreferrer"><code>inc/eshkol/types/type_relation.h</code></a> (181 lines), <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_relation.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_relation.cpp</code></a> (513 lines) (since v1.3.5; <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0013-gradual-type-relation.md" target="_blank" rel="noopener noreferrer">ADR 0013</a>)</p>
+<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/types/type_relation.h" target="_blank" rel="noopener noreferrer"><code>inc/eshkol/types/type_relation.h</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_relation.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_relation.cpp</code></a> (523 lines) (since v1.3.5; <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0013-gradual-type-relation.md" target="_blank" rel="noopener noreferrer">ADR 0013</a>)</p>
 <p><code>TypeRelation</code> is the sole owner of every judgment that compares, combines or prints types. It is a lightweight view over one <code>TypeEnvironment</code>: it reads and extends the environment’s interned signatures, pairs and sums, fills the environment’s subtype cache, and keys nothing by expression or binding (per-expression facts belong to the semantic identity tables, not to this module). The lattice has <code>Value</code> at the top and <code>Never</code> at the bottom; between them sit the nominal graph, tracked pairs <code>Pair&lt;A, B&gt;</code> (a bare <code>Pair</code> is <code>Pair&lt;Value, Value&gt;</code>), sums <code>(+ A B ...)</code>, and function signatures <code>(-&gt; A... R)</code> below the generic procedure types <code>Function</code> and <code>Closure</code>.</p>
 <table>
 <colgroup>
@@ -387,11 +395,11 @@ ESHKOL_VALUE_CLOSURE_PTR (38)
 </tr>
 </tbody>
 </table>
-<p><code>TypeEnvironment</code> keeps thin facades for its existing callers (<code>isSubtype</code>, <code>leastCommonSupertype</code>, <code>getTypeName</code>, <code>getFunctionTypeName</code>). Each one constructs a <code>TypeRelation</code> and delegates; none contains a rule of its own. The checker calls <code>TypeRelation</code> directly. <code>tests/types/type_relation_test.cpp</code> is the direct contract for the module (arrow variance, dynamic components, disjoint joins and meets, pair covariance, printing, both widening policies), compiled and run by <code>scripts/run_cpp_type_tests.sh</code>.</p>
+<p><code>TypeEnvironment</code> keeps thin facades for existing callers (<code>isSubtype</code>, <code>leastCommonSupertype</code>, <code>getTypeName</code>, <code>getFunctionTypeName</code>). Each constructs a <code>TypeRelation</code> and delegates, with none containing its own rule. The checker calls <code>TypeRelation</code> directly. <code>tests/types/type_relation_test.cpp</code> is the direct contract for the module (arrow variance, dynamic components, disjoint joins and meets, pair covariance, printing, both widening policies), compiled and run by <code>scripts/run_cpp_type_tests.sh</code>.</p>
 <h4 id="checker-data-flow">Checker Data Flow</h4>
 <p>The checker (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_checker.cpp</code></a>) is bidirectional (<code>synthesize</code> and <code>check</code>) and runs as continuation tasks, so its native stack use does not grow with expression nesting. Three properties define how types flow through a program (since v1.3.5):</p>
 <ul>
-<li><strong>Every control form is synthesised.</strong> Each evaluated subexpression of <code>cond</code>, <code>case</code>, <code>match</code>, <code>when</code>, <code>unless</code>, <code>do</code>, <code>guard</code>, <code>and</code>, <code>or</code>, <code>set!</code>, <code>begin</code> and body sequences, quasiquote escapes, <code>dynamic-wind</code>, <code>call/cc</code>, <code>values</code>, <code>call-with-values</code>, <code>let-values</code>, <code>raise</code>, <code>with-region</code>, the ownership forms, tensor literals, computed callees, and the function, point, direction and order operands of the differentiation operators reaches the checker, so an argument error inside any of them produces the same diagnostic as the same call at top level. Each branch body is checked in its own scope; a multi-branch form’s type is the <code>join</code> of its branches plus the value the form yields when no branch runs (<code>#f</code> for <code>cond</code>, <code>case</code>, <code>when</code> and <code>unless</code>).</li>
+<li><strong>Every control form is synthesised.</strong> Each evaluated subexpression of <code>cond</code>, <code>case</code>, <code>match</code>, <code>when</code>, <code>unless</code>, <code>do</code>, <code>guard</code>, <code>and</code>, <code>or</code>, <code>set!</code>, <code>begin</code> and body sequences, quasiquote escapes, <code>dynamic-wind</code>, <code>call/cc</code>, <code>values</code>, <code>call-with-values</code>, <code>let-values</code>, <code>raise</code>, <code>with-region</code>, the ownership forms, tensor literals, computed callees, and the function, point, direction and order operands of the differentiation operators reaches the checker. An argument error inside any of them produces the same diagnostic as the same call at top level. Each branch body is checked in its own scope. A multi-branch form’s type is the <code>join</code> of its branches plus the value the form yields when no branch runs (<code>#f</code> for <code>cond</code>, <code>case</code>, <code>when</code> and <code>unless</code>).</li>
 <li><strong>Recursive slots are typed by fixpoint.</strong> A named-let parameter takes the join of its seed and every argument passed at a call that resolves to that loop’s own binding (<code>LoopFrame</code> records the arguments per parameter). The body is checked in speculative passes: diagnostics are held (<code>emitDiagnostic</code>), and when a pass widens a parameter, <code>rollbackSpeculation</code> undoes the pass’s diagnostics, recorded errors, linearity count and linear-usage counters before the body is checked again. The pass that widens nothing is the real check, and <code>releaseSpeculation</code> prints what it held. Annotated and linear bindings are never widened, and a parameter only moves up its finite supertype chain, so the iteration terminates. The same frame serves the result type of every recursive procedure (named let, function define, <code>letrec</code> lambda), bounded at 8 passes (<code>kMaxRecursionPasses</code>), after which the result is <code>Value</code>. A <code>do</code> variable is the fixpoint join of its init and its step under the <code>AdoptTop</code> policy.</li>
 <li><strong>One relation at every site.</strong> Branch-producing forms use <code>join</code>; return annotations and procedure arguments use consistent subtyping; <code>the</code> uses <code>castable</code>; diagnostics print types through <code>TypeRelation::print</code>.</li>
 </ul>
@@ -416,8 +424,8 @@ DimensionChecker::Result checkMatMulDimensions(
 <p><strong>Usage</strong>: Tensor operations use dependent types to verify dimension compatibility.</p>
 <hr />
 <h2 id="automatic-differentiation">Automatic Differentiation</h2>
-<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/autodiff_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/autodiff_codegen.cpp</code></a> (15,686 lines), with reverse-mode AD dispatch sites inside <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/llvm_codegen.cpp</code></a></p>
-<p>Eshkol provides <strong>three modes</strong> of automatic differentiation, each optimized for different use cases:</p>
+<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/autodiff_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/autodiff_codegen.cpp</code></a> (6,152 lines), with reverse-mode AD dispatch sites inside <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/llvm_codegen.cpp</code></a> and its extracted AD modules</p>
+<p>Eshkol provides <strong>three modes</strong> of automatic differentiation, each optimised for different use cases:</p>
 <h3 id="mode-1-symbolic-differentiation">Mode 1: Symbolic Differentiation</h3>
 <p><strong>Compile-time AST transformation</strong>:</p>
 <pre class="scheme"><code>(diff (* x x) x)  ; Compiles to: (* 2 x)
@@ -550,13 +558,13 @@ CLOSURE_ENV_IS_VARIADIC(packed)        // Test bit 63</code></pre>
 <li><strong>The binding keeps its value.</strong> A binding that is the target of a <code>set!</code> anywhere in its scope, or a top-level name that is defined more than once, gets no alias (<code>bindStaticCallee</code>). The top-level reassignment and redefinition facts come from the compiler’s lexical mutation analysis over the fully expanded unit and are computed before code generation (<code>collectRedefinedTopLevelNames</code>, the memoised reassignment query, and the per-body <code>flat_mutation_targets_</code> summaries in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/llvm_codegen.cpp</code></a>). The analysis uses the existing source binding names and storage locations, and it reads an <code>extern</code> declaration as signature metadata, not as a call expression.</li>
 <li><strong>The alias belongs to the binding the name denotes at the use site.</strong> Each alias records the LLVM storage of the binding that created it (<code>recordStaticCallee</code>), and <code>staticCalleeHiddenByRuntimeBinding</code> accepts an alias only when that storage is the one the name currently denotes. A sibling <code>let</code>, a parameter or a loop variable of the same name therefore hides an older alias.</li>
 </ol>
-<p>A call through a mutable binding evaluates the binding’s current value and dispatches through the closure ABI; an unmodified binding keeps direct-call resolution. <code>inheritStaticCalleeCapture</code> propagates an alias into a nested function only for a capture proven immutable.</p>
+<p>A call through a mutable binding evaluates the binding’s current value and dispatches through the closure ABI. An unmodified binding keeps direct-call resolution. <code>inheritStaticCalleeCapture</code> propagates an alias into a nested function only for a capture proven immutable.</p>
 <h3 id="capture-resolution-for-direct-calls">Capture Resolution for Direct Calls</h3>
 <p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/backend/closure_capture_scope.h" target="_blank" rel="noopener noreferrer"><code>inc/eshkol/backend/closure_capture_scope.h</code></a> (217 lines), <code>AutodiffCodegen::appendDifferentiandCaptures</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/autodiff_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/autodiff_codegen.cpp</code></a> (since v1.3.5)</p>
 <p>A lambda with free variables lowers to an LLVM function that takes one pointer parameter per captured variable, appended after its user parameters. A site that calls such a function directly has to supply those pointers itself, and two rules keep that sound:</p>
 <ol type="1">
-<li><strong>A captured value comes only from the function being emitted</strong> (one of its own arguments or instructions) or from the module (a global, constant or function). <code>valueUsableInFunction</code> is the structural check every capture site applies. A value that belongs to an enclosing function is reached through the current function’s own capture pointer; where no such pointer exists, code generation stops with a diagnostic that names the variable, the owning function, the function being emitted and the source location.</li>
-<li><strong>A callee reached through a name takes its captures from the closure object.</strong> <code>emitClosureCaptureArguments</code> reads them from the closure’s environment under the closure-call ABI — capture parameter <em>i</em> of the procedure body receives the address of capture slot <em>i</em>, for any number of captures — which is what the runtime closure call does. An inline lambda passed to <code>map</code> is compiled once to its closure and takes its capture slots from that closure in the same way when it has at most 64 captures; with more it is called through its closure value. An inline lambda used as a differentiand resolves its captures by name, under rule 1.</li>
+<li><strong>A captured value comes only from the function being emitted</strong> (one of its own arguments or instructions) or from the module (a global, constant or function). <code>valueUsableInFunction</code> is the structural check every capture site applies. A value that belongs to an enclosing function is reached through the current function’s own capture pointer. Where no such pointer exists, code generation stops with a diagnostic that names the variable, the owning function, the function being emitted and the source location.</li>
+<li><strong>A callee reached through a name takes its captures from the closure object.</strong> <code>emitClosureCaptureArguments</code> reads them from the closure’s environment under the closure-call ABI (capture parameter <em>i</em> of the procedure body receives the address of capture slot <em>i</em>, for any number of captures), which is what the runtime closure call does. An inline lambda passed to <code>map</code> is compiled once to its closure and takes its capture slots from that closure in the same way when it has at most 64 captures. With more it is called through its closure value. An inline lambda used as a differentiand resolves its captures by name under rule 1.</li>
 </ol>
 <p><code>appendDifferentiandCaptures</code> is the single resolver for a differentiated closure’s captures. <code>derivative</code>, <code>derivative-n</code>, <code>taylor</code>, every <code>gradient</code> path, <code>jacobian</code>, <code>hessian</code>, and through them <code>divergence</code>, <code>curl</code>, <code>laplacian</code> and <code>directional-derivative</code>, all use it. <code>MapCodegen</code> applies the same two rules for <code>map</code> and multi-list <code>map</code>, and <code>reduce</code> dispatches on the closure value.</p>
 <p>The closure call itself has one shape for every capture count: it passes the user arguments followed by the addresses of the first 64 capture slots. The code address stored in a closure object is the procedure body when the body has at most 64 captures, and otherwise an entry function that receives the address of slot 0 and forwards every slot address to the body, so the arity check and rest-list construction are the same for all procedures.</p>
@@ -568,7 +576,7 @@ CLOSURE_ENV_IS_VARIADIC(packed)        // Test bit 63</code></pre>
 (variadic-fn 1 2 3 4 5)  ; → (1 2 (3 4 5))</code></pre>
 <p><strong>Closure call dispatch</strong> (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>llvm_codegen.cpp</code></a>): - Extracts variadic flag from packed <code>num_captures</code> - Builds rest list from extra arguments - Switches on capture count (0-32) for efficient dispatch</p>
 <h3 id="return-type-categories">Return Type Categories</h3>
-<p><strong>8 categories</strong> for optimization:</p>
+<p><strong>8 categories</strong> for optimisation:</p>
 <pre class="c"><code>CLOSURE_RETURN_UNKNOWN (0)
 CLOSURE_RETURN_SCALAR (1)
 CLOSURE_RETURN_VECTOR (2)
@@ -577,7 +585,7 @@ CLOSURE_RETURN_BOOL (4)
 CLOSURE_RETURN_STRING (5)
 CLOSURE_RETURN_FUNCTION (6)
 CLOSURE_RETURN_VOID (7)</code></pre>
-<p>Enables type-directed optimizations in higher-order functions.</p>
+<p>Enables type-directed optimisations in higher-order functions.</p>
 <hr />
 <h2 id="n-dimensional-tensors">N-Dimensional Tensors</h2>
 <p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/tensor_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/tensor_codegen.cpp</code></a> (2,069-line dispatcher; per-domain ops in 12 <code>tensor_*_codegen.cpp</code> siblings totalling 23,082 lines)</p>
@@ -674,19 +682,19 @@ int64_t wrong = static_cast&lt;int64_t&gt;(value);  // → 3 (loses precision!)<
 <h3 id="source-locations-and-node-identity">Source Locations and Node Identity</h3>
 <p><strong>Implementation</strong>: <code>eshkol_ast_t</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/eshkol.h" target="_blank" rel="noopener noreferrer"><code>inc/eshkol/eshkol.h</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer"><code>lib/frontend/parser.cpp</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/frontend/node_identity.h" target="_blank" rel="noopener noreferrer"><code>inc/eshkol/frontend/node_identity.h</code></a> (since v1.3.5)</p>
 <ul>
-<li><strong>Every AST node is born with a location.</strong> In C++, <code>eshkol_ast_t</code> carries default member initialisers: <code>line</code> and <code>column</code> are copied from a thread-local birth location (<code>eshkol_ast_birth_location</code>), and <code>source_file_id</code> and <code>node_id</code> start at 0. The parser, the macro expander and codegen each open an <code>EshkolAstBirthLocationScope</code> for the form they are processing, so a node synthesised while handling that form (internal-define <code>letrec*</code>, body sequences, named-let and <code>do</code> lowering, record-type expansion, nodes built by hand in codegen) inherits the location of the form it came from. A node’s own stamp overrides its birth location, and outside any scope the location is 0/0, which means “no originating form”. Raw arena storage is constructed through <code>eshkol_ast_construct_array</code>, so it follows the same rule. The initialisers, the scope class and the constructor helper sit inside <code>#ifdef __cplusplus</code>; the struct layout is identical in C and C++ and the type stays trivially copyable.</li>
-<li><strong>The reader keeps line and column per input stream.</strong> The cumulative position lives in <code>std::ios_base</code> storage on the stream (<code>xalloc</code> slots), bound to the reader only for the duration of one call (<code>StreamPositionBinding</code>). A nested read of a required module, which the AOT driver performs while it is still reading the parent, cannot disturb the parent’s position; a fresh stream starts at line 1, and the position dies with the stream.</li>
+<li><strong>Every AST node is born with a location.</strong> In C++, <code>eshkol_ast_t</code> carries default member initialisers. <code>line</code> and <code>column</code> are copied from a thread-local birth location (<code>eshkol_ast_birth_location</code>), while <code>source_file_id</code> and <code>node_id</code> start at 0. The parser, the macro expander and codegen each open an <code>EshkolAstBirthLocationScope</code> for the form they are processing. A node synthesised while handling that form (internal-define <code>letrec*</code>, body sequences, named-let and <code>do</code> lowering, record-type expansion, nodes built by hand in codegen) inherits the location of the form it came from. A node’s own stamp overrides its birth location. Outside any scope the location is 0/0, which means “no originating form”. Raw arena storage is constructed through <code>eshkol_ast_construct_array</code>, so it follows the same rule. The initialisers, the scope class and the constructor helper sit inside <code>#ifdef __cplusplus</code>. The struct layout is identical in C and C++ and the type stays trivially copyable.</li>
+<li><strong>The reader keeps line and column per input stream.</strong> The cumulative position lives in <code>std::ios_base</code> storage on the stream (<code>xalloc</code> slots), bound to the reader only for the duration of one call (<code>StreamPositionBinding</code>). A nested read of a required module, which the AOT driver performs while it is still reading the parent, cannot disturb the parent’s position. A fresh stream starts at line 1, and the position dies with the stream.</li>
 <li><strong>One node-identity key.</strong> The parser’s <code>eshkol_ast_t::node_id</code>, the NodeId allocator (<code>eshkol_node_id_new</code>) and the semantic queries (<code>eshkol_binding_id_for_node</code>, <code>eshkol_typed_expr_info</code>) share the <code>eshkol_node_id_t</code> key type. The AST field is a 32-bit alias of it, which preserves the public field width and layout (<a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0014-release-invariant-contracts.md" target="_blank" rel="noopener noreferrer">ADR 0014</a>). Payload (source spans, binding identity, typed-expression facts) lives in side tables keyed on this value, not in fields on the node.</li>
 </ul>
-<p>Deterministic locations are what make language-coverage records reproducible; <code>language_coverage_determinism_test</code> holds that property (see <a href="/docs#page=testing&amp;language-coverage-instrumentation" data-url="/content/testing.html">TESTING.md</a>).</p>
+<p>Deterministic locations are what make language-coverage records reproducible. <code>language_coverage_determinism_test</code> holds that property (see <a href="/docs#page=testing&amp;language-coverage-instrumentation" data-url="/content/testing.html">TESTING.md</a>).</p>
 <h3 id="driver-analyses-before-codegen">Driver Analyses Before Codegen</h3>
 <p><strong>Implementation</strong>: <code>OwnershipAnalyzer</code> and <code>EscapeAnalyzer</code> in <a href="https://github.com/tsotchke/eshkol/blob/master/exe/eshkol-run.cpp" target="_blank" rel="noopener noreferrer"><code>exe/eshkol-run.cpp</code></a></p>
-<p>Ownership analysis and escape analysis traverse the AST iteratively. Each analyzer keeps an explicit stack of work records (<code>WorkItem</code>): an <code>AST</code> record visits a node, and continuation records (<code>LET_BINDING</code>, <code>EXIT_SCOPE</code>, <code>UNBORROW</code> for ownership; <code>LET_BINDING</code>, <code>EXIT_SCOPE</code>, <code>LET_EXIT</code>, <code>LAMBDA_EXIT</code> for escape) run the step that follows a child’s traversal. The records preserve the traversal order and the scope cleanup of a recursive walk, so diagnostics are unchanged, while native stack use is independent of source nesting. Together with the explicit continuation stacks in the parser, the type checker and codegen, this lets deeply nested source compile ahead of time within the default 8 MiB stack: the <code>parser_stack_compile</code> CTest compiles and runs 16,000 levels of nesting through the JIT and AOT with the stack limit set to 8 MiB, and <code>ownership_nested_diagnostics</code> holds the analyzers’ diagnostics on nested input (since v1.3.5).</p>
+<p>Ownership analysis and escape analysis traverse the AST iteratively. Each analyser keeps an explicit stack of work records (<code>WorkItem</code>): an <code>AST</code> record visits a node, and continuation records (<code>LET_BINDING</code>, <code>EXIT_SCOPE</code>, <code>UNBORROW</code> for ownership; <code>LET_BINDING</code>, <code>EXIT_SCOPE</code>, <code>LET_EXIT</code>, <code>LAMBDA_EXIT</code> for escape) run the step that follows a child’s traversal. The records preserve the traversal order and the scope cleanup of a recursive walk, so diagnostics are unchanged, while native stack use is independent of source nesting. Together with the explicit continuation stacks in the parser, the type checker and codegen, this lets deeply nested source compile ahead of time within the default 8 MiB stack: the <code>parser_stack_compile</code> CTest compiles and runs 16,000 levels of nesting through the JIT and AOT with the stack limit set to 8 MiB, and <code>ownership_nested_diagnostics</code> holds the analysers’ diagnostics on nested input (since v1.3.5).</p>
 <h3 id="ast-ownership">AST ownership</h3>
 <p>Every phase above reads the same AST, so its data lives for the whole compilation:</p>
 <ul>
 <li><strong>Node identity and spans</strong>: <code>NodeId -&gt; SourceSpan</code>, minted by the parser (<a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/frontend/node_identity.h" target="_blank" rel="noopener noreferrer"><code>node_identity.h</code></a>, ADR-0000 Stage 1).</li>
-<li><strong>String payloads</strong>: identifiers, literal text, operation names, rest parameters, type-variable names, and every name that expansion, renaming, the driver, the REPL or codegen synthesizes. These have one owner, a process-rooted chunked arena (<a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/frontend/ast_strings.h" target="_blank" rel="noopener noreferrer"><code>ast_strings.h</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0021-ast-string-owner.md" target="_blank" rel="noopener noreferrer">ADR-0021</a>). Producers allocate from it, and no consumer frees an individual string. <code>eshkol-run</code> releases it when <code>main()</code> returns, and the REPL releases it in its ordered exit.</li>
+<li><strong>String payloads</strong>: identifiers, literal text, operation names, rest parameters, type-variable names, and every name that expansion, renaming, the driver, the REPL or codegen synthesises. These have one owner, a process-rooted chunked arena (<a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/frontend/ast_strings.h" target="_blank" rel="noopener noreferrer"><code>ast_strings.h</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0021-ast-string-owner.md" target="_blank" rel="noopener noreferrer">ADR-0021</a>). Producers allocate from it, and no consumer frees an individual string. <code>eshkol-run</code> releases it when <code>main()</code> returns, and the REPL releases it in its ordered exit.</li>
 <li><strong>Node storage</strong> (<code>eshkol_ast_t</code> arrays) is still reclaimed only when the process exits (epic #182).</li>
 </ul>
 <h3 id="special-forms-70">Special Forms (70+)</h3>
@@ -700,7 +708,7 @@ int64_t wrong = static_cast&lt;int64_t&gt;(value);  // → 3 (loses precision!)<
 <p><strong>Pattern Matching</strong>: Recursive patterns with <code>match</code></p>
 <hr />
 <h2 id="module-system">Module System</h2>
-<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/exe/eshkol-run.cpp" target="_blank" rel="noopener noreferrer"><code>exe/eshkol-run.cpp</code></a> (6,735 lines)</p>
+<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/exe/eshkol-run.cpp" target="_blank" rel="noopener noreferrer"><code>exe/eshkol-run.cpp</code></a> (1,578 lines)</p>
 <h3 id="architecture">Architecture</h3>
 <pre><code>┌─────────────────────────────────────────────────────────────────┐
 │ ModuleDependencyResolver (DFS-based cycle detection)            │
@@ -747,7 +755,7 @@ __test_modules_mod_a__helper</code></pre>
 <p><strong>stdlib.o linking</strong>: - Compiler detects <code>(require stdlib)</code> or <code>(require core.*)</code> - Auto-links pre-compiled stdlib.o if found - Skips recompiling modules present in .o file - External declarations for exported symbols</p>
 <hr />
 <h2 id="repljit-system">REPL/JIT System</h2>
-<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/repl/repl_jit.cpp" target="_blank" rel="noopener noreferrer"><code>lib/repl/repl_jit.cpp</code></a> (5,406 lines), <a href="https://github.com/tsotchke/eshkol/blob/master/exe/eshkol-repl.cpp" target="_blank" rel="noopener noreferrer"><code>exe/eshkol-repl.cpp</code></a> (1,844 lines)</p>
+<p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/repl/repl_jit.cpp" target="_blank" rel="noopener noreferrer"><code>lib/repl/repl_jit.cpp</code></a> (2,823 lines), <a href="https://github.com/tsotchke/eshkol/blob/master/exe/eshkol-repl.cpp" target="_blank" rel="noopener noreferrer"><code>exe/eshkol-repl.cpp</code></a> (1,865 lines)</p>
 <h3 id="architecture-1">Architecture</h3>
 <pre><code>┌─────────────────────────────────────────────────────────────────┐
 │                    Interactive REPL                             │
@@ -878,7 +886,7 @@ eshkol&gt; (cube 3)
 <hr />
 <h2 id="code-organization">Code Organization</h2>
 <h3 id="directory-structure">Directory Structure</h3>
-<p>The indented tree is an illustrative layout snapshot; its per-file size annotations are historical and may not match current sources.</p>
+<p>The indented tree is an illustrative layout snapshot. Its per-file size annotations are historical and may not match current sources.</p>
 <pre><code>eshkol/
 ├── CMakeLists.txt          # Build system (6,484 lines)
 ├── README.md               # Project overview
@@ -1109,7 +1117,7 @@ llvm::Value* arg_value = codegen_ast_callback_(ast, callback_context_);</code></
 <p>Where n = number of operations.</p>
 <h3 id="compilation-speed">Compilation Speed</h3>
 <p><strong>Measured on MacBook Pro M1</strong>: - Simple expression (1 + 2): ~50ms - Moderate function (fibonacci): ~150ms - Complex autodiff (neural net): ~500ms - Full program with stdlib: ~2-5 seconds</p>
-<p><strong>Bottleneck</strong>: LLVM optimization passes (can be reduced with -O0)</p>
+<p><strong>Bottleneck</strong>: LLVM optimisation passes (can be reduced with -O0)</p>
 <hr />
 <h2 id="build-system">Build System</h2>
 <p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/CMakeLists.txt" target="_blank" rel="noopener noreferrer"><code>CMakeLists.txt</code></a></p>
@@ -1247,20 +1255,22 @@ target_link_options(eshkol-static PUBLIC
 <h2 id="references">References</h2>
 <h3 id="primary-source-files-analyzed-in-detail">Primary Source Files (analyzed in detail)</h3>
 <ul>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/eshkol.h" target="_blank" rel="noopener noreferrer"><code>inc/eshkol/eshkol.h</code></a> - Main system header (4,060 lines)</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/llvm_codegen.cpp</code></a> - Core codegen (49,003 lines)</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/runtime_arena_core.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/runtime_arena_core.cpp</code></a> - Arena runtime core (1,975 lines; 4,681 across the same 8 arena, region, and allocation source files)</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer"><code>lib/frontend/parser.cpp</code></a> - S-expr parser (12,995 lines)</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_checker.cpp</code></a> - Type inference (7,784 lines)</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/repl/repl_jit.cpp" target="_blank" rel="noopener noreferrer"><code>lib/repl/repl_jit.cpp</code></a> - JIT compiler (5,406 lines)</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/exe/eshkol-run.cpp" target="_blank" rel="noopener noreferrer"><code>exe/eshkol-run.cpp</code></a> - Compiler executable (6,735 lines)</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_relation.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_relation.cpp</code></a> - Gradual type relation (513 lines)</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/eshkol.h" target="_blank" rel="noopener noreferrer"><code>inc/eshkol/eshkol.h</code></a> - Main system header (4,135 lines)</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/backend/llvm_codegen.cpp" target="_blank" rel="noopener noreferrer"><code>lib/backend/llvm_codegen.cpp</code></a> - Core codegen driver (1,096 lines; 61 <code>*codegen*.cpp</code> modules totalling 114,699 lines)</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/runtime_arena_core.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/runtime_arena_core.cpp</code></a> - Arena runtime core (2,011 lines; OALR ABI v2 32-byte headers default since v1.4.1)</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/frontend/parser.cpp" target="_blank" rel="noopener noreferrer"><code>lib/frontend/parser.cpp</code></a> - S-expr parser driver (1,435 lines + extracted <code>parser_*.inc</code> modules)</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_checker.cpp</code></a> - Type inference (3,958 lines)</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/repl/repl_jit.cpp" target="_blank" rel="noopener noreferrer"><code>lib/repl/repl_jit.cpp</code></a> - JIT compiler (2,823 lines)</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/exe/eshkol-run.cpp" target="_blank" rel="noopener noreferrer"><code>exe/eshkol-run.cpp</code></a> - Compiler executable driver (1,578 lines)</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_relation.cpp" target="_blank" rel="noopener noreferrer"><code>lib/types/type_relation.cpp</code></a> - Gradual type relation (523 lines)</li>
+<li><a href="https://github.com/tsotchke/eshkol/tree/master/lib/hir" target="_blank" rel="noopener noreferrer"><code>lib/hir/</code></a> - Zero-LLVM <code>Eshkol-Core</code> HIR &amp; Open Mathematical Type System (42,792 lines across 17 files)</li>
+<li><a href="https://github.com/tsotchke/eshkol/tree/master/lib/mir" target="_blank" rel="noopener noreferrer"><code>lib/mir/</code></a> - Executable MIR &amp; zero-LLVM ISO C11 AOT / ESKB lowering (4,888 lines)</li>
 </ul>
 <h3 id="forward-looking-design-documents">Forward-looking design documents</h3>
 <ul>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md" target="_blank" rel="noopener noreferrer"><code>future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md</code></a> — neuro-symbolic stack beyond v1.2</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/future/MULTIMEDIA_SYSTEM_ARCHITECTURE.md" target="_blank" rel="noopener noreferrer"><code>future/MULTIMEDIA_SYSTEM_ARCHITECTURE.md</code></a> — multimedia / graphics / audio roadmap</li>
-<li>(Quantum-stochastic and full HoTT integration documents were planned but are not in the public tree; the project memory tracks both as v2.0+ research items.)</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md" target="_blank" rel="noopener noreferrer"><code>future/NEURO_SYMBOLIC_COMPLETE_ARCHITECTURE.md</code></a>: neuro-symbolic stack beyond v1.2</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/future/MULTIMEDIA_SYSTEM_ARCHITECTURE.md" target="_blank" rel="noopener noreferrer"><code>future/MULTIMEDIA_SYSTEM_ARCHITECTURE.md</code></a>: multimedia / graphics / audio roadmap</li>
+<li>(Quantum-stochastic and full HoTT integration documents were planned but are not in the public tree. The project memory tracks both as v2.0+ research items.)</li>
 </ul>
 <h3 id="related-documentation">Related Documentation</h3>
 <ul>
@@ -1318,7 +1328,7 @@ target_link_options(eshkol-static PUBLIC
 </tr>
 </tbody>
 </table>
-<p><strong>ORC JIT integration</strong>: StableHLO programs are compiled at runtime via LLVM ORC, enabling the REPL to execute XLA-accelerated tensor code without ahead-of-time compilation.</p>
+<p><strong>ORC JIT integration</strong>: StableHLO programs are compiled at runtime via LLVM ORC. This allows the REPL to execute XLA-accelerated tensor code without ahead-of-time compilation.</p>
 <hr />
 <h3 id="gpu-acceleration">GPU Acceleration</h3>
 <p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/tree/master/lib/backend/gpu" target="_blank" rel="noopener noreferrer"><code>lib/backend/gpu/</code></a></p>
@@ -1331,7 +1341,7 @@ target_link_options(eshkol-static PUBLIC
 cBLAS (Accelerate/MKL) ← element count ≥ 64, matmul-class operations
 GPU offload            ← element count ≥ 100,000</code></pre>
 <p>Peak GFLOPS parameters calibrated on Apple M1: - <code>blas_peak_gflops = 1100</code> (measured via Apple Accelerate AMX, sustained ~1.2 TFLOPS for matmul up to 15000x15000) - <code>gpu_peak_gflops = 200</code> (SF64 emulation overhead on Metal)</p>
-<p>Dispatch proceeds SIMD → cBLAS → GPU; the GPU path is selected only when the cost model predicts it will outperform the CPU path for the given operation and size.</p>
+<p>Dispatch proceeds SIMD → cBLAS → GPU, and the GPU path is selected only when the cost model predicts it will outperform the CPU path for the given operation and size.</p>
 <hr />
 <h3 id="consciousness-engine">Consciousness Engine</h3>
 <p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/logic.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/logic.cpp</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/inference.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/inference.cpp</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/lib/core/workspace.cpp" target="_blank" rel="noopener noreferrer"><code>lib/core/workspace.cpp</code></a></p>
@@ -1397,7 +1407,7 @@ GPU offload            ← element count ≥ 100,000</code></pre>
 <p>Work-stealing deque architecture for data-parallel operations:</p>
 <ul>
 <li>Hardware-aware thread count (defaults to <code>std::thread::hardware_concurrency()</code>)</li>
-<li>Task granularity control to amortize dispatch overhead</li>
+<li>Task granularity control to amortise dispatch overhead</li>
 <li>Per-thread arena isolation — no cross-thread arena contention</li>
 </ul>
 <p><strong>Primitives</strong>:</p>
@@ -1500,13 +1510,13 @@ GPU offload            ← element count ≥ 100,000</code></pre>
 <p><strong>Implementation</strong>: <a href="https://github.com/tsotchke/eshkol/blob/master/lib/repl/repl_jit.cpp" target="_blank" rel="noopener noreferrer"><code>lib/repl/repl_jit.cpp</code></a>, <a href="https://github.com/tsotchke/eshkol/blob/master/exe/eshkol-repl.cpp" target="_blank" rel="noopener noreferrer"><code>exe/eshkol-repl.cpp</code></a></p>
 <p>v1.1 resolves several production issues in the interactive JIT:</p>
 <p><strong>Stdlib hot-loading</strong>: Pre-compiled <code>stdlib.o</code> is loaded via <code>addObjectFile</code> (no recompilation). Symbol discovery uses <code>.bc</code> metadata extracted at build time, exposing 237 functions and 305 globals to the JIT symbol resolver.</p>
-<p><strong>ABI-correct optimization level</strong>: <code>JITTargetMachineBuilder::setCodeGenOptLevel(CodeGenOptLevel::None)</code> matches the <code>-O0</code> level used to compile <code>stdlib.o</code>. On ARM64, mismatched optimization levels produce different stack layouts for the <code>{i8,i8,i16,i32,i64}</code> tagged value struct, causing the 3rd+ function argument to arrive as zero. This was the root cause of stdlib functions with 3+ arguments returning incorrect results in the REPL.</p>
+<p><strong>ABI-correct optimisation level</strong>: <code>JITTargetMachineBuilder::setCodeGenOptLevel(CodeGenOptLevel::None)</code> matches the <code>-O0</code> level used to compile <code>stdlib.o</code>. On ARM64, mismatched optimisation levels produce different stack layouts for the <code>{i8,i8,i16,i32,i64}</code> tagged value struct, causing the 3rd+ function argument to arrive as zero. This was the root cause of stdlib functions with 3+ arguments returning incorrect results in the REPL.</p>
 <p><strong>Fault recovery</strong>: Signal handlers for <code>SIGSEGV</code>, <code>SIGFPE</code>, and <code>SIGBUS</code> catch runtime faults in JIT-compiled code and return control to the REPL prompt rather than terminating the process.</p>
 <p><strong>Archive linking</strong>: <code>-force_load</code> on macOS and <code>--whole-archive</code> on Linux prevent the linker from dead-stripping archive members (e.g., XLA runtime functions) that are referenced only by JIT-compiled code at runtime. Combined with <code>-export_dynamic</code>, all runtime symbols are visible to the ORC <code>DynamicLibrarySearchGenerator</code>.</p>
 <h3 id="v11-feature-integration">v1.1 Feature Integration</h3>
-<p><strong>Consciousness Engine in the Runtime Layer.</strong> The consciousness engine (logic inference, active inference, and global workspace) integrates into the runtime as a set of 22 builtin functions backed by three C++ modules: <code>logic.h/logic.cpp</code> (unification, substitution, knowledge base), <code>inference.h/inference.cpp</code> (factor graph belief propagation, free energy minimization), and <code>workspace.h/workspace.cpp</code> (module registration, softmax competition). These are not separate subsystems – they use the same arena allocator and tagged value representation as the core runtime, with dedicated heap subtypes (SUBSTITUTION=12, FACT=13, KNOWLEDGE_BASE=15, FACTOR_GRAPH=16, WORKSPACE=17) and a logic variable type tag (ESHKOL_VALUE_LOGIC_VAR=10). The <code>?x</code> syntax for logic variables is parsed as <code>ESHKOL_LOGIC_VAR_OP</code>, remaining compatible with R7RS since <code>?</code> is a valid identifier start character. Workspace stepping (<code>ws-step!</code>) uses <code>codegenClosureCall</code> in LLVM IR to invoke module closures, while C runtime helpers handle tensor wrapping and softmax broadcast.</p>
-<p><strong>GPU Dispatch in the Compilation Pipeline.</strong> GPU acceleration is transparent to the compilation pipeline. The LLVM codegen emits calls to XLA C runtime functions (e.g., <code>eshkol_xla_matmul</code>, <code>eshkol_xla_elementwise</code>) when tensor sizes exceed the XLA threshold (default 100K elements). These runtime functions internally probe GPU availability via <code>eshkol_gpu_should_use()</code> and wrap host pointers into Metal buffers using <code>newBufferWithBytesNoCopy</code> for zero-copy access on Apple Silicon’s unified memory. The cost model in <code>blas_backend.cpp</code> selects between scalar, SIMD (NEON 4x4 micro-kernel / AVX 4x8 micro-kernel), cBLAS (Apple Accelerate AMX at ~1100 GFLOPS), and GPU (Metal sf64 compute shaders at ~200 GFLOPS) based on estimated execution time. GPU dispatch adds 200 microseconds of overhead per operation, so it is reserved for matrices exceeding ~1 billion output elements. The decision is entirely runtime – the compiled binary contains all code paths, and environment variables (<code>ESHKOL_BLAS_PEAK_GFLOPS</code>, <code>ESHKOL_GPU_PEAK_GFLOPS</code>, <code>ESHKOL_GPU_MATMUL_THRESHOLD</code>) allow tuning without recompilation.</p>
-<p><strong>Parallel Execution in the Memory Model.</strong> Eshkol’s arena-based memory model supports parallel execution through per-worker arena allocation and <code>LinkOnceODRLinkage</code> for parallel worker functions to prevent duplicate symbol conflicts at link time. The parallel primitives (<code>parallel-map</code>, <code>parallel-for</code>, etc.) partition work across OS threads, each operating on independent arena segments. Tensor operations that internally parallelize (e.g., GPU compute kernels, cBLAS) are safe because they operate on pre-allocated contiguous buffers – the arena allocator is only invoked to allocate result tensors before the parallel kernel launches. The REPL JIT uses <code>-force_load</code> / <code>--whole-archive</code> on the static library and matches the compilation’s <code>CodeGenOptLevel::None</code> to avoid ABI divergence in struct passing on ARM64, which is critical for correct tagged value transmission across the JIT boundary.</p>
+<p><strong>Consciousness Engine in the Runtime Layer.</strong> The consciousness engine (logic inference, active inference, and global workspace) integrates into the runtime as a set of 22 builtin functions backed by three C++ modules: <code>logic.h/logic.cpp</code> (unification, substitution, knowledge base), <code>inference.h/inference.cpp</code> (factor graph belief propagation, free energy minimisation), and <code>workspace.h/workspace.cpp</code> (module registration, softmax competition). These are not separate subsystems. They use the same arena allocator and tagged value representation as the core runtime, with dedicated heap subtypes (SUBSTITUTION=12, FACT=13, KNOWLEDGE_BASE=15, FACTOR_GRAPH=16, WORKSPACE=17) and a logic variable type tag (ESHKOL_VALUE_LOGIC_VAR=10). The <code>?x</code> syntax for logic variables is parsed as <code>ESHKOL_LOGIC_VAR_OP</code>, remaining compatible with R7RS since <code>?</code> is a valid identifier start character. Workspace stepping (<code>ws-step!</code>) uses <code>codegenClosureCall</code> in LLVM IR to invoke module closures, while C runtime helpers handle tensor wrapping and softmax broadcast.</p>
+<p><strong>GPU Dispatch in the Compilation Pipeline.</strong> GPU acceleration is transparent to the compilation pipeline. The LLVM codegen emits calls to XLA C runtime functions (e.g., <code>eshkol_xla_matmul</code>, <code>eshkol_xla_elementwise</code>) when tensor sizes exceed the XLA threshold (default 100K elements). These runtime functions internally probe GPU availability via <code>eshkol_gpu_should_use()</code> and wrap host pointers into Metal buffers using <code>newBufferWithBytesNoCopy</code> for zero-copy access on Apple Silicon’s unified memory. The cost model in <code>blas_backend.cpp</code> selects between scalar, SIMD (NEON 4x4 micro-kernel / AVX 4x8 micro-kernel), cBLAS (Apple Accelerate AMX at ~1100 GFLOPS), and GPU (Metal sf64 compute shaders at ~200 GFLOPS) based on estimated execution time. GPU dispatch adds 200 microseconds of overhead per operation, so it is reserved for matrices exceeding ~1 billion output elements. The decision is entirely runtime. The compiled binary contains all code paths, and environment variables (<code>ESHKOL_BLAS_PEAK_GFLOPS</code>, <code>ESHKOL_GPU_PEAK_GFLOPS</code>, <code>ESHKOL_GPU_MATMUL_THRESHOLD</code>) allow tuning without recompilation.</p>
+<p><strong>Parallel Execution in the Memory Model.</strong> Eshkol’s arena-based memory model supports parallel execution through per-worker arena allocation and <code>LinkOnceODRLinkage</code> for parallel worker functions to prevent duplicate symbol conflicts at link time. The parallel primitives (<code>parallel-map</code>, <code>parallel-for</code>, etc.) partition work across OS threads, each operating on independent arena segments. Tensor operations that internally parallelise (e.g., GPU compute kernels, cBLAS) are safe because they operate on pre-allocated contiguous buffers. The arena allocator is only invoked to allocate result tensors before the parallel kernel launches. The REPL JIT uses <code>-force_load</code> / <code>--whole-archive</code> on the static library and matches the compilation’s <code>CodeGenOptLevel::None</code> to avoid ABI divergence in struct passing on ARM64, which is critical for correct tagged value transmission across the JIT boundary.</p>
 <p><strong>Exact Arithmetic in the Numeric Tower.</strong> The numeric tower extends from fixnums through bignums, rationals, and complex to tensors, with all transitions handled by the tagged value system’s 16-byte <code>{type:8, flags:8, reserved:16, data:64}</code> representation (the 32 bits between <code>reserved</code> and <code>data</code> are implicit alignment padding, not a field). Bignum operations dispatch through C runtime functions (<code>eshkol_bignum_binary_tagged</code>, <code>eshkol_bignum_compare_tagged</code>) that examine the type tag at index 0 and operate on GMP-backed arbitrary-precision integers stored as heap pointers. R7RS exactness semantics are preserved: mixed exact/inexact operations promote to inexact (e.g., bignum + double returns double), while <code>expt</code> with exact integer arguments and non-negative exponent uses repeated squaring (<code>eshkol_bignum_pow</code>) to return an exact bignum result. The rational type stores numerator/denominator bignums and dispatches through <code>eshkol_rational_compare_tagged_ptr</code> for comparisons. All numeric types are checked in <code>ArithmeticCodegen::compare()</code>, <code>abs()</code>, <code>min/max</code>, and <code>pow()</code> to prevent precision loss from fallthrough to double paths.</p>
 <hr />
 <hr />
@@ -1528,13 +1538,13 @@ GPU offload            ← element count ≥ 100,000</code></pre>
 <p>Three properties matter architecturally:</p>
 <ol type="1">
 <li><strong>One readiness mechanism.</strong> The HTTP server, WebSocket, SSE streaming and socket leases all run on the same portable event loop that shipped in v1.3.4-evolve, so readiness scaling is O(1) in the number of connections rather than a per-connection scan, and there is exactly one place where platform behaviour differs.</li>
-<li><strong>Handles are values with identity.</strong> A socket, TLS session or HTTP server is a tagged runtime handle, and failures surface as structured conditions (<code>network-error?</code>, <code>tls-error?</code>) carrying code, operation and reason — never a bare errno at the language surface.</li>
+<li><strong>Handles are values with identity.</strong> A socket, TLS session or HTTP server is a tagged runtime handle, and failures surface as structured conditions (<code>network-error?</code>, <code>tls-error?</code>) carrying code, operation and reason, not a bare errno at the language surface.</li>
 <li><strong>Resource linearity is a compile-time property.</strong> Under <code>--strict-resources</code> (ADR-0056) the compiler tracks these handles use-exactly-once, with scoped <code>call-with-…</code> forms as the borrow pattern. An unclosed or twice-closed handle is rejected at compile time.</li>
 </ol>
 <h3 id="durability">Durability</h3>
 <p><code>core.memory_store</code> writes through a write-ahead log, and the atomic checkpoint layer (<code>lib/core/model_io_atomic.c</code>) brackets a durable write as begin / write / commit / abort: a commit either lands whole or leaves the previous state intact, and an abort leaves no partial file behind. <code>core.merkle</code> verifies content-addressed records over the same store.</p>
 <h3 id="collectives-and-process-confinement">Collectives and process confinement</h3>
-<p><code>lib/core/collectives.c</code> implements broadcast, all-reduce, all-gather, reduce-scatter and barrier over sockets with rank-ordered reduction, so the same ranks and the same inputs produce the same bits on every run. Subprocess launches are confined — Darwin Seatbelt, Linux seccomp with Landlock — and a platform offering no confinement mechanism refuses the launch rather than running unconfined.</p>
+<p><code>lib/core/collectives.c</code> implements broadcast, all-reduce, all-gather, reduce-scatter and barrier over sockets with rank-ordered reduction, so the same ranks and the same inputs produce the same bits on every run. Subprocess launches are confined: Darwin Seatbelt, Linux seccomp with Landlock. A platform offering no confinement mechanism refuses the launch rather than running unconfined.</p>
 <h3 id="tail-transfer-across-shared-libraries">Tail transfer across shared libraries</h3>
 <p>Shared-library export ordering plus <code>lib/core/runtime_tail_transfer.cpp</code> let a tail call that crosses a <code>--shared-lib</code> boundary transfer control instead of growing the stack, so a mutually recursive pair split across libraries still runs in constant stack space.</p>
 <h3 id="exactness-at-the-boundaries">Exactness at the boundaries</h3>
@@ -1542,6 +1552,6 @@ GPU offload            ← element count ≥ 100,000</code></pre>
 <h3 id="mathematics-programme-and-proof-layer">Mathematics programme and proof layer</h3>
 <p>The mathematics libraries (<code>core.sheaf</code>, <code>core.topos</code>, <code>core.ring</code>, <code>core.category</code>, <code>core.simplicial</code>, <code>core.homological</code>, <code>core.theory</code>, <code>core.manifold</code>, <code>core.curvature</code>, <code>core.exact_linalg</code>, <code>core.blc</code>, <code>core.sblc</code>) sit on the same exact numeric tower and arena allocator as the rest of the runtime: a claim is decided by enumeration and exact linear algebra, never by sampling. Alongside them, <code>verification/</code> carries 395 top-level machine-checked theorems across 12 standalone proof files (287 for the mathematics programme, 108 in <code>EshkolSBLCRelaxation.lean</code>), with 0 <code>sorry</code> and 0 custom axioms, checked in Lean 4.12.0 in CI and replayed independently (ADR-0061, ADR-0063).</p>
 <h3 id="not-in-v140-connection">Not in v1.4.0-connection</h3>
-<p>Consciousness Engine v2 (CE-12) and the Eshkol OS track (K1-K6) remain post-v1.4.0 work. Backend parity remains a documented subset — the VM parity manifest carries 997 rows, of which 322 are <code>gap</code> — never complete parity.</p>
+<p>Consciousness Engine v2 (CE-12) and the Eshkol OS track (K1-K6) remain post-v1.4.0 work. Backend parity remains a documented subset, never complete parity. The VM parity manifest carries 997 rows, of which 322 are <code>gap</code>.</p>
 <hr />
 <p><em>This document reflects the v1.4.0-connection release. All claims are verified against actual source code. For questions or corrections, see <a href="/docs#page=contributing" data-url="/content/contributing.html"><code>CONTRIBUTING.md</code></a>.</em></p>

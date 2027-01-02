@@ -97,8 +97,7 @@ Hello
 Hey!
 ```
 
-The REPL hot-reloads every definition. Functions, variables, lambdas —
-redefine and the change takes effect immediately.
+The REPL hot-reloads every definition. Redefine a function, a variable, or a lambda and the change takes effect immediately.
 
 ---
 

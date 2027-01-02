@@ -52,13 +52,13 @@
 </ul>
 <hr />
 <h2 id="overview">Overview</h2>
-<p>Eshkol features a <strong>triple-layer type system</strong> that unifies runtime efficiency, compile-time safety, and mathematical expressiveness:</p>
+<p>Eshkol features a <strong>four-layer type architecture</strong> that unifies runtime efficiency, compile-time safety, algebraic extensibility, and mathematical expressiveness:</p>
 <ol type="1">
-<li><p><strong>Runtime layer</strong> — 16-byte tagged values with 8-bit type discriminators and 8-byte object headers for heap-allocated data. Every value is self-describing at runtime, enabling polymorphic dispatch without separate type metadata.</p></li>
-<li><p><strong>Compile-time layer</strong> — A Homotopy Type Theory (HoTT)-inspired type system with a universe hierarchy, dependent function types (Pi-types), dependent pair types (Sigma-types), and identity/path types. Type checking is bidirectional (synthesis and checking modes) and gradual (type errors produce warnings, not compilation failures).</p></li>
-<li><p><strong>Dependent layer</strong> — Compile-time value tracking for array dimensions, tensor shapes, and bounds checking. Values known at compile time (CTValues) flow through the type system to enable static verification of matrix multiplication dimensions, tensor reshapes, and index bounds.</p></li>
+<li><p><strong>Runtime layer</strong>: 16-byte tagged values with 8-bit type discriminators and OALR Object Memory ABI v2 32-byte, 16-byte-aligned object headers (default since v1.4.1; legacy 8-byte v1 headers available via <code>-DESHKOL_MEMORY_ABI_V2=OFF</code>) for heap-allocated data. Every value is self-describing at runtime. This lets polymorphic dispatch happen without separate type metadata.</p></li>
+<li><p><strong>Compile-time HoTT layer</strong>: A Homotopy Type Theory (HoTT) type system with a universe hierarchy, dependent function types (Pi-types), dependent pair types (Sigma-types), refinements (<code>ADR-0044</code>), algebraic effects (<code>ADR-0045</code>), structural/session types (<code>ADR-0046</code>), and computing Cubical HoTT identity/path types (<code>ADR-0043</code>). Type checking is bidirectional (synthesis and checking modes) and gradual by default, with fatal static enforcement under <code>--strict-types</code> and <code>--strict-resources</code>.</p></li>
+<li><p><strong>Dependent dimension layer</strong>: Compile-time value tracking for array dimensions, tensor shapes, and bounds checking. Values known at compile time (CTValues) flow through the type system to enable static verification of matrix multiplication dimensions, tensor reshapes, and index bounds.</p></li>
+<li><p><strong>Zero-LLVM <code>Eshkol-Core</code> HIR layer (since v1.4.1)</strong>: exposes Polarized quantitative sequent IR (<code>ADR-0066</code>), cohesive <code>♭</code>, and Danos–Regnier proof-net verification (<code>inc/eshkol/hir/</code>, <code>lib/hir/</code>), laying the compiler-IR foundation for post-v1.4.1 type classes, parent-indexed ring carriers, and cohesive/synthetic differential types.</p></li>
 </ol>
-<p>The three layers interact coherently: the HoTT type system informs codegen optimization (type-directed specialization), while the runtime tagged values provide a safety net for gradual typing (any value can be inspected at runtime). Dependent dimension tracking bridges compile-time guarantees with runtime tensor operations.</p>
 <p><strong>Implementation:</strong></p>
 <table>
 <colgroup>
@@ -79,26 +79,38 @@
 <tr>
 <td>Runtime Types</td>
 <td><a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/eshkol.h" target="_blank" rel="noopener noreferrer">eshkol.h</a></td>
-<td>~550</td>
+<td>4,135</td>
 <td>Type tags, struct definitions, macros</td>
 </tr>
 <tr>
 <td>HoTT Environment</td>
 <td><a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/hott_types.cpp" target="_blank" rel="noopener noreferrer">hott_types.cpp</a></td>
-<td>1,247</td>
+<td>~1,390</td>
 <td>Universe hierarchy, subtyping, type nodes</td>
 </tr>
 <tr>
 <td>Type Checker</td>
 <td><a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer">type_checker.cpp</a></td>
-<td>4,913</td>
+<td>3,958</td>
 <td>Bidirectional checking, constraint solving</td>
+</tr>
+<tr>
+<td>Type Relation</td>
+<td><a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_relation.cpp" target="_blank" rel="noopener noreferrer">type_relation.cpp</a></td>
+<td>523</td>
+<td>Central gradual relation (ADR-0013)</td>
 </tr>
 <tr>
 <td>Dependent Types</td>
 <td><a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/dependent.cpp" target="_blank" rel="noopener noreferrer">dependent.cpp</a></td>
 <td>534</td>
 <td>Compile-time value tracking, dimension checks</td>
+</tr>
+<tr>
+<td>Zero-LLVM HIR Type Classes</td>
+<td><a href="https://github.com/tsotchke/eshkol/tree/master/lib/hir" target="_blank" rel="noopener noreferrer"><code>lib/hir/typeclass*.cpp</code></a></td>
+<td>42,792 (<code>lib/hir/</code> total)</td>
+<td>Kinded classes, instances, solver, generalization, <code>FlowEnv</code></td>
 </tr>
 <tr>
 <td>LLVM Type Gen</td>
@@ -124,7 +136,7 @@
         uint64_t raw_val;    // Raw bit manipulation
     } data;
 } eshkol_tagged_value_t;  // 16 bytes total</code></pre>
-<p><strong>LLVM struct type:</strong> <code>{i8, i8, i16, i32, i64}</code> — the data field is at <strong>index 4</strong> (not 3). This is critical for correct <code>ExtractValue</code> / <code>InsertValue</code> operations in codegen.</p>
+<p><strong>LLVM struct type:</strong> The data field sits at <strong>index 4</strong> (not 3) within <code>{i8, i8, i16, i32, i64}</code>. This placement is critical for correct <code>ExtractValue</code> / <code>InsertValue</code> operations in codegen.</p>
 <p><strong>Memory layout:</strong></p>
 <pre><code>Offset  Size  Field         Description
 ------  ----  -----         -----------
@@ -210,7 +222,7 @@ Total:  16 bytes</code></pre>
 </tbody>
 </table>
 <h3 id="consolidated-pointer-types">Consolidated Pointer Types</h3>
-<p>Types 8-9 are <strong>consolidated pointer types</strong>. The <code>data.ptr_val</code> field points to a heap-allocated object with an 8-byte header prepended at offset -8 from the data pointer. The header’s subtype field distinguishes the specific data structure.</p>
+<p>Types 8-9 are <strong>consolidated pointer types</strong>. The <code>data.ptr_val</code> field points to a heap-allocated object, which has an 8-byte header prepended at offset -8 from the data pointer. The subtype field of this header distinguishes the specific data structure.</p>
 <h4 id="heap_ptr-type-8--data-structures">HEAP_PTR (Type 8) — Data Structures</h4>
 <table>
 <colgroup>
@@ -465,17 +477,17 @@ Total:  16 bytes</code></pre>
 <h3 id="theoretical-foundations">Theoretical Foundations</h3>
 <p>Eshkol’s compile-time type system draws from <strong>Homotopy Type Theory</strong> (HoTT), a foundation of mathematics that unifies type theory with homotopy theory. In HoTT, types are interpreted as spaces, terms as points in those spaces, and equality proofs as paths between points. This foundation provides:</p>
 <ul>
-<li><strong>Universe hierarchy</strong> — a stratified tower of type universes avoiding Russell’s paradox</li>
-<li><strong>Dependent types</strong> — types that depend on values, enabling dimension-indexed tensors</li>
-<li><strong>Path types</strong> — proofs of equality that can be transported along type families</li>
-<li><strong>Proof erasure</strong> — propositions (proofs) carry no runtime cost</li>
+<li><strong>Universe hierarchy</strong>: a stratified tower of type universes avoiding Russell’s paradox</li>
+<li><strong>Dependent types</strong>: types that depend on values, enabling dimension-indexed tensors</li>
+<li><strong>Path types</strong>: proofs of equality that can be transported along type families</li>
+<li><strong>Proof erasure</strong>: propositions (proofs) carry no runtime cost</li>
 </ul>
-<p>Eshkol implements a <strong>practical subset</strong> of HoTT suitable for scientific computing: the universe hierarchy organizes types, dependent function types (Pi-types) model dimension-polymorphic operations, and path types provide a foundation for type equality reasoning. Proofs are erased at compile time — they inform optimization but incur zero runtime overhead.</p>
+<p>Eshkol implements a <strong>practical subset</strong> of HoTT suitable for scientific computing: the universe hierarchy organises types, dependent function types (Pi-types) model dimension-polymorphic operations, and path types provide a foundation for type equality reasoning. Proofs are erased at compile time (they inform optimisation but incur zero runtime overhead).</p>
 <p><strong>Key references:</strong> - The HoTT Book (Univalent Foundations Program, 2013) — formal foundations - Siek &amp; Taha (2006) — gradual typing integration - Pierce (2002) — bidirectional type checking</p>
 <h3 id="universe-hierarchy">Universe Hierarchy</h3>
-<p>Types in Eshkol are organized into a cumulative hierarchy of <strong>universes</strong>:</p>
+<p>Types in Eshkol are organised into a cumulative hierarchy of <strong>universes</strong>:</p>
 <pre><code>U₀ : U₁ : U₂ : ... : Uω</code></pre>
-<p><strong>Cumulativity:</strong> If <code>Γ ⊢ A : Uₙ</code> then <code>Γ ⊢ A : Uₙ₊₁</code>. Every type at level n is also a type at level n+1, ensuring that functions operating on types can accept types from any lower universe.</p>
+<p><strong>Cumulativity:</strong> If <code>Γ ⊢ A : Uₙ</code> then <code>Γ ⊢ A : Uₙ₊₁</code>. Every type at level n is also a type at level n+1. This ensures that functions operating on types can accept types from any lower universe.</p>
 <p><strong>Universe contents:</strong></p>
 <table>
 <colgroup>
@@ -514,7 +526,7 @@ Total:  16 bytes</code></pre>
 </tbody>
 </table>
 <p>Universes U₀–U₂ are realised by the type checker, and <code>(universe n)</code> names the universe at any level <code>n</code> (ADR 0042): <code>(universe n)</code> lives in <code>(universe n+1)</code>, so the hierarchy is predicative. The Uω row records the intended elaboration target for universe-polymorphic operations and is not exercised by the inference engine.</p>
-<p><strong>Checking universes.</strong> A <code>define-type</code> family parameter declared with a universe sort, <code>(a : (universe k))</code>, accepts a type whose universe is at most <code>k</code> (cumulativity). The universe of a type is computed by the formation rules below over the levels the nominal types are registered at. Passing <code>(universe 0)</code> itself where <code>(universe 0)</code> is required is a compile-time error, the predicativity check:</p>
+<p><strong>Checking universes.</strong> A <code>define-type</code> family parameter declared with a universe sort, <code>(a : (universe k))</code>, accepts a type whose universe is at most <code>k</code> due to cumulativity. The formation rules below compute the universe of a type over the levels at which the nominal types are registered. When <code>(universe 0)</code> is passed where <code>(universe 0)</code> is required, the predicativity check triggers a compile-time error:</p>
 <pre class="scheme"><code>(define-type (Box (a : (universe 0))) (list a))
 (define (open-box (b : (Box (universe 0)))) b)
 ;; [ERROR] Type error: ill-formed type: universe inconsistency: argument 1 of Box,
@@ -523,9 +535,9 @@ Total:  16 bytes</code></pre>
 <pre><code>            Γ ⊢ A : Uᵢ
     ────────────────────── (Cumulativity)
          Γ ⊢ A : Uᵢ₊₁</code></pre>
-<p><strong>Implementation:</strong> Each type is represented as a <code>TypeNode</code> with a <code>TypeId</code> containing a universe level. The type environment (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/hott_types.cpp" target="_blank" rel="noopener noreferrer">hott_types.cpp</a>) registers ~35 builtin types across U₀-U₂, with IDs 0-999 reserved for builtins and 1000+ for user-defined types.</p>
+<p><strong>Implementation:</strong> Each type is represented as a <code>TypeNode</code> with a <code>TypeId</code> which contains a universe level. The type environment (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/hott_types.cpp" target="_blank" rel="noopener noreferrer">hott_types.cpp</a>) registers ~35 builtin types across U₀-U₂. IDs 0-999 are reserved for builtins, while 1000+ are for user-defined types.</p>
 <h3 id="dependent-function-types-pi-types">Dependent Function Types (Pi-Types)</h3>
-<p>A <strong>dependent function type</strong> <code>Π(x:A).B(x)</code> represents functions whose return type depends on the input value. When B does not depend on x, this reduces to the ordinary function type <code>A → B</code>.</p>
+<p>A <strong>dependent function type</strong> <code>Π(x:A).B(x)</code> defines functions where the return type depends on the input value. If B does not depend on x, this reduces to the ordinary function type <code>A → B</code>.</p>
 <p><strong>Formation:</strong></p>
 <pre><code>    Γ ⊢ A : Uᵢ      Γ, x:A ⊢ B : Uⱼ
     ─────────────────────────────────── (Π-formation)
@@ -568,7 +580,7 @@ Total:  16 bytes</code></pre>
          Γ ⊢ p : Σ(x:A).B
     ────────────────────────────── (Σ-elim-2)
        Γ ⊢ π₂(p) : B[π₁(p)/x]</code></pre>
-<p><strong>Eshkol implementation:</strong> a Sigma type is a term of the core term language (ADR 0042), written <code>(Sigma ((x : A) ...) B)</code>; its values are pairs. Construction is checked component by component: <code>(cons a b)</code> against <code>Σ(x:A).B</code> checks <code>a</code> against <code>A</code> and <code>b</code> against <code>B[a/x]</code>. The first projection <code>(car p)</code> has type <code>A</code>; the second <code>(cdr p)</code> has type <code>B[(car p)/x]</code> when <code>p</code> is a stable variable.</p>
+<p><strong>Eshkol implementation:</strong> A Sigma type is a term of the core term language (ADR 0042), written <code>(Sigma ((x : A) ...) B)</code>. Its values are pairs. Construction is checked component by component. <code>(cons a b)</code> against <code>Σ(x:A).B</code> checks <code>a</code> against <code>A</code> and <code>b</code> against <code>B[a/x]</code>. The first projection <code>(car p)</code> has type <code>A</code>. The second <code>(cdr p)</code> has type <code>B[(car p)/x]</code> when <code>p</code> is a stable variable.</p>
 <p><strong>Example — existential type (length-indexed vector):</strong></p>
 <pre class="scheme"><code>;; &quot;A vector of some length n, bundled with that length&quot;
 (: sized (Sigma ((n : integer)) (vector real n)))
@@ -592,7 +604,7 @@ Total:  16 bytes</code></pre>
     ────────────────────────────────────────── (transport)
            Γ ⊢ p* : P(a) → P(b)</code></pre>
 <p>Transport allows “moving” a proof of <code>P(a)</code> to a proof of <code>P(b)</code> along the path <code>p</code>.</p>
-<p><strong>Eshkol implementation:</strong> Path types are represented with <code>HOTT_TYPE_PATH</code> kind in the type expression AST. They are used at the U₂ (proposition) level and are <strong>erased at runtime</strong> — they exist only to guide type checking and optimization.</p>
+<p><strong>Eshkol implementation:</strong> Path types are represented with <code>HOTT_TYPE_PATH</code> kind in the type expression AST. They are used at the U₂ (proposition) level and are <strong>erased at runtime</strong> (they exist only to guide type checking and optimisation).</p>
 <p><strong>Example — type-safe vector operations:</strong></p>
 <pre class="scheme"><code>;; The type system tracks that reshape preserves total element count:
 ;; If v has shape (m, n), then reshape(v, (m*n,)) has shape (m*n,)
@@ -656,9 +668,9 @@ nothing                  ; Bottom type (uninhabited)
 (path A a b)             ; Identity/path type: proof that a ≡ b in A
 (universe n)             ; Universe at level n</code></pre>
 <p>A <code>define-type</code> family declares the sort of each parameter that is not an ordinary type argument: <code>(define-type (Matrix (a : (universe 0)) (m : integer) (n : integer)) (vector (vector a n) m))</code>. <code>(Matrix real 2 3)</code> is expanded with its arguments when it is resolved, so it is the type <code>(vector (vector real 3) 2)</code>. A standalone declaration <code>(: name type)</code> is the type the following definition of <code>name</code> is checked against.</p>
-<p><strong>Implementation:</strong> Type expressions are parsed into <code>hott_type_expr_t</code> AST nodes (<a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/eshkol.h" target="_blank" rel="noopener noreferrer">eshkol.h</a>) with kind tags (<code>hott_type_kind_t</code>) for each construct: <code>HOTT_TYPE_ARROW</code>, <code>HOTT_TYPE_LIST</code>, <code>HOTT_TYPE_FORALL</code>, <code>HOTT_TYPE_DEPENDENT</code> (Pi), <code>HOTT_TYPE_SIGMA</code>, <code>HOTT_TYPE_APP</code> (family application), <code>HOTT_TYPE_INDEX_LIT</code> and <code>HOTT_TYPE_INDEX_OP</code> (index terms), <code>HOTT_TYPE_PATH</code>, <code>HOTT_TYPE_UNIVERSE</code>, <code>HOTT_TYPE_SUM</code>, <code>HOTT_TYPE_PRODUCT</code>, etc. An annotation in the dependent language is resolved to a core term by <code>TypeChecker::resolveTerm</code>; every other annotation resolves to the nominal type it always has.</p>
+<p><strong>Implementation:</strong> Type expressions are parsed into <code>hott_type_expr_t</code> AST nodes (<a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/eshkol.h" target="_blank" rel="noopener noreferrer">eshkol.h</a>) with kind tags (<code>hott_type_kind_t</code>) for each construct: <code>HOTT_TYPE_ARROW</code>, <code>HOTT_TYPE_LIST</code>, <code>HOTT_TYPE_FORALL</code>, <code>HOTT_TYPE_DEPENDENT</code> (Pi), <code>HOTT_TYPE_SIGMA</code>, <code>HOTT_TYPE_APP</code> (family application), <code>HOTT_TYPE_INDEX_LIT</code> and <code>HOTT_TYPE_INDEX_OP</code> (index terms), <code>HOTT_TYPE_PATH</code>, <code>HOTT_TYPE_UNIVERSE</code>, <code>HOTT_TYPE_SUM</code>, <code>HOTT_TYPE_PRODUCT</code>, etc. An annotation in the dependent language is resolved to a core term by <code>TypeChecker::resolveTerm</code>. Every other annotation resolves to the nominal type it always has.</p>
 <h3 id="definitional-equality">Definitional Equality</h3>
-<p>Two types are definitionally equal when their normal forms are the same term (<code>TypeEnvironment::areEquivalent</code>, ADR 0042). Normalization unfolds a <code>let</code>-bound index variable to its value, expands <code>define-type</code> families with their arguments, and puts index arithmetic in polynomial normal form over the integers, which decides equality of polynomial index expressions: <code>(vector real (+ n 1))</code> and <code>(vector real (+ 1 n))</code> are one type, and <code>(vector real (+ m n))</code> at <code>m = 2</code>, <code>n = 3</code> is <code>(vector real 5)</code>. Terms are interned with binder names excluded, so alpha-equivalent types are one term.</p>
+<p>Two types are definitionally equal when their normal forms are the same term (<code>TypeEnvironment::areEquivalent</code>, ADR 0042). Normalisation unfolds a <code>let</code>-bound index variable to its value, expands <code>define-type</code> families with their arguments, and puts index arithmetic in polynomial normal form over the integers, which decides equality of polynomial index expressions. <code>(vector real (+ n 1))</code> and <code>(vector real (+ 1 n))</code> are one type, and <code>(vector real (+ m n))</code> at <code>m = 2</code>, <code>n = 3</code> is <code>(vector real 5)</code>. Terms are interned with binder names excluded, so alpha-equivalent types are one term.</p>
 <hr />
 <h2 id="bidirectional-type-checking">Bidirectional Type Checking</h2>
 <p>Eshkol’s type checker operates in two complementary modes, following the bidirectional type checking methodology (Pierce &amp; Turner, 2000):</p>
@@ -689,21 +701,21 @@ nothing                  ; Bottom type (uninhabited)
     ─────────────────────── (Chk-Subsumption)
          Γ ⊢ e ⇐ B</code></pre>
 <p>The subsumption rule uses <strong>consistent subtyping</strong> from gradual typing (see <a href="/docs#page=breakdown_type_system&amp;the-type-relation" data-url="/content/breakdown_type_system.html">The Type Relation</a> below), not strict equality. This allows typed and untyped code to interoperate seamlessly. Arguments, return annotations, branch results and <code>the</code> ascriptions all go through the same judgment, so a type that fits in one position fits in the others.</p>
-<p><strong>How checking runs (ADR 0042).</strong> Checking is synthesis followed by the tail rule: synthesis records the precise type of every node, and each expression whose value becomes the value of the checked expression (each branch of <code>if</code>, <code>cond</code>, <code>case</code>, <code>when</code>, <code>unless</code>, the last expression of a body) is judged against the expected type at its own type. The join of two branches can be <code>Value</code>, which is consistent with anything; judging the branches one by one finds the branch that does not fit and reports it there, with the expected type, the type found and the source span:</p>
+<p><strong>How checking runs (ADR 0042).</strong> Checking is synthesis followed by the tail rule. Synthesis records the precise type of every node. Each expression whose value becomes the value of the checked expression (each branch of <code>if</code>, <code>cond</code>, <code>case</code>, <code>when</code>, <code>unless</code>, the last expression of a body) is judged against the expected type at its own type. The join of two branches can be <code>Value</code>, which is consistent with anything. Judging the branches one by one finds the branch that does not fit and reports it there, with the expected type, the type found and the source span:</p>
 <pre class="scheme"><code>(define (f (b : boolean)) : integer (if b 1 &quot;no&quot;))
 ;; [WARN] Type warning: result of &#39;f&#39;: expected Int64, got String (line 1:45)</code></pre>
-<p>Expected types come from: a call’s parameter types (<code>argument i of 'f'</code>); a parameter’s function type, against which a lambda argument is checked with its parameters at the domains and its body against the codomain (<code>result of the lambda in argument i of 'f'</code>); return annotations (<code>result of 'f'</code>); annotated <code>let</code> bindings (<code>binding 'x'</code>); <code>(: name type)</code> declarations (<code>definition of 'name'</code>); and <code>(the T e)</code>, whose branches are judged by castability. Checking never changes the types written into the AST, which code generation reads: a pass that binds variables at types synthesis did not see leaves the AST untouched and adds only new diagnostics.</p>
+<p>Expected types come from a call’s parameter types (<code>argument i of 'f'</code>), a parameter’s function type against which a lambda argument is checked with its parameters at the domains and its body against the codomain (<code>result of the lambda in argument i of 'f'</code>), return annotations (<code>result of 'f'</code>), annotated <code>let</code> bindings (<code>binding 'x'</code>), <code>(: name type)</code> declarations (<code>definition of 'name'</code>), and <code>(the T e)</code> whose branches are judged by castability. Checking never changes the types written into the AST which code generation reads. A pass that binds variables at types synthesis did not see leaves the AST untouched and adds only new diagnostics.</p>
 <h3 id="constraint-generation-and-unification">Constraint Generation and Unification</h3>
 <p>The type checker processes the AST in a single pass, generating constraints and solving them via <strong>unification</strong>:</p>
 <ol type="1">
-<li><p><strong>Constraint generation</strong> — Recursive AST traversal produces a set of type equality constraints <code>τ₁ = τ₂</code> and subtype constraints <code>τ₁ &lt;: τ₂</code>.</p></li>
-<li><p><strong>Unification</strong> — Constraints are solved by finding a substitution σ mapping type variables to concrete types such that all constraints are satisfied.</p></li>
-<li><p><strong>Subtype resolution</strong> — Subtype constraints use the type hierarchy: <code>Integer &lt;: Number</code>, <code>Number &lt;: Value</code>, etc. The type environment caches subtype judgments in a <code>map&lt;(sub_id, super_id), bool&gt;</code> for O(1) amortized lookup.</p></li>
-<li><p><strong>Error reporting</strong> — When a judgment fails, the checker reports the expected type, the type found and the source location (and the span, when the reader measured one); each diagnostic is also emitted as a structured Diagnostic v1 record (<code>E-TYPE</code>, <code>E-TYPE-DEPENDENT</code>). Severity follows the enforcement mode (see <a href="/docs#page=breakdown_type_system&amp;enforcement-modes" data-url="/content/breakdown_type_system.html">Enforcement Modes</a>).</p></li>
+<li><p><strong>Constraint generation</strong>: Recursive AST traversal produces a set of type equality constraints <code>τ₁ = τ₂</code> and subtype constraints <code>τ₁ &lt;: τ₂</code>.</p></li>
+<li><p><strong>Unification</strong>: Constraints are solved by finding a substitution σ mapping type variables to concrete types such that all constraints are satisfied.</p></li>
+<li><p><strong>Subtype resolution</strong>: Subtype constraints use the type hierarchy: <code>Integer &lt;: Number</code>, <code>Number &lt;: Value</code>, etc. The type environment caches subtype judgments in a <code>map&lt;(sub_id, super_id), bool&gt;</code> for O(1) amortised lookup.</p></li>
+<li><p><strong>Error reporting</strong>: When a judgment fails, the checker reports the expected type, the type found and the source location (and the span, when the reader measured one). Each diagnostic is also emitted as a structured Diagnostic v1 record (<code>E-TYPE</code>, <code>E-TYPE-DEPENDENT</code>). Severity follows the enforcement mode (see <a href="/docs#page=breakdown_type_system&amp;enforcement-modes" data-url="/content/breakdown_type_system.html">Enforcement Modes</a>).</p></li>
 </ol>
-<p><strong>Implementation:</strong> The <code>Context</code> class (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer">type_checker.cpp</a>) maintains a scope stack for lexical scoping, type aliases from <code>define-type</code>, and tracks the current checking mode. Each AST node is processed by <code>TypeChecker::check</code> (checking mode) or <code>TypeChecker::synthesize</code> (synthesis mode).</p>
+<p><strong>Implementation:</strong> The <code>Context</code> class (<a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_checker.cpp" target="_blank" rel="noopener noreferrer">type_checker.cpp</a>) maintains a scope stack for lexical scoping. It also holds type aliases from <code>define-type</code> and tracks the current checking mode. Each AST node is processed by <code>TypeChecker::check</code> in checking mode or by <code>TypeChecker::synthesize</code> in synthesis mode.</p>
 <h3 id="which-forms-are-synthesized">Which Forms Are Synthesized</h3>
-<p>The checker synthesizes <strong>every evaluated subexpression of every form it receives</strong> (since v1.3.5). A call is therefore checked against its callee’s annotations wherever it is written: inside a <code>cond</code> clause, a <code>do</code> step, a <code>guard</code> handler or a quasiquote escape exactly as at top level.</p>
+<p>The checker synthesises <strong>every evaluated subexpression of every form it receives</strong> (since v1.3.5). A call is therefore checked against its callee’s annotations wherever it is written: inside a <code>cond</code> clause, a <code>do</code> step, a <code>guard</code> handler or a quasiquote escape exactly as at top level.</p>
 <table>
 <colgroup>
 <col style="width: 33%" />
@@ -770,11 +782,11 @@ nothing                  ; Bottom type (uninhabited)
 <ul>
 <li><strong>Scope.</strong> Clause tests are expressions. Each branch body is checked in its own scope, so backward inference inside one branch cannot narrow an enclosing function’s parameter. <code>cond</code>, <code>when</code> and the later operands of <code>and</code> see their test’s predicate refinements, as <code>if</code> does. Linear-usage counters take the maximum over mutually exclusive branches.</li>
 <li><strong>Result.</strong> The result is the join of the branch types, plus the value the form yields when no branch runs: <code>#f</code> for <code>cond</code>, <code>case</code>, <code>when</code> and <code>unless</code>. <code>match</code> raises and <code>guard</code> re-raises, so they add nothing. A branch that cannot be typed contributes <code>Value</code> and does not fail the form. <code>and</code> yields the join of <code>Boolean</code> with its last operand; <code>or</code> yields the join of its operands. <code>dynamic-wind</code> and <code>call-with-values</code> yield their thunk’s or consumer’s codomain; <code>with-region</code> and <code>borrow</code> yield their body’s type.</li>
-<li><strong>Bound variables.</strong> A <code>match</code> variable at the top of a pattern has the scrutinee’s type; <code>(? pred name)</code> gives <code>name</code> the type a narrowing predicate proves. Variables inside cons, list and or patterns, a <code>guard</code> condition variable and <code>let-values</code> variables are <code>Value</code>.</li>
+<li><strong>Bound variables.</strong> A <code>match</code> variable at the top of a pattern has the scrutinee’s type. <code>(? pred name)</code> gives <code>name</code> the type a narrowing predicate proves. Variables inside cons, list and or patterns, a <code>guard</code> condition variable and <code>let-values</code> variables are <code>Value</code>.</li>
 <li><strong>Calculus operators.</strong> An operator applied at a point yields <code>Value</code>; without a point it yields a function.</li>
 </ul>
 <h3 id="inferred-slots-loop-parameters-and-recursive-results">Inferred Slots: Loop Parameters and Recursive Results</h3>
-<p>A named <code>let</code> binds a procedure whose parameters carry no annotation. Each parameter is an <strong>inferred slot</strong>: its type is the least common supertype of its seed and of every argument passed to it at a call that resolves to that loop’s own binding (same scope index and bound type, so an inner binding that shadows the name does not count). The checker finds it by iterating to a fixpoint over the body:</p>
+<p>A named <code>let</code> binds a procedure whose parameters carry no annotation. Each parameter is an <strong>inferred slot</strong> whose type is the least common supertype of its seed and of every argument passed to it at a call that resolves to that loop’s own binding (same scope index and bound type, so an inner binding that shadows the name does not count). The checker finds it by iterating to a fixpoint over the body:</p>
 <ol type="1">
 <li>Check the body with diagnostics held back.</li>
 <li>If the pass widened a slot, roll back its diagnostics, recorded errors, linearity count and linear-usage counters, and check again.</li>
@@ -829,7 +841,7 @@ nothing                  ; Bottom type (uninhabited)
 </tr>
 </tbody>
 </table>
-<p>A dependent obligation is fatal in every mode but <code>--unsafe</code> because only a program that writes a dependent type can incur one. A rejected program writes no artifact on any engine: the bytecode VM asks the same front end before compiling (ADR 0042). A runtime check of an index that is not known statically is planned for v1.9.1; the ladder that makes strict mode the default is in <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0042-dependent-type-enforcement.md" target="_blank" rel="noopener noreferrer">ADR 0042</a>.</p>
+<p>A dependent obligation is fatal in every mode but <code>--unsafe</code> because only a program that writes a dependent type can incur one. A rejected program writes no artefact on any engine. The bytecode VM asks the same front end before compiling (ADR 0042). A runtime check of an index that is not known statically is planned for v1.9.1, and the ladder that makes strict mode the default is in <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0042-dependent-type-enforcement.md" target="_blank" rel="noopener noreferrer">ADR 0042</a>.</p>
 <h3 id="consistency-relation">Consistency Relation</h3>
 <p>Two types <code>τ</code> and <code>σ</code> are <strong>consistent</strong> (written <code>τ ~ σ</code>) if and only if:</p>
 <ol type="1">
@@ -843,9 +855,9 @@ nothing                  ; Bottom type (uninhabited)
 <li><code>τ &lt;: σ</code> in the type hierarchy (subtype consistency)</li>
 </ul></li>
 </ol>
-<p>Consistency is <strong>reflexive</strong> and <strong>symmetric</strong> but <strong>not transitive</strong> — this is the key difference from subtyping that makes gradual typing work.</p>
+<p>Consistency is <strong>reflexive</strong> and <strong>symmetric</strong> but <strong>not transitive</strong>. This is the key difference from subtyping that makes gradual typing work.</p>
 <h3 id="the-type-relation">The Type Relation</h3>
-<p>One module owns every judgment over types: <code>TypeRelation</code> (<a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/types/type_relation.h" target="_blank" rel="noopener noreferrer">type_relation.h</a>, <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_relation.cpp" target="_blank" rel="noopener noreferrer">type_relation.cpp</a>), decided in <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0013-gradual-type-relation.md" target="_blank" rel="noopener noreferrer">ADR 0013</a>. It is a lightweight view over the interned types of one <code>TypeEnvironment</code>; the checker constructs it wherever it needs a judgment. <code>TypeEnvironment</code> keeps small facades for static subtyping, join and printing that delegate to it and contain no rules of their own.</p>
+<p>One module owns every judgment over types, <code>TypeRelation</code> (<a href="https://github.com/tsotchke/eshkol/blob/master/inc/eshkol/types/type_relation.h" target="_blank" rel="noopener noreferrer">type_relation.h</a>, <a href="https://github.com/tsotchke/eshkol/blob/master/lib/types/type_relation.cpp" target="_blank" rel="noopener noreferrer">type_relation.cpp</a>), decided in <a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0013-gradual-type-relation.md" target="_blank" rel="noopener noreferrer">ADR 0013</a>. It is a lightweight view over the interned types of one <code>TypeEnvironment</code>, and the checker constructs it wherever it needs a judgment. <code>TypeEnvironment</code> maintains small facades for static subtyping, join and printing that delegate to it and contain no rules of their own.</p>
 <table>
 <colgroup>
 <col style="width: 50%" />
@@ -907,9 +919,9 @@ nothing                  ; Bottom type (uninhabited)
 <li><strong>Unions.</strong> A type fits a union if it fits one arm; a union fits a target if every arm does.</li>
 <li><strong>Branches.</strong> Every branch-producing form uses the same <code>join</code>, so <code>if</code> and the equivalent <code>cond</code> have the same type. Branches with no more specific representable common type produce <code>Value</code>.</li>
 </ul>
-<p>Diagnostics use the relation printer, so a function signature prints as its arrow (<code>(-&gt; Number Int64)</code>, <code>(-&gt; String ... Value)</code> for a variadic procedure) and the generic procedure type prints as <code>Function</code>. The user-facing account of these rules, with runnable examples, is <a href="/docs#page=guide_gradual_typing" data-url="/content/guide_gradual_typing.html">the gradual typing guide</a>.</p>
+<p>Diagnostics use the relation printer, so a function signature prints as its arrow (<code>(-&gt; Number Int64)</code>, <code>(-&gt; String ... Value)</code> for a variadic procedure) and the generic procedure type prints as <code>Function</code>. The user-facing account of these rules, which includes runnable examples, is <a href="/docs#page=guide_gradual_typing" data-url="/content/guide_gradual_typing.html">the gradual typing guide</a>.</p>
 <h3 id="cast-insertion">Cast Insertion</h3>
-<p>At type boundaries (where typed code meets untyped code), the compiler conceptually inserts <strong>runtime casts</strong>. In Eshkol, these casts are trivially satisfied by the tagged value system: every value already carries its type tag at runtime, so “casting” is simply a runtime type check.</p>
+<p>At type boundaries where typed code meets untyped code, the compiler conceptually inserts <strong>runtime casts</strong>. In Eshkol, these casts are trivially satisfied by the tagged value system, as every value already carries its type tag at runtime, which means casting is simply a runtime type check.</p>
 <pre class="scheme"><code>;; Typed function
 (define (square (x : real)) : real
   (* x x))
@@ -918,10 +930,10 @@ nothing                  ; Bottom type (uninhabited)
 (define y (square some-untyped-value))</code></pre>
 <h3 id="practical-implications">Practical Implications</h3>
 <ul>
-<li><strong>All Scheme code compiles</strong> — untyped programs have type <code>?</code> everywhere, and <code>? ~ τ</code> for all <code>τ</code>, so no type errors are possible.</li>
-<li><strong>Type annotations are optimization hints</strong> — when the compiler knows a value is <code>Int64</code>, it can emit direct machine instructions instead of polymorphic dispatch.</li>
-<li><strong>Progressive typing</strong> — developers can add annotations incrementally, each one providing more compile-time safety and better performance.</li>
-<li><strong>Warnings guide improvement</strong> — type warnings identify potential errors without blocking development.</li>
+<li><strong>All Scheme code compiles</strong>: untyped programs have type <code>?</code> everywhere, and <code>? ~ τ</code> for all <code>τ</code>, so no type errors are possible.</li>
+<li><strong>Type annotations are optimisation hints</strong>: when the compiler knows a value is <code>Int64</code>, it can emit direct machine instructions instead of polymorphic dispatch.</li>
+<li><strong>Progressive typing</strong>: developers can add annotations incrementally, each one providing more compile-time safety and better performance.</li>
+<li><strong>Warnings guide improvement</strong>: type warnings identify potential errors without blocking development.</li>
 </ul>
 <hr />
 <h2 id="numeric-type-hierarchy">Numeric Type Hierarchy</h2>
@@ -1048,11 +1060,11 @@ nothing                  ; Bottom type (uninhabited)
 <hr />
 <h2 id="ownership-and-linearity">Ownership and Linearity</h2>
 <h3 id="linear-types">Linear Types</h3>
-<p>Eshkol supports <strong>linear types</strong> for resource management. A linear value must be used <strong>exactly once</strong> — it cannot be duplicated or silently discarded.</p>
+<p>Eshkol supports <strong>linear types</strong> for resource management. A linear value must be used <strong>exactly once</strong> and cannot be duplicated or silently discarded.</p>
 <pre><code>    Γ, x:!A ⊢ e : B      x used exactly once in e
     ──────────────────────────────────────────────── (Linear-Intro)
               Γ ⊢ (lambda (x) e) : !A → B</code></pre>
-<p>The <code>LinearContext</code> class tracks usage counts for linear variables: - <code>Unused</code> — declared but not yet consumed - <code>UsedOnce</code> — consumed exactly once (valid) - <code>UsedMultiple</code> — consumed more than once (error: duplication)</p>
+<p>The <code>LinearContext</code> class tracks usage counts for linear variables: - <code>Unused</code>: declared but not yet consumed - <code>UsedOnce</code>: consumed exactly once (valid) - <code>UsedMultiple</code>: consumed more than once (error: duplication)</p>
 <p>Linear types are used for: - File handles (must be closed) - Mutable references (single-owner mutation) - Arena-allocated objects (tracked lifetime)</p>
 <h3 id="borrow-checking">Borrow Checking</h3>
 <p>The <code>BorrowChecker</code> enforces Rust-inspired ownership rules:</p>
@@ -1102,7 +1114,7 @@ nothing                  ; Bottom type (uninhabited)
 <p>An <code>UnsafeContext</code> provides an escape hatch for FFI and low-level memory operations, bypassing linear type and borrow checking within explicitly marked unsafe blocks.</p>
 <hr />
 <h2 id="dependent-dimension-tracking">Dependent Dimension Tracking</h2>
-<p>The dependent type layer tracks <strong>compile-time values</strong> (CTValues) that flow through tensor operations, enabling static verification of dimension constraints.</p>
+<p>The dependent type layer tracks <strong>compile-time values</strong> (CTValues) that flow through tensor operations. This arrangement supports static verification of dimension constraints.</p>
 <pre class="cpp"><code>// CTValue can be:
 // - Literal natural: CTValue::makeNat(100)
 // - Boolean: CTValue::makeBool(true)
@@ -1169,13 +1181,13 @@ nothing                  ; Bottom type (uninhabited)
 <pre class="scheme"><code>(define-type Point (pair real real))
 (define-type Matrix (tensor real))
 (define-type Predicate (-&gt; any boolean))</code></pre>
-<p><strong>Parameterized type aliases:</strong></p>
+<p><strong>Parameterised type aliases:</strong></p>
 <pre class="scheme"><code>(define-type (Maybe a) (+ a null))
 (define-type (Either a b) (+ a b))</code></pre>
 <hr />
 <h2 id="implementation-details">Implementation Details</h2>
 <h3 id="subtype-caching">Subtype Caching</h3>
-<p>The type environment caches subtype judgments for O(1) amortized lookup:</p>
+<p>The type environment caches subtype judgments for O(1) amortised lookup:</p>
 <pre class="cpp"><code>mutable map&lt;pair&lt;uint16_t, uint16_t&gt;, bool&gt; subtype_cache_;
 mutable map&lt;uint16_t, PiType&gt; function_type_cache_;
 mutable map&lt;uint16_t, pair&lt;TypeId, TypeId&gt;&gt; pair_element_cache_;
@@ -1300,9 +1312,9 @@ mutable map&lt;uint16_t, vector&lt;CTValueSimple&gt;&gt; dimension_cache_;</code
 </tr>
 </tbody>
 </table>
-<p><strong>Parser integration.</strong> The parser recognizes the <code>?x</code> syntax (where <code>?</code> is followed by one or more identifier characters) as a logic variable. This is R7RS-compatible because <code>?</code> is a valid identifier-start character in Scheme. When the lexer produces a <code>TOKEN_SYMBOL</code> whose value begins with <code>?</code> and has length &gt; 1, the parser sets the AST node type to <code>ESHKOL_OP</code> with operation <code>ESHKOL_LOGIC_VAR_OP</code>. It calls <code>eshkol_make_logic_var(name)</code> to obtain the variable ID, which is stored in <code>ast.operation.logic_var_op.var_id</code>. The variable name string is also copied into the AST node for display purposes.</p>
+<p><strong>Parser integration.</strong> The parser recognises the <code>?x</code> syntax (where <code>?</code> is followed by one or more identifier characters) as a logic variable. This is R7RS-compatible because <code>?</code> is a valid identifier-start character in Scheme. When the lexer produces a <code>TOKEN_SYMBOL</code> whose value begins with <code>?</code> and has length &gt; 1, the parser sets the AST node type to <code>ESHKOL_OP</code> with operation <code>ESHKOL_LOGIC_VAR_OP</code>. It calls <code>eshkol_make_logic_var(name)</code> to obtain the variable ID, which is stored in <code>ast.operation.logic_var_op.var_id</code>. The variable name string is also copied into the AST node for display purposes.</p>
 <p><strong>Variable ID allocation.</strong> The global variable registry in <code>logic.cpp</code> maintains: - <code>g_var_names[LOGIC_VAR_MAX]</code> – static array of interned name pointers (max 65,536 variables) - <code>g_var_count</code> – <code>std::atomic&lt;uint64_t&gt;</code> counter for ID allocation - <code>g_var_mutex</code> – <code>std::mutex</code> protecting the name array</p>
-<p><code>eshkol_make_logic_var(name)</code> acquires the mutex, performs a linear scan of <code>g_var_names</code> to check for an existing registration (same name always returns the same ID), and if not found, atomically increments <code>g_var_count</code> via <code>fetch_add(1)</code> to allocate a new slot. Name strings are interned in a separate <code>g_var_name_pool</code> (lock-free atomic offset bump allocator) to avoid per-variable heap allocation. The mutex serializes the compound find-then-register operation, while the atomic counter provides the unique ID guarantee even under concurrent registration attempts that race past the limit check.</p>
+<p><code>eshkol_make_logic_var(name)</code> acquires the mutex, performs a linear scan of <code>g_var_names</code> to check for an existing registration (same name always returns the same ID), and if not found, atomically increments <code>g_var_count</code> via <code>fetch_add(1)</code> to allocate a new slot. Name strings are interned in a separate <code>g_var_name_pool</code> (lock-free atomic offset bump allocator) to avoid per-variable heap allocation. The mutex serialises the compound find-then-register operation, while the atomic counter provides the unique ID guarantee even under concurrent registration attempts that race past the limit check.</p>
 <p><strong>Unification semantics.</strong> The <code>eshkol_unify()</code> function implements Robinson’s unification algorithm with occurs check:</p>
 <ol type="1">
 <li><strong>Walk</strong> both terms through the substitution to resolve variable chains.</li>
@@ -1373,7 +1385,7 @@ mutable map&lt;uint16_t, vector&lt;CTValueSimple&gt;&gt; dimension_cache_;</code
 <pre class="c"><code>#define SUBST_VAR_IDS(s) ((uint64_t*)((uint8_t*)(s) + sizeof(eshkol_substitution_t)))
 #define SUBST_TERMS(s)   ((eshkol_tagged_value_t*)((uint8_t*)(s) + sizeof(eshkol_substitution_t) + (s)-&gt;capacity * sizeof(uint64_t)))</code></pre>
 <h4 id="heap_subtype_fact-13">HEAP_SUBTYPE_FACT (13)</h4>
-<p>Facts represent predicate-argument structures of the form <code>(predicate arg1 arg2 ...)</code>. The predicate is stored as a pointer to an interned symbol (<code>HEAP_SUBTYPE_SYMBOL</code>), enabling O(1) predicate matching via pointer equality.</p>
+<p>Facts represent predicate-argument structures of the form <code>(predicate arg1 arg2 ...)</code>. The predicate is stored as a pointer to an interned symbol (<code>HEAP_SUBTYPE_SYMBOL</code>), which supports O(1) predicate matching via pointer equality.</p>
 <p><strong>Memory layout:</strong> <code>[eshkol_object_header_t (8 bytes)][eshkol_fact_t][args...]</code></p>
 <p><strong>Struct definition</strong> (<code>inc/eshkol/core/logic.h</code>):</p>
 <pre class="c"><code>typedef struct eshkol_fact {
@@ -1428,13 +1440,14 @@ mutable map&lt;uint16_t, vector&lt;CTValueSimple&gt;&gt; dimension_cache_;</code
 <p>Access macro:</p>
 <pre class="c"><code>#define FACT_ARGS(f) ((eshkol_tagged_value_t*)((uint8_t*)(f) + sizeof(eshkol_fact_t)))</code></pre>
 <h4 id="heap_subtype_knowledge_base-15">HEAP_SUBTYPE_KNOWLEDGE_BASE (15)</h4>
-<p>The knowledge base is a growable collection of fact pointers with query support. It uses arena allocation – when the facts array is full, a new larger array is allocated and the old pointers are copied. v1.2 will add predicate indexing for O(1) lookup.</p>
-<p><strong>Memory layout:</strong> <code>[eshkol_object_header_t (8 bytes)][eshkol_knowledge_base_t]</code></p>
+<p>The knowledge base is a growable collection of fact pointers with query support. It uses arena allocation. When the facts array is full, a new larger array is allocated and the old pointers are copied. An optional arena-allocated predicate hash index (<code>pred_index</code>) is populated once <code>num_facts</code> reaches the index threshold.</p>
+<p><strong>Memory layout:</strong> <code>[eshkol_object_header_t][eshkol_knowledge_base_t]</code></p>
 <p><strong>Struct definition</strong> (<code>inc/eshkol/core/logic.h</code>):</p>
 <pre class="c"><code>typedef struct eshkol_knowledge_base {
     uint32_t num_facts;              // Number of asserted facts
     uint32_t capacity;               // Array capacity
     eshkol_fact_t** facts;           // Arena-allocated array of fact pointers
+    void* pred_index;                // Optional arena-allocated predicate index (NULL when small/evacuated)
 } eshkol_knowledge_base_t;</code></pre>
 <table>
 <colgroup>
@@ -1470,9 +1483,15 @@ mutable map&lt;uint16_t, vector&lt;CTValueSimple&gt;&gt; dimension_cache_;</code
 <td>8 bytes</td>
 <td>Pointer to arena-allocated fact pointer array</td>
 </tr>
+<tr>
+<td><code>pred_index</code></td>
+<td><code>void*</code></td>
+<td>8 bytes</td>
+<td>Optional arena-allocated predicate hash index</td>
+</tr>
 </tbody>
 </table>
-<p>Total struct size: 16 bytes (plus 8-byte header). The facts array itself is a separately arena-allocated block of <code>capacity * 8</code> bytes.</p>
+<p>Total struct size: 24 bytes (plus object header). The facts array itself is a separately arena-allocated block of <code>capacity * 8</code> bytes.</p>
 <p>Query (<code>eshkol_kb_query</code>) returns a cons list of substitutions by attempting unification of the query pattern against each fact in the knowledge base. An optional initial substitution may be provided to constrain the query.</p>
 <h4 id="heap_subtype_factor_graph-16">HEAP_SUBTYPE_FACTOR_GRAPH (16)</h4>
 <p>Factor graphs support probabilistic inference via the sum-product algorithm (loopy belief propagation) in log-space. Variables are discrete random variables, factors connect variable subsets via conditional probability tables (CPTs), and beliefs are maintained as log-probability vectors.</p>
@@ -1625,10 +1644,10 @@ mutable map&lt;uint16_t, vector&lt;CTValueSimple&gt;&gt; dimension_cache_;</code
 </tbody>
 </table>
 <p>Total struct size: 60 bytes (with 4 bytes trailing padding to 64 for alignment, plus 8-byte header).</p>
-<p>Beliefs are initialized to uniform (<code>log(1/dim)</code>) on construction. The <code>eshkol_fg_infer()</code> function performs loopy BP with configurable iteration limit and convergence tolerance. <code>fg-update-cpt!</code> enables learning by mutating a factor’s CPT and resetting all messages, causing beliefs to reconverge on the next inference pass.</p>
-<p>Free energy computation follows the variational formulation: <code>F = E_q[ln q(s)] - E_q[ln p(o,s)]</code>. Observations are passed as <code>#(var_index observed_state)</code> pairs, not full state vectors. Expected free energy decomposes into pragmatic value (goal achievement) and epistemic value (uncertainty reduction).</p>
+<p>Beliefs are initialised to uniform (<code>log(1/dim)</code>) on construction. The <code>eshkol_fg_infer()</code> function performs loopy BP with configurable iteration limit and convergence tolerance. <code>fg-update-cpt!</code> enables learning by mutating a factor’s CPT and resetting all messages, causing beliefs to reconverge on the next inference pass.</p>
+<p>Free energy computation follows the variational formulation: <code>F = E_q[ln q(s)] - E_q[ln p(o,s)]</code>. Observations are passed as <code>#(var_index observed_state)</code> pairs, not full state vectors. Expected free energy decomposes into pragmatic value, which is goal achievement, and epistemic value, which is uncertainty reduction.</p>
 <h4 id="heap_subtype_workspace-17">HEAP_SUBTYPE_WORKSPACE (17)</h4>
-<p>The global workspace implements Global Workspace Theory (Baars 1988, Bengio 2017). Cognitive modules (Eshkol closures) compete for attention via softmax over salience scores. The winning module’s proposal becomes the new workspace content, broadcast to all modules in the next cycle.</p>
+<p>The global workspace implements Global Workspace Theory (Baars 1988, Bengio 2017). Cognitive modules, which are Eshkol closures, compete for attention by using softmax over salience scores. The proposal from the winning module becomes the new content of the workspace, broadcast to all modules in the next cycle.</p>
 <p><strong>Memory layout:</strong> <code>[eshkol_object_header_t (8 bytes)][eshkol_workspace_t][modules...]</code></p>
 <p><strong>Module struct</strong> (<code>inc/eshkol/core/workspace.h</code>):</p>
 <pre class="c"><code>typedef struct eshkol_workspace_module {
@@ -1828,9 +1847,9 @@ mutable map&lt;uint16_t, vector&lt;CTValueSimple&gt;&gt; dimension_cache_;</code
 </tbody>
 </table>
 <p>Total allocation: <code>8 (header) + 16 (struct) = 24</code> bytes.</p>
-<p><strong>GCD reduction invariant.</strong> Every <code>eshkol_rational_create()</code> call normalizes the result: 1. If <code>denominator == 0</code>, fall back to <code>0/1</code>. 2. If <code>denominator &lt; 0</code>, negate both numerator and denominator. 3. Compute <code>g = gcd(|numerator|, denominator)</code> and divide both by <code>g</code>.</p>
+<p><strong>GCD reduction invariant.</strong> Every <code>eshkol_rational_create()</code> call normalises the result: 1. If <code>denominator == 0</code>, fall back to <code>0/1</code>. 2. If <code>denominator &lt; 0</code>, negate both numerator and denominator. 3. Compute <code>g = gcd(|numerator|, denominator)</code> and divide both by <code>g</code>.</p>
 <p>Arithmetic operations (<code>add</code>, <code>sub</code>, <code>mul</code>, <code>div</code>) use 128-bit intermediate arithmetic (<code>__int128_t</code>) to avoid overflow during cross-multiplication, with a corresponding <code>gcd128()</code> for safe reduction. If the result does not fit in <code>int64_t</code> after GCD reduction, the operation falls back to double-precision floating-point.</p>
-<p><strong>R7RS exactness rule.</strong> The tagged dispatch function <code>eshkol_rational_binary_tagged</code> returns a rational (exact) if both operands are exact, and a double (inexact) if either operand is inexact. Mixed int/rational operands are handled by promoting the integer to rational form (<code>n/1</code>).</p>
+<p><strong>R7RS exactness rule.</strong> The tagged dispatch function <code>eshkol_rational_binary_tagged</code> returns an exact rational if both operands are exact, and an inexact double if either operand is inexact. Mixed int/rational operands are handled by promoting the integer to rational form (<code>n/1</code>).</p>
 <p>Rounding operations (<code>floor</code>, <code>ceil</code>, <code>truncate</code>, <code>round</code>) return exact <code>int64_t</code> results. The <code>rationalize</code> function implements R7RS <code>(rationalize x epsilon)</code> to find the simplest rational within epsilon of x.</p>
 <h3 id="4-port-type-flag-encoding">4. Port Type Flag Encoding</h3>
 <p>Port types deviate from the standard type tag model. Rather than using a dedicated type tag value or a heap subtype, ports encode their directionality as <strong>flag bits OR’d into the type byte</strong> alongside <code>ESHKOL_VALUE_HEAP_PTR</code> (8).</p>
@@ -1888,9 +1907,9 @@ bool is_port = (type_tag &amp; ESHKOL_PORT_ANY_FLAG) != 0;
 // INCORRECT: this always returns false for ports
 bool is_port = (type_tag == ESHKOL_VALUE_HEAP_PTR);  // WRONG</code></pre>
 <p>This encoding was the root cause of a hanging-stdin failure mode in <code>readChar</code>/<code>peekChar</code>: the old code checked <code>type_tag == ESHKOL_VALUE_HEAP_PTR</code> (0x08), which never matched a port type byte like <code>0x18</code>, causing the fallback to stdin. The correct check is <code>AND(type_tag, 0x50) != 0</code>.</p>
-<p>The heap object itself still has <code>HEAP_SUBTYPE_PORT</code> (9) in its <code>eshkol_object_header_t</code>, so subtype-based dispatch (e.g., in the display system) works normally. The flag-bit encoding is specific to the <em>tagged value’s type byte</em> and exists to enable fast port-direction checks without dereferencing the heap pointer.</p>
+<p>The heap object retains <code>HEAP_SUBTYPE_PORT</code> (9) within its <code>eshkol_object_header_t</code>, so subtype-based dispatch (for example, in the display system) operates as normal. The flag-bit encoding is specific to the <em>tagged value’s type byte</em> and exists to enable fast port-direction checks without dereferencing the heap pointer.</p>
 <h3 id="5-promise-type-heap_subtype_promise--18">5. Promise Type (HEAP_SUBTYPE_PROMISE = 18)</h3>
-<p>Promises implement R7RS <code>delay</code>/<code>force</code> with memoization. The parser desugars <code>(delay expr)</code> into a call to <code>%make-lazy-promise</code> with a thunk <code>(lambda () expr)</code> as its argument.</p>
+<p>Promises implement R7RS <code>delay</code>/<code>force</code> with memoisation. The parser desugars <code>(delay expr)</code> into a call to <code>%make-lazy-promise</code> with a thunk <code>(lambda () expr)</code> as its argument.</p>
 <p><strong>Memory layout:</strong> <code>[eshkol_object_header_t (8 bytes)][forced (8 bytes)][thunk (16 bytes)][cached (16 bytes)]</code></p>
 <table>
 <colgroup>
@@ -1995,18 +2014,18 @@ bool is_port = (type_tag == ESHKOL_VALUE_HEAP_PTR);  // WRONG</code></pre>
 </tbody>
 </table>
 <h3 id="key-type-system-concepts-in-code">Key Type System Concepts in Code</h3>
-<p><strong>Universe levels</strong> (<code>hott_types.h</code>): The type hierarchy is organized into four universe levels:</p>
+<p><strong>Universe levels</strong> (<code>hott_types.h</code>): The type hierarchy is organised into four universe levels:</p>
 <ul>
-<li><code>U0</code> — Ground types: integer, float64, string, char, boolean</li>
-<li><code>U1</code> — Type constructors: list, vector, function (-&gt;), pair (*), tensor, handle, buffer</li>
-<li><code>U2</code> — Propositions: Eq, &lt;:, Bounded, Linear (proof types, erased at runtime)</li>
-<li><code>UOmega</code> — Universe polymorphic (for generic functions)</li>
+<li><code>U0</code>: Ground types: integer, float64, string, char, boolean</li>
+<li><code>U1</code>: Type constructors: list, vector, function (-&gt;), pair (*), tensor, handle, buffer</li>
+<li><code>U2</code>: Propositions: Eq, &lt;:, Bounded, Linear (proof types, erased at runtime)</li>
+<li><code>UOmega</code>: Universe polymorphic (for generic functions)</li>
 </ul>
 <p><strong>Type flags</strong> (<code>hott_types.h</code>): Additional properties carried on types:</p>
 <ul>
-<li><code>TYPE_FLAG_EXACT</code> — Scheme exactness (integer vs inexact)</li>
-<li><code>TYPE_FLAG_LINEAR</code> — Must use exactly once (linear types)</li>
-<li><code>TYPE_FLAG_PROOF</code> — Compile-time only, erased at runtime</li>
+<li><code>TYPE_FLAG_EXACT</code>: Scheme exactness (integer vs inexact)</li>
+<li><code>TYPE_FLAG_LINEAR</code>: Must use exactly once (linear types)</li>
+<li><code>TYPE_FLAG_PROOF</code>: Compile-time only, erased at runtime</li>
 </ul>
 <p><strong>Compile-time values</strong> (<code>dependent.h</code>): The <code>CTValue</code> class represents values known at compile time, used for:</p>
 <ul>
@@ -2019,12 +2038,12 @@ bool is_port = (type_tag == ESHKOL_VALUE_HEAP_PTR);  // WRONG</code></pre>
 <hr />
 <h2 id="see-also">See Also</h2>
 <ul>
-<li><a href="/docs#page=breakdown_memory_management" data-url="/content/breakdown_memory_management.html">Memory Management (OALR System)</a> — Arena allocation, object headers, lifetimes</li>
-<li><a href="/docs#page=breakdown_vector_operations" data-url="/content/breakdown_vector_operations.html">Vector Operations</a> — Scheme vectors vs. tensors, heterogeneous vs. homogeneous</li>
-<li><a href="/docs#page=breakdown_autodiff" data-url="/content/breakdown_autodiff.html">Automatic Differentiation</a> — Dual numbers, AD nodes, computational graphs</li>
-<li><a href="/docs#page=guide_gradual_typing" data-url="/content/guide_gradual_typing.html">Gradual typing guide</a> — Annotations, what is checked where, function types, branch joins, loop typing, reading a diagnostic</li>
+<li><a href="/docs#page=breakdown_memory_management" data-url="/content/breakdown_memory_management.html">Memory Management (OALR System)</a>: Arena allocation, object headers, lifetimes</li>
+<li><a href="/docs#page=breakdown_vector_operations" data-url="/content/breakdown_vector_operations.html">Vector Operations</a>: Scheme vectors vs. tensors, heterogeneous vs. homogeneous</li>
+<li><a href="/docs#page=breakdown_autodiff" data-url="/content/breakdown_autodiff.html">Automatic Differentiation</a>: Dual numbers, AD nodes, computational graphs</li>
+<li><a href="/docs#page=guide_gradual_typing" data-url="/content/guide_gradual_typing.html">Gradual typing guide</a>: Annotations, what is checked where, function types, branch joins, loop typing, reading a diagnostic</li>
 <li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/design/adr/0013-gradual-type-relation.md" target="_blank" rel="noopener noreferrer">ADR 0013 — One gradual type relation</a></li>
-<li><a href="/docs#page=breakdown_compiler_architecture" data-url="/content/breakdown_compiler_architecture.html">Compiler Architecture</a> — Type checking pipeline, LLVM codegen</li>
-<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/EXACT_ARITHMETIC.md" target="_blank" rel="noopener noreferrer">Exact Arithmetic</a> — Bignums, rationals, numeric tower implementation</li>
-<li><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a> — Complete function reference with types</li>
+<li><a href="/docs#page=breakdown_compiler_architecture" data-url="/content/breakdown_compiler_architecture.html">Compiler Architecture</a>: Type checking pipeline, LLVM codegen</li>
+<li><a href="https://github.com/tsotchke/eshkol/blob/master/docs/breakdown/EXACT_ARITHMETIC.md" target="_blank" rel="noopener noreferrer">Exact Arithmetic</a>: Bignums, rationals, numeric tower implementation</li>
+<li><a href="/docs#page=api_reference" data-url="/content/api_reference.html">API Reference</a>: Complete function reference with types</li>
 </ul>
