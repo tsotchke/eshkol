@@ -387,9 +387,9 @@ def _evaluate_glob(pattern_value: str, recursive: bool, repo_root: Path) -> list
     if idx >= len(parts):
         # No wildcard anywhere -- a literal single-file "glob".
         p = repo_root.joinpath(*parts)
-        return [rel] if p.is_file() else []
+        return [rel] if _safe_is_file(p) else []
     suffix = "/".join(parts[idx:])
-    if not base_dir.is_dir():
+    if not _safe_is_dir(base_dir):
         return []
     try:
         found = base_dir.rglob(suffix) if recursive else base_dir.glob(suffix)
@@ -406,6 +406,23 @@ def _evaluate_glob(pattern_value: str, recursive: bool, repo_root: Path) -> list
             continue
         out.append(r.as_posix())
     return sorted(out)
+
+
+def _safe_is_file(path: Path) -> bool:
+    """Return True if path is an existing regular file, ignoring OS path errors
+    (e.g. ENAMETOOLONG when a CMake token expands to an inline script string)."""
+    try:
+        return path.is_file()
+    except (OSError, ValueError):
+        return False
+
+
+def _safe_is_dir(path: Path) -> bool:
+    """Return True if path is an existing directory, ignoring OS path errors."""
+    try:
+        return path.is_dir()
+    except (OSError, ValueError):
+        return False
 
 
 # ───────────────────────── build-input derivation ─────────────────────────
@@ -447,7 +464,7 @@ class BuildDerivation:
         out: list[tuple[str, str]] = []
         for v in _resolve_token(token, self.variables):
             relp = _to_repo_relative(v, self.repo_root)
-            if relp and (self.repo_root / relp).is_file():
+            if relp and _safe_is_file(self.repo_root / relp):
                 out.append((relp, v))
         return out
 
@@ -490,7 +507,7 @@ class BuildDerivation:
                     pending_includes.append(inc)
         for inc_rel in pending_includes:
             inc_path = self.repo_root / inc_rel
-            if inc_path.is_file():
+            if _safe_is_file(inc_path):
                 self.parse_file(inc_path)
 
     # ---- command handlers ----
@@ -656,7 +673,7 @@ class BuildDerivation:
                 continue
             for v in _resolve_token(t, self.variables):
                 relp = _to_repo_relative(v, self.repo_root)
-                if relp and (self.repo_root / relp).is_dir():
+                if relp and _safe_is_dir(self.repo_root / relp):
                     self.include_dirs.add(relp)
 
     def _handle_configure_file(self, raw_args: str) -> None:
@@ -696,7 +713,7 @@ class BuildDerivation:
             return None
         for v in _resolve_token(tokens[0], self.variables):
             relp = _to_repo_relative(v, self.repo_root)
-            if relp and (self.repo_root / relp).is_file():
+            if relp and _safe_is_file(self.repo_root / relp):
                 return relp
         # Either an unresolved reference, or a plain module name (e.g.
         # `include(Packing)`, `include(CTest)`) that _resolve_token echoes
@@ -709,7 +726,7 @@ class BuildDerivation:
         bare = tokens[0]
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", bare):
             guess = f"cmake/{bare}.cmake"
-            if (self.repo_root / guess).is_file():
+            if _safe_is_file(self.repo_root / guess):
                 return guess
         return None
 
@@ -739,7 +756,7 @@ def derive_build_and_ci_inputs(repo_root: Path):
             continue
         for m in SCRIPT_REF_RE.finditer(text):
             ref = m.group(1).replace("\\", "/")
-            if (repo_root / ref).is_file():
+            if _safe_is_file(repo_root / ref):
                 workflow_all_refs.add(ref)
                 if ref.startswith(("scripts/", "tests/")):
                     workflow_test_refs.add(ref)
@@ -1048,6 +1065,11 @@ def self_test() -> bool:
 
             enable_testing()
             add_test(NAME smoke COMMAND scripts/run_smoke_tests.sh)
+            # Mirrors cmake/EshkolTestsRuntimeAndAD.cmake: an inline python3 -c
+            # snippet longer than NAME_MAX (255 bytes) must not crash stat()
+            # with ENAMETOOLONG when _resolve_and_check_files probes tokens.
+            set(_long_inline "import subprocess, sys; r = subprocess.run(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); ok = (r.returncode == 0 and 'PASS: long inline regression guard' in r.stdout); print('PASS: long inline regression guard' if ok else r.stdout); sys.exit(0 if ok else (r.returncode or 1))")
+            add_test(NAME inline_wrap COMMAND python3 -c ${_long_inline} scripts/run_smoke_tests.sh)
             """,
         )
         _write(fixture / "cmake" / "Extra.cmake", "# nothing extra needed for the fixture\n")
