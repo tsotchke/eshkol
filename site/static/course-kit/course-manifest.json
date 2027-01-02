@@ -1,10 +1,10 @@
 {
   "schema": "eshkol.course-backbone.v1",
-  "updated": "2026-12-29",
+  "updated": "2026-12-30",
   "shared_runtime": {
     "vm_js": "https://eshkol.ai/eshkol-vm.js",
     "vm_wasm": "https://eshkol.ai/eshkol-vm.wasm",
-    "vm_wasm_sha256": "25bec07f58e6c62b9416366beba40a642d52e7b7a0417eb671d5521e405a27fd",
+    "vm_wasm_sha256": "5007f4738e8365d6c677192fe9e66503adc1cbcfff70d98e22e918e7c6e7dec1",
     "vm_modules": "https://eshkol.ai/eshkol-vm-modules.js",
     "site_runtime": "https://eshkol.ai/eshkol-runtime.js",
     "grader_worker": "https://eshkol.ai/course-kit/vm-worker.js",
@@ -47,6 +47,7 @@
       "exercises": 514,
       "classic_exercises": 356,
       "eshkol_exercises": 158,
+      "daily_puzzles": 366,
       "studios": 16
     },
     {
@@ -54,9 +55,11 @@
       "title": "Paradigms of Artificial Intelligence Programming in Eshkol",
       "status": "in_progress",
       "level": "advanced",
-      "verified_chapters": "1-9",
-      "exercises_verified": 93,
-      "checks_verified": 1579
+      "verified_chapters": "1-20",
+      "exercises_verified": 207,
+      "exercises_total": 249,
+      "tutor_adaptations_verified": 566,
+      "mapped_blocks": 1136
     },
     {
       "id": "little-series-expansion",
