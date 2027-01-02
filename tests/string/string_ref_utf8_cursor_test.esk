@@ -1,0 +1,152 @@
+;; Regression test for single-pass UTF-8 string-ref and cursor/ASCII cache
+;; Covers:
+;;   1. ASCII forward, backward, and cold random access
+;;   2. Multi-byte UTF-8 (2-, 3-, and 4-byte codepoints) forward & backward scans
+;;   3. Interleaved multi-string UTF-8 working sets (K=6 > 4-way set size)
+;;   4. Out-of-bounds validation (< 0 and >= codepoint length)
+;;   5. Cache invalidation across string-set!, string-fill!, and string-copy!
+;;   6. Cache invalidation across with-region reclamation and address reuse
+
+(define tests-passed 0)
+(define tests-failed 0)
+
+(define (check name expected actual)
+  (if (equal? expected actual)
+      (begin
+        (set! tests-passed (+ tests-passed 1))
+        (display "PASS: ") (display name) (newline))
+      (begin
+        (set! tests-failed (+ tests-failed 1))
+        (display "FAIL: ") (display name)
+        (display " (expected ") (display expected)
+        (display ", got ") (display actual) (display ")") (newline))))
+
+;; 0. Empty strings and short-string threshold boundaries (byte_len = 0, 1, 15, 16)
+(check "empty string length" 0 (string-length ""))
+(check "empty string substring" "" (substring "" 0 0))
+(check "empty string ref 0 raises"
+       'oob
+       (guard (e (#t 'oob)) (string-ref "" 0)))
+(check "single ASCII char" #\x (string-ref "x" 0))
+(check "single 3-byte UTF-8 char" #x6C34 (char->integer (string-ref (string (integer->char #x6C34)) 0)))
+(check "single 4-byte UTF-8 char" #x1F600 (char->integer (string-ref (string (integer->char #x1F600)) 0)))
+(let ((s15 (make-string 15 #\p))
+      (s16 (make-string 16 #\q)))
+  (string-set! s15 14 #\P)
+  (string-set! s16 15 #\Q)
+  (check "short 15B below cache threshold" #\P (string-ref s15 14))
+  (check "short 16B at cache threshold" #\Q (string-ref s16 15)))
+
+;; 1. ASCII forward, backward, and cold random jumps (> 64 chars)
+(let ((ascii (make-string 512 #\a)))
+  (string-set! ascii 0 #\A)
+  (string-set! ascii 255 #\M)
+  (string-set! ascii 511 #\Z)
+  (check "ascii index 0" #\A (string-ref ascii 0))
+  (check "ascii cold jump 511" #\Z (string-ref ascii 511))
+  (check "ascii cold jump 255" #\M (string-ref ascii 255))
+  (check "ascii length" 512 (string-length ascii))
+  (check "ascii substring fast path" "Maaa" (substring ascii 255 259))
+  (let loop ((i 0) (acc 0))
+    (if (< i 512)
+        (loop (+ i 1) (+ acc (char->integer (string-ref ascii i))))
+        (check "ascii forward checksum"
+               (+ 65 77 90 (* 509 97))
+               acc)))
+  (let loop ((i 511) (acc 0))
+    (if (>= i 0)
+        (loop (- i 1) (+ acc (char->integer (string-ref ascii i))))
+        (check "ascii backward checksum"
+               (+ 65 77 90 (* 509 97))
+               acc))))
+
+;; 2. Mixed 1-, 2-, 3-, and 4-byte UTF-8 forward & backward traversal
+(let* ((unit (string-append "a"
+                            (string (integer->char #x00E9))
+                            (string (integer->char #x6C34))
+                            (string (integer->char #x1F600))))
+       (s (let build ((k 0) (acc ""))
+            (if (< k 64)
+                (build (+ k 1) (string-append acc unit))
+                acc)))
+       (n (string-length s)))
+  (check "mixed utf8 codepoint length" 256 n)
+  (check "mixed utf8 char 0" #\a (string-ref s 0))
+  (check "mixed utf8 char 1 (2-byte)" #x00E9 (char->integer (string-ref s 1)))
+  (check "mixed utf8 char 2 (3-byte)" #x6C34 (char->integer (string-ref s 2)))
+  (check "mixed utf8 char 3 (4-byte)" #x1F600 (char->integer (string-ref s 3)))
+  (check "mixed utf8 cold jump 255" #x1F600 (char->integer (string-ref s 255)))
+  (let ((expected (* 64 (+ 97 #x00E9 #x6C34 #x1F600))))
+    (let fl ((i 0) (acc 0))
+      (if (< i n)
+          (fl (+ i 1) (+ acc (char->integer (string-ref s i))))
+          (check "mixed utf8 forward checksum" expected acc)))
+    (let bl ((i (- n 1)) (acc 0))
+      (if (>= i 0)
+          (bl (- i 1) (+ acc (char->integer (string-ref s i))))
+          (check "mixed utf8 backward checksum" expected acc)))))
+
+;; 3. Interleaved K=6 UTF-8 strings (exceeds 4-way set size)
+(let ((books (make-vector 6 "")))
+  (let init ((j 0))
+    (when (< j 6)
+      (vector-set! books j (make-string 128 (integer->char (+ #x6C34 j))))
+      (init (+ j 1))))
+  (let outer ((i 0) (acc 0))
+    (if (< i 128)
+        (let inner ((b 0) (a acc))
+          (if (< b 6)
+              (inner (+ b 1) (+ a (char->integer (string-ref (vector-ref books b) i))))
+              (outer (+ i 1) a)))
+        (check "interleaved K=6 utf8 checksum"
+               (* 128 (+ #x6C34 #x6C35 #x6C36 #x6C37 #x6C38 #x6C39))
+               acc))))
+
+;; 4. Out-of-bounds detection (negative index and >= codepoint length)
+(let ((s (make-string 32 (integer->char #x6C34))))
+  (check "oob negative index raises"
+         'oob
+         (guard (e (#t 'oob)) (string-ref s -1)))
+  (check "oob at codepoint length raises"
+         'oob
+         (guard (e (#t 'oob)) (string-ref s 32)))
+  (check "oob far past length raises"
+         'oob
+         (guard (e (#t 'oob)) (string-ref s 100))))
+
+;; 5. Mutation invalidation: string-set!, string-fill!, and string-copy!
+(let ((s (make-string 64 #\a)))
+  (check "pre-set warm cache" #\a (string-ref s 40))
+  (string-set! s 40 #\Z)
+  (check "post string-set! sees mutation" #\Z (string-ref s 40))
+  (string-fill! s #\Q)
+  (check "post string-fill! sees mutation" #\Q (string-ref s 40))
+  (let ((src (make-string 16 #\X)))
+    (string-copy! s 32 src 0 16)
+    (check "post string-copy! sees mutation" #\X (string-ref s 40))
+    (check "post string-copy! preserves prefix" #\Q (string-ref s 10))))
+
+;; 6. Region reclamation & address reuse invalidation (ASCII -> UTF-8 same byte length)
+(let ((seen-ascii #f)
+      (seen-utf8 #f))
+  (with-region 'r1
+    (let ((a (make-string 48 #\a)))
+      ;; Warm ASCII classification & cursor cache inside region r1
+      (set! seen-ascii (and (= (string-length a) 48)
+                            (char=? (string-ref a 24) #\a)
+                            (char=? (string-ref a 47) #\a)))))
+  (with-region 'r2
+    ;; 16 x 3-byte UTF-8 chars = exact same 48-byte payload size as r1's ASCII string
+    (let ((u (make-string 16 (integer->char #x6C34))))
+      (set! seen-utf8 (and (= (string-length u) 16)
+                           (= (char->integer (string-ref u 0)) #x6C34)
+                           (= (char->integer (string-ref u 8)) #x6C34)
+                           (= (char->integer (string-ref u 15)) #x6C34)))))
+  (check "with-region ASCII warm" #t seen-ascii)
+  (check "with-region reuse UTF-8 same byte_len" #t seen-utf8))
+
+(display "Passed: ") (display tests-passed)
+(display ", Failed: ") (display tests-failed) (newline)
+(if (> tests-failed 0)
+    (exit 1)
+    (exit 0))
